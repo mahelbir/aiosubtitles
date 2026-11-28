@@ -356,18 +356,25 @@ $RECYCLE.BIN/
 
 # End of https://www.toptal.com/developers/gitignore/api/linux,macos,dotenv,windows,sublimetext,jetbrains+all,visualstudiocode,node
 
+*.local.*
+
+!**/*.example
+!**/*.example.*
+!**/*.sample
+!**/*.sample.*
+!**/*.dist
+!**/*.template
+!**/*.defaults
+
+/.reference/
+/data/
 /apps/client/.next-test/
 /apps/client/test-results/
 /apps/client/playwright-report/
-/apps/client/tests/e2e/.auth/
+/apps/client/playwright/
 /apps/api/storage/*/*
 !/apps/api/storage/*/.gitkeep
-/data/
+!/apps/api/storage/*/*.example
 /apps/api/public-client/
 /apps/eval/.out/
 /apps/api/.out/
-
-*.local.*
-!*.example
-!*.sample
-/.reference/

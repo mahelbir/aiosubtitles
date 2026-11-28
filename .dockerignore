@@ -1,3 +1,40 @@
+# Secrets & credentials
+**/.env
+**/.env.*
+!.env
+**/*.local.*
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/*.p8
+**/*.jks
+**/*.keystore
+**/id_rsa
+**/id_dsa
+**/id_ecdsa
+**/id_ed25519
+**/*.ppk
+**/.netrc
+**/.pypirc
+**/.git-credentials
+**/*.tfstate
+**/*.tfstate.*
+
+# Re-include placeholders
+!**/*.example
+!**/*.example.*
+!**/*.sample
+!**/*.sample.*
+!**/*.dist
+!**/*.template
+!**/*.defaults
+
+# Secret folders
+**/.ssh
+**/.aws
+**/.terraform
+
 # Version control
 **/.git
 **/.gitignore
@@ -18,31 +55,6 @@
 **/docker-compose*.y*ml
 **/.circleci
 **/.travis.yml
-
-# Secrets & credentials
-**/.env
-**/.env.*
-**/*.local.*
-**/*.pem
-**/*.key
-**/*.pfx
-**/*.p12
-**/*.p8
-**/*.jks
-**/*.keystore
-**/id_rsa
-**/id_dsa
-**/id_ecdsa
-**/id_ed25519
-**/*.ppk
-**/.ssh
-**/.aws
-**/.netrc
-**/.pypirc
-**/.git-credentials
-**/.terraform
-**/*.tfstate
-**/*.tfstate.*
 
 # IDE / editor
 **/.idea
@@ -298,21 +310,17 @@
 **/dist
 **/build
 **/out
-**/.out
-
-# Re-include placeholders
-!**/*.example
-!**/*.sample
-/.reference/
 
 # Project-specific
-!.env
+/.reference/
+/data/
 /apps/client/.next-test/
 /apps/client/test-results/
 /apps/client/playwright-report/
-/apps/client/tests/e2e/.auth/
+/apps/client/playwright/
 /apps/api/storage/*/*
 !/apps/api/storage/*/.gitkeep
 !/apps/api/storage/*/*.example
-/data/
 /apps/api/public-client/
+/apps/eval/.out/
+/apps/api/.out/
