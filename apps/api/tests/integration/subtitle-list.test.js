@@ -3,7 +3,15 @@ import {omit, sortBy} from 'es-toolkit';
 import {strToU8, zipSync} from 'fflate';
 import pino from 'pino';
 import {QueryTypes} from 'sequelize';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import {StatusCodes} from 'http-status-codes';
 import {
   CredentialKind,
@@ -32,6 +40,11 @@ import {expandArchive} from '../../src/lib/subtitle-store/pack-binding.js';
 import {persistSearchHits} from '../../src/lib/subtitle-store/persist-search-hits.js';
 import {storeSubtitleFile} from '../../src/lib/subtitle-store/store-subtitle-file.js';
 import {userConfigCache} from '../../src/lib/user-config-cache.js';
+import {
+  FRIBB_LIST_URL,
+  KITSU_IMDB_LIST_URL,
+  createAnimeLists,
+} from '../../src/lib/video-catalog/anime-lists.js';
 import {createCatalogMetaReader} from '../../src/lib/video-catalog/catalog-meta.js';
 import {CatalogService} from '../../src/lib/video-catalog/catalog-service.js';
 import {createKitsuVideoResolver} from '../../src/lib/video-catalog/kitsu-mapping.js';
@@ -53,6 +66,8 @@ const MOVIE_ID = 'tt0133093';
 const SERIES_IMDB_ID = 'tt0944947';
 const ANIME_IMDB_ID = 'tt2560140';
 const KITSU_ID = '7442';
+const SECOND_SEASON_KITSU_ID = '8671';
+const KITSU_MAL_ID = '16498';
 const VIDEO_HASH = '8e245d9679d31e12';
 const OTHER_VIDEO_HASH = '0123456789abcdef';
 const VIDEO_SIZE_BYTES = 12909756;
@@ -148,6 +163,42 @@ const catalogRequest = vi.fn();
 
 const logLines = [];
 
+const ANIME_LIST_BODIES = {
+  [KITSU_IMDB_LIST_URL]: [
+    {
+      kitsu_id: Number(KITSU_ID),
+      imdb_id: ANIME_IMDB_ID,
+      fromSeason: 1,
+      fromEpisode: 1,
+    },
+    {
+      kitsu_id: Number(SECOND_SEASON_KITSU_ID),
+      imdb_id: ANIME_IMDB_ID,
+      fromSeason: 2,
+      fromEpisode: 1,
+    },
+  ],
+  [FRIBB_LIST_URL]: [
+    {
+      type: 'TV',
+      kitsu_id: Number(KITSU_ID),
+      mal_id: Number(KITSU_MAL_ID),
+      anilist_id: 16498,
+      anidb_id: 9541,
+      imdb_id: [ANIME_IMDB_ID],
+      season: {tvdb: 1},
+    },
+  ],
+};
+
+const animeLists = createAnimeLists({
+  requestRemoteResource: async ({url}) => ({
+    status: StatusCodes.OK,
+    headers: {},
+    body: ANIME_LIST_BODIES[url],
+  }),
+});
+
 const videoCatalog = {
   readCatalogMeta: createCatalogMetaReader({
     requestRemoteResource: catalogRequest,
@@ -155,7 +206,13 @@ const videoCatalog = {
   resolveKitsuVideo: createKitsuVideoResolver({
     requestRemoteResource: catalogRequest,
   }),
+  findImdbAnimeVideo: animeLists.findImdbAnimeVideo,
+  findAnimeKitsuId: animeLists.findAnimeKitsuId,
 };
+
+beforeAll(async () => {
+  await animeLists.refreshAnimeLists();
+});
 
 setTestAppOptions({
   subtitleSourceRegistry: createSubtitleSourceRegistry(fixtureClients),
@@ -780,6 +837,80 @@ describe('the subtitle list route', () => {
     expect(candidates).toEqual([{videoId: kitsuVideoId}]);
   });
 
+  it('searches an IMDb anime episode with the kitsu entry the anime lists give it', async () => {
+    const {userConfig} = await createListUserConfig();
+
+    await getSubtitleList({
+      userConfigId: userConfig.id,
+      videoType: 'series',
+      videoId: `${ANIME_IMDB_ID}:2:3`,
+    });
+
+    expect(searchQueries(thesubtitledbClient)).toEqual([
+      expect.objectContaining({
+        videoId: `${ANIME_IMDB_ID}:2:3`,
+        videoType: 'series',
+        imdbId: ANIME_IMDB_ID,
+        kitsuId: SECOND_SEASON_KITSU_ID,
+        catalogSeason: 2,
+        catalogEpisode: 3,
+        kitsuEpisode: 3,
+      }),
+    ]);
+  });
+
+  it('keeps judging the season of an IMDb anime episode by its IMDb numbers', async () => {
+    const {userConfig} = await createListUserConfig();
+    const otherSeasonHit = makeHit({
+      siteFileId: 'other-season',
+      releaseNames: ['Attack.on.Titan.S01E03.1080p.WEB-AAA'],
+    });
+    const seasonHit = makeHit({
+      siteFileId: 'same-season',
+      releaseNames: ['Attack.on.Titan.S02E03.1080p.WEB-AAA'],
+    });
+    thesubtitledbClient.searchSubtitles.mockResolvedValue([
+      otherSeasonHit,
+      seasonHit,
+    ]);
+
+    const subtitles = await getSubtitleList({
+      userConfigId: userConfig.id,
+      videoType: 'series',
+      videoId: `${ANIME_IMDB_ID}:2:3`,
+    });
+
+    expect(listUrlCodes(subtitles)).toEqual([toUrlCode(seasonHit)]);
+  });
+
+  it('lists a MyAnimeList episode through the kitsu entry the anime lists give it', async () => {
+    const {userConfig} = await createListUserConfig();
+    const malVideoId = `mal:${KITSU_MAL_ID}:5`;
+    const searchHit = makeHit({releaseNames: ['Anime.S01E05.1080p.WEB-AAA']});
+    thesubtitledbClient.searchSubtitles.mockResolvedValue([searchHit]);
+
+    const subtitles = await getSubtitleList({
+      userConfigId: userConfig.id,
+      videoType: 'anime',
+      videoId: malVideoId,
+    });
+
+    expect(searchQueries(thesubtitledbClient)).toEqual([
+      expect.objectContaining({
+        videoId: malVideoId,
+        videoType: 'series',
+        imdbId: ANIME_IMDB_ID,
+        kitsuId: KITSU_ID,
+        catalogSeason: 1,
+        catalogEpisode: 5,
+        kitsuEpisode: 5,
+      }),
+    ]);
+    expect(subtitles.map(({url}) => url)).toEqual([
+      `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-files/${malVideoId}/${toUrlCode(searchHit)}.srt`,
+    ]);
+  });
+
   it.each([
     ['an anime with an episode as a series', `${SERIES_IMDB_ID}:1:2`, 'series'],
     ['an anime without an episode as a movie', MOVIE_ID, 'movie'],
@@ -1296,6 +1427,29 @@ describe('the subtitle list deadline', () => {
       config.subtitleSearchDeadline + 500,
     );
     expectListResponse(response);
+  });
+
+  it('keeps the kitsu entry of an anime site id whose Kitsu lookup misses the deadline', async () => {
+    const {userConfig} = await createListUserConfig();
+    catalogRequest.mockImplementation(async catalogResourceRequest => {
+      await delay(config.subtitleSearchDeadline + 500);
+      return answerCatalogRequest(catalogResourceRequest);
+    });
+
+    await getSubtitleList({
+      userConfigId: userConfig.id,
+      videoType: 'anime',
+      videoId: `mal:${KITSU_MAL_ID}:5`,
+    });
+    await drainPendingSearches();
+
+    expect(searchQueries(thesubtitledbClient)).toEqual([
+      expect.objectContaining({
+        kitsuId: KITSU_ID,
+        kitsuEpisode: 5,
+        isEpisodeResolved: false,
+      }),
+    ]);
   });
 
   it('adds a late source hit to the next request', async () => {
@@ -1957,6 +2111,28 @@ describe('a kitsu pack served after the list', () => {
     ]);
   });
 
+  it('serves the episode a MyAnimeList id maps to when the file is asked first', async () => {
+    const {userConfig} = await createListUserConfig();
+    const malVideoId = `mal:${KITSU_MAL_ID}:5`;
+    const {packUrlCode, packSubtitle} = await storeKitsuPack(
+      malVideoId,
+      SEASON_PACK_ENTRIES,
+    );
+
+    const fileResponse = await requestFile(
+      `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-files/${malVideoId}/${packUrlCode}.srt`,
+    );
+
+    expect(fileResponse.statusCode).toBe(StatusCodes.OK);
+    expect(fileResponse.body).toContain('Bu akşam eve erken dönmem gerekiyor.');
+    expect(await readBoundEntryPaths(packSubtitle)).toEqual([
+      {
+        videoId: malVideoId,
+        boundArchiveEntryPath: 'Anime.S01E05.1080p.WEB-AAA.srt',
+      },
+    ]);
+  });
+
   it('binds nothing for a kitsu id the Kitsu addon cannot map', async () => {
     const {userConfig} = await createListUserConfig();
     const kitsuVideoId = 'kitsu:9999:5';
@@ -2021,6 +2197,28 @@ describe('a file for a kitsu id', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).toContain('could not be downloaded');
     expect(await SubtitleFile.count()).toBe(0);
+  });
+
+  it('gives the download a viewer starts a live deadline signal', async () => {
+    const {userConfig} = await createListUserConfig();
+    const [urlCode] = await storeHits(MOVIE_ID, [makeHit()]);
+    thesubtitledbClient.downloadSubtitle.mockResolvedValueOnce({
+      fileBytes: strToU8(TURKISH_SRT),
+      fileNameHint: 'movie.srt',
+      extractedEntryPath: null,
+    });
+
+    const response = await requestKitsuFile({
+      userConfigId: userConfig.id,
+      videoId: MOVIE_ID,
+      urlCode,
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    const [, , callOptions] =
+      thesubtitledbClient.downloadSubtitle.mock.calls.at(-1);
+    expect(callOptions.signal).toBeInstanceOf(AbortSignal);
+    expect(callOptions.signal.aborted).toBe(false);
   });
 
   it('serves the one entry of a single-entry archive for an unmapped id', async () => {

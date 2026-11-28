@@ -1,6 +1,5 @@
 import fp from 'fastify-plugin';
 import {config} from '../config/index.js';
-import registry from '../workers/index.js';
 
 export default fp(
   async function workersPlugin(fastify) {
@@ -20,11 +19,11 @@ export default fp(
       return runner;
     });
 
-    const ordered = [...registry].sort(
-      (a, b) => (a.order ?? 0) - (b.order ?? 0),
-    );
-
     fastify.addHook('onReady', async () => {
+      const {default: registry} = await import('../workers/index.js');
+      const ordered = [...registry].sort(
+        (a, b) => (a.order ?? 0) - (b.order ?? 0),
+      );
       for (const {worker, args} of ordered) {
         await worker(fastify, args);
       }

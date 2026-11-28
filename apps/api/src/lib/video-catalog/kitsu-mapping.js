@@ -199,7 +199,7 @@ function findKitsuSiteId(kitsuMappings, externalSite) {
   return KITSU_SITE_ID_PATTERN.test(siteId) ? siteId : null;
 }
 
-function toAnilistNumber(anilistId) {
+export function toAnilistNumber(anilistId) {
   return anilistId === null ? null : Number(anilistId);
 }
 

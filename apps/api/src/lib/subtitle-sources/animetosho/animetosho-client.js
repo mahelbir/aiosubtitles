@@ -1,6 +1,6 @@
 import {setTimeout as delay} from 'node:timers/promises';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
-import {readKitsuAnidbId} from '../../video-catalog/kitsu-mapping.js';
+import {readAnidbId as readListedAnidbId} from '../../video-catalog/anime-lists.js';
 import {
   ANY_SUBTITLE_LANGUAGE,
   SubtitleSourceBudgetScope,
@@ -29,7 +29,7 @@ const FEED_PACE = Object.freeze({
 });
 
 export function createAnimetoshoClient({
-  readAnidbId = readKitsuAnidbId,
+  readAnidbId = readListedAnidbId,
   reservePace = reserveSubtitleSourcePace,
 } = {}) {
   async function reserveFeedTurns(callCount, plannedCallCount = callCount) {

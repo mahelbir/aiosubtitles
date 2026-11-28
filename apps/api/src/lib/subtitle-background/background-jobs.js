@@ -222,7 +222,8 @@ export async function downloadFreeCandidates({
     candidate =>
       candidate.subtitleSource === subtitleSource &&
       candidate.archiveEntryPath === '' &&
-      (canDownloadQuotaCostly || candidate.isQuotaCostly !== true),
+      (canDownloadQuotaCostly || candidate.isQuotaCostly !== true) &&
+      (client.canDownloadInBackground?.(candidate) ?? true),
   );
   const groupIndexes = new Map();
   readDuplicateGroups(freeCandidates).forEach(({members}, groupIndex) => {

@@ -5,6 +5,7 @@ import {createLogger} from '../../../lib/logger.js';
 import {parseStremioVideoId} from '../../../lib/video-catalog/parse-video-id.js';
 import {
   UNRESOLVED_VIDEO_EPISODE,
+  findVideoKitsuId,
   resolveVideoEpisode,
 } from '../../../lib/video-catalog/resolve-video-episode.js';
 import {
@@ -32,6 +33,7 @@ export async function resolveListVideo({
   const [catalogVideo, playedVideo] = await Promise.all([
     resolveCatalogVideo({
       videoId,
+      parsedVideoId,
       searchVideoType,
       videoCatalog,
       raceDeadline,
@@ -45,8 +47,17 @@ export async function resolveListVideo({
     catalogMeta,
     isEpisodeResolved,
     isCatalogResolved,
+    kitsuId,
+    kitsuEpisode,
   } = catalogVideo;
-  const {kitsuId, kitsuEpisode} = parsedVideoId;
+  const imdbAnimeVideo =
+    kitsuId === null && imdbId
+      ? videoCatalog.findImdbAnimeVideo({
+          imdbId,
+          catalogSeason,
+          catalogEpisode,
+        })
+      : null;
   const {videoHash, videoSizeBytes, videoFilename} = playedVideo;
   return {
     videoContext: {
@@ -62,10 +73,10 @@ export async function resolveListVideo({
       videoId,
       videoType: searchVideoType,
       imdbId,
-      kitsuId,
+      kitsuId: kitsuId ?? imdbAnimeVideo?.kitsuId ?? null,
       catalogSeason,
       catalogEpisode,
-      kitsuEpisode,
+      kitsuEpisode: kitsuEpisode ?? imdbAnimeVideo?.kitsuEpisode ?? null,
       tvdbId: catalogMeta?.tvdbId ?? null,
       catalogTitle: catalogMeta?.catalogTitle ?? null,
       catalogYear: catalogMeta?.catalogYear ?? null,
@@ -87,6 +98,7 @@ function toSearchVideoType(videoType, catalogEpisode) {
 
 async function resolveCatalogVideo({
   videoId,
+  parsedVideoId,
   searchVideoType,
   videoCatalog,
   raceDeadline,
@@ -95,8 +107,16 @@ async function resolveCatalogVideo({
     resolveVideoEpisode({
       videoId,
       resolveKitsuVideo: videoCatalog.resolveKitsuVideo,
+      findAnimeKitsuId: videoCatalog.findAnimeKitsuId,
     }),
-    UNRESOLVED_VIDEO_EPISODE,
+    {
+      ...UNRESOLVED_VIDEO_EPISODE,
+      kitsuId: findVideoKitsuId({
+        parsedVideoId,
+        findAnimeKitsuId: videoCatalog.findAnimeKitsuId,
+      }),
+      kitsuEpisode: parsedVideoId.kitsuEpisode,
+    },
   );
   const catalogAnswer = catalogVideo.imdbId
     ? await raceDeadline(
@@ -113,6 +133,8 @@ async function resolveCatalogVideo({
     catalogSeason: catalogVideo.catalogSeason,
     catalogEpisode: catalogVideo.catalogEpisode,
     catalogMeta: isCatalogResolved ? catalogAnswer : null,
+    kitsuId: catalogVideo.kitsuId,
+    kitsuEpisode: catalogVideo.kitsuEpisode,
     isEpisodeResolved: catalogVideo.isEpisodeResolved,
     isCatalogResolved,
   };

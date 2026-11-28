@@ -30,6 +30,10 @@ import {
   requireSubtitleSourceList,
   toSubtitleSourceStatusError,
 } from '../subtitle-source-request.js';
+import {
+  VideoIdKind,
+  parseStremioVideoId,
+} from '../../video-catalog/parse-video-id.js';
 
 const WYZIE_API_URL = 'https://sub.wyzie.io';
 const WYZIE_API_HOSTNAME = new URL(WYZIE_API_URL).hostname;
@@ -38,7 +42,10 @@ const SOURCES_PATH = '/sources';
 const USAGE_PATH = '/usage';
 const DEFAULT_CODENAMES = ['charlie', 'xray'];
 const HEBREW_CODENAME = 'oscar';
-const EXCLUDED_CODENAMES = new Set(['quebec', 'ai']);
+const EXCLUDED_CODENAMES = new Set(['quebec']);
+const TRANSLATION_CODENAME = 'ai';
+const TRANSLATION_PATH = '/translate';
+const TRANSLATION_DOWNLOAD_TIMEOUT = 90000;
 const RECIPE_PARAM_NAMES = [
   'id',
   'kitsu',
@@ -76,6 +83,7 @@ function toWyzieLanguageCodes(languageCodes) {
 }
 
 function toSearchTarget({
+  videoId,
   videoType,
   imdbId,
   kitsuId,
@@ -83,7 +91,10 @@ function toSearchTarget({
   catalogEpisode,
   kitsuEpisode,
 }) {
-  if (!isNil(kitsuId)) {
+  if (
+    !isNil(kitsuId) &&
+    parseStremioVideoId(videoId).videoIdKind !== VideoIdKind.IMDB
+  ) {
     return {
       kitsu: kitsuId,
       ...(isNil(kitsuEpisode) ? {} : {episode: String(kitsuEpisode)}),
@@ -227,13 +238,47 @@ function toSiteFileId(siteSubtitle) {
       );
 }
 
+function isTranslationRow(siteSubtitle) {
+  return (
+    siteSubtitle?.ai === true || siteSubtitle?.source === TRANSLATION_CODENAME
+  );
+}
+
 function isAskedRow(siteSubtitle, codenames) {
   return (
-    siteSubtitle?.ai !== true &&
+    !isTranslationRow(siteSubtitle) &&
     typeof siteSubtitle?.source === 'string' &&
     codenames.includes(siteSubtitle.source) &&
     !EXCLUDED_CODENAMES.has(siteSubtitle.source)
   );
+}
+
+function toTranslationSiteFileId(
+  {id, kitsu, season, episode},
+  wyzieLanguageCode,
+) {
+  return toHitSiteFileId(
+    compact([
+      TRANSLATION_CODENAME,
+      ...(isNil(kitsu) ? [id] : ['kitsu', kitsu]),
+      season,
+      episode,
+      wyzieLanguageCode,
+    ]).join(SITE_FILE_ID_SEPARATOR),
+  );
+}
+
+function isTranslationSiteFileId(siteFileId) {
+  return siteFileId.startsWith(
+    `${TRANSLATION_CODENAME}${SITE_FILE_ID_SEPARATOR}`,
+  );
+}
+
+function toRecipeCodename(siteSubtitle, codenames) {
+  return isTranslationRow(siteSubtitle) &&
+    !codenames.includes(siteSubtitle.source)
+    ? codenames[0]
+    : siteSubtitle.source;
 }
 
 function toReleaseNames({releases, release, fileName}) {
@@ -260,10 +305,21 @@ function buildRecipeUrl(searchTarget, wyzieLanguageCode, codename) {
   });
 }
 
-function toSearchHit(siteSubtitle, {searchQuery, searchTarget}) {
-  const siteFileId = toSiteFileId(siteSubtitle);
+function hasMachineTranslatedFlag({quality}) {
+  return (
+    Array.isArray(quality?.flags) &&
+    quality.flags.includes(MACHINE_TRANSLATED_FLAG)
+  );
+}
+
+function toSearchHit(siteSubtitle, {searchQuery, searchTarget, codenames}) {
   const languageCode = fromSiteLanguageCode(siteSubtitle.language);
   const wyzieLanguageCode = languageCode && toWyzieLanguageCode(languageCode);
+  const isTranslation = isTranslationRow(siteSubtitle);
+  const siteFileId =
+    isTranslation && wyzieLanguageCode
+      ? toTranslationSiteFileId(searchTarget, wyzieLanguageCode)
+      : toSiteFileId(siteSubtitle);
   if (siteFileId === null || !wyzieLanguageCode) {
     return null;
   }
@@ -277,8 +333,7 @@ function toSearchHit(siteSubtitle, {searchQuery, searchTarget}) {
     isHearingImpaired: toNullableBoolean(siteSubtitle.isHearingImpaired),
     isForced: null,
     isMachineTranslated:
-      Array.isArray(siteSubtitle.quality?.flags) &&
-      siteSubtitle.quality.flags.includes(MACHINE_TRANSLATED_FLAG),
+      isTranslation || hasMachineTranslatedFlag(siteSubtitle),
     isUploaderTrusted: null,
     isQuotaCostly: true,
     siteDownloadCount: toSiteCount(siteSubtitle.downloadCount),
@@ -286,7 +341,7 @@ function toSearchHit(siteSubtitle, {searchQuery, searchTarget}) {
     siteFileUrl: buildRecipeUrl(
       searchTarget,
       wyzieLanguageCode,
-      siteSubtitle.source,
+      toRecipeCodename(siteSubtitle, codenames),
     ),
     siteCueCount: null,
     siteDurationMs: null,
@@ -316,9 +371,12 @@ function toSearchHits(response, {searchQuery, credential, codenames}) {
   }
   return compact(
     siteSubtitles
-      .filter(siteSubtitle => isAskedRow(siteSubtitle, codenames))
+      .filter(
+        siteSubtitle =>
+          isTranslationRow(siteSubtitle) || isAskedRow(siteSubtitle, codenames),
+      )
       .map(siteSubtitle =>
-        toSearchHit(siteSubtitle, {searchQuery, searchTarget}),
+        toSearchHit(siteSubtitle, {searchQuery, searchTarget, codenames}),
       ),
   );
 }
@@ -356,36 +414,70 @@ function readRecipeLanguageCode({siteFileUrl}) {
   return fromSiteLanguageCode(readRecipeParams(siteFileUrl)?.language);
 }
 
+function parseWyzieUrl(siteUrl, pathPrefix) {
+  return isSubtitleSourceFileUrl(siteUrl)
+    ? parseSiteFileUrl(siteUrl, {
+        isSiteHostname: hostname => hostname === WYZIE_API_HOSTNAME,
+        pathPrefix,
+      })
+    : null;
+}
+
 function isWyzieFileUrl(siteUrl) {
+  return parseWyzieUrl(siteUrl, FILE_PATH_PREFIX) !== null;
+}
+
+function isWyzieTranslationUrl(siteUrl) {
   return (
-    isSubtitleSourceFileUrl(siteUrl) &&
-    parseSiteFileUrl(siteUrl, {
-      isSiteHostname: hostname => hostname === WYZIE_API_HOSTNAME,
-      pathPrefix: FILE_PATH_PREFIX,
-    }) !== null
+    parseWyzieUrl(siteUrl, TRANSLATION_PATH)?.pathname === TRANSLATION_PATH
   );
 }
 
-function findDownloadUrl(response, {siteFileId}, {credential}) {
+function findFileUrl(siteSubtitles, {siteFileId}) {
+  const [codename] = siteFileId.split(SITE_FILE_ID_SEPARATOR);
+  const siteSubtitle = siteSubtitles.find(
+    candidate =>
+      isAskedRow(candidate, [codename]) &&
+      toSiteFileId(candidate) === siteFileId,
+  );
+  return isWyzieFileUrl(siteSubtitle?.url) ? siteSubtitle.url : null;
+}
+
+function findTranslationUrl(siteSubtitles, subtitleRef) {
+  const recipeLanguageCode = readRecipeLanguageCode(subtitleRef);
+  const siteSubtitle = siteSubtitles.find(
+    candidate =>
+      isTranslationRow(candidate) &&
+      fromSiteLanguageCode(candidate.language) === recipeLanguageCode,
+  );
+  return isWyzieTranslationUrl(siteSubtitle?.url) ? siteSubtitle.url : null;
+}
+
+function findDownloadUrl(response, subtitleRef, {credential}) {
   if (isRefusal(response) && !isFreePlanRefusal(response)) {
     throw toRefusalError(response, credential);
   }
-  const [codename] = siteFileId.split(SITE_FILE_ID_SEPARATOR);
-  const siteSubtitle = Array.isArray(response.body)
-    ? response.body.find(
-        candidate =>
-          isAskedRow(candidate, [codename]) &&
-          toSiteFileId(candidate) === siteFileId,
-      )
-    : null;
-  if (!isWyzieFileUrl(siteSubtitle?.url)) {
+  const siteSubtitles = Array.isArray(response.body) ? response.body : [];
+  const downloadUrl = isTranslationSiteFileId(subtitleRef.siteFileId)
+    ? findTranslationUrl(siteSubtitles, subtitleRef)
+    : findFileUrl(siteSubtitles, subtitleRef);
+  if (downloadUrl === null) {
     throw toUnavailableError('Row missing from the Wyzie re-search.');
   }
-  return siteSubtitle.url;
+  return downloadUrl;
 }
 
 function buildDownloadRequest(downloadUrl, credential) {
-  return buildRequest(downloadUrl, credential, {responseType: 'bytes'});
+  return buildRequest(downloadUrl, credential, {
+    responseType: 'bytes',
+    ...(isWyzieTranslationUrl(downloadUrl)
+      ? {timeoutMs: TRANSLATION_DOWNLOAD_TIMEOUT}
+      : {}),
+  });
+}
+
+function canDownloadInBackground({siteFileId}) {
+  return !isTranslationSiteFileId(siteFileId);
 }
 
 function toFileLinkError(error) {
@@ -512,6 +604,7 @@ export const wyzieMapping = {
   readRecipeLanguageCode,
   findDownloadUrl,
   buildDownloadRequest,
+  canDownloadInBackground,
   toFileLinkError,
   dropUpsellCues,
   toDownload,

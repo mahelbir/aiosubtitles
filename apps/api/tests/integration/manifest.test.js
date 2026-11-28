@@ -23,7 +23,7 @@ const GENERAL_MANIFEST = {
   logo: `${getTestAppBaseUrl()}/logo.png`,
   resources: ['subtitles'],
   types: ['movie', 'series', 'anime'],
-  idPrefixes: ['tt', 'kitsu'],
+  idPrefixes: ['tt', 'kitsu', 'mal', 'anilist', 'anidb'],
   catalogs: [],
   behaviorHints: {configurable: true, configurationRequired: true},
 };

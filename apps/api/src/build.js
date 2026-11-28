@@ -15,7 +15,7 @@ import app from './app.js';
  * @param {string} [options.basePath]
  * @param {import('fastify').FastifyPluginAsync[]} [options.extraPlugins]
  * @param {ReturnType<typeof import('./lib/subtitle-sources/subtitle-source-clients.js').createSubtitleSourceRegistry>} [options.subtitleSourceRegistry]
- * @param {{readCatalogMeta: Function, resolveKitsuVideo: Function}} [options.videoCatalog]
+ * @param {{readCatalogMeta: Function, resolveKitsuVideo: Function, findImdbAnimeVideo: Function, findAnimeKitsuId: Function}} [options.videoCatalog]
  * @returns {import('fastify').FastifyInstance}
  */
 export function buildApp({

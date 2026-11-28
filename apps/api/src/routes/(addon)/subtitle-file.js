@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
+import {config} from '../../config/index.js';
 import {Subtitle} from '../../db/models/subtitle.js';
 import {ADDON_ROUTE_PREFIX} from '../../lib/addon-url.js';
 import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
@@ -19,6 +20,8 @@ import {
 } from './_subtitle-file-reply.js';
 
 const URL_CODE_PATTERN = /^[\da-f]{64}$/;
+
+const FILE_DOWNLOAD_DEADLINE_MARGIN = 10000;
 
 const SUBTITLE_FILE_SCHEMA = {
   params: z.object({
@@ -84,6 +87,7 @@ async function readEpisodeFile({
     ...(await resolveVideoEpisode({
       videoId,
       resolveKitsuVideo: videoCatalog.resolveKitsuVideo,
+      findAnimeKitsuId: videoCatalog.findAnimeKitsuId,
     })),
   };
   const storedFile = subtitle.isSitePack
@@ -97,6 +101,13 @@ async function readEpisodeFile({
       cachedUserConfig: await readCachedUserConfig(userConfigId),
       isBackground: false,
       subtitleSourceRegistry,
+      signal: createFileDownloadSignal(),
     })
   );
+}
+
+function createFileDownloadSignal() {
+  return config.requestTimeout > FILE_DOWNLOAD_DEADLINE_MARGIN
+    ? AbortSignal.timeout(config.requestTimeout - FILE_DOWNLOAD_DEADLINE_MARGIN)
+    : undefined;
 }

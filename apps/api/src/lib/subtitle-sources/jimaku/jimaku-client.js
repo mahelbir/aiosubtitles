@@ -2,7 +2,7 @@ import {uniqBy} from 'es-toolkit';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleLanguage} from '@repo/shared/constants/subtitle-language.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
-import {readKitsuAnilistId} from '../../video-catalog/kitsu-mapping.js';
+import {readAnilistId as readListedAnilistId} from '../../video-catalog/anime-lists.js';
 import {sharedCredentialPool as defaultSharedCredentialPool} from '../shared-credential-pool.js';
 import {
   SubtitleSourceBudgetScope,
@@ -35,7 +35,7 @@ async function listEntryHits({
 }
 
 export function createJimakuClient({
-  readAnilistId = readKitsuAnilistId,
+  readAnilistId = readListedAnilistId,
   requestSubtitleSource = requestSite,
   sharedCredentialPool = defaultSharedCredentialPool,
 } = {}) {

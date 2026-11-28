@@ -43,7 +43,8 @@ const OPENSUBTITLES_USER_KEY = 'opensubtitles-user-fixture-key';
 const USER_CONFIG_PASSWORD = 'correct horse';
 const KITSU_VIDEO_ID = 'kitsu:46474:5';
 const BETASERIES_VIDEO_ID = 'tt9900001:1:3';
-const ANISUB_VIDEO_ID = 'tt0111161';
+const ANISUB_VIDEO_ID = 'tt5311514';
+const ANISUB_KITSU_ID = '11614';
 const ANISUB_SEARCH_URL = `https://anisub.co/subtitles/movie/${ANISUB_VIDEO_ID}.json`;
 const ANISUB_SITE_FILE_URL = 'https://anisub.co/api/subtitles/2329/download';
 const ANISUB_TOKEN_DOWNLOAD_URL =
@@ -97,6 +98,12 @@ setTestAppOptions({
       catalogSeason: 1,
       catalogEpisode: 5,
     })),
+    findImdbAnimeVideo: vi.fn(({imdbId}) =>
+      imdbId === ANISUB_VIDEO_ID
+        ? {kitsuId: ANISUB_KITSU_ID, kitsuEpisode: null}
+        : null,
+    ),
+    findAnimeKitsuId: vi.fn(() => null),
   },
 });
 

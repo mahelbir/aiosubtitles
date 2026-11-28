@@ -90,7 +90,10 @@ async function createFakeSite({searchResponse = null, sourcesBody} = {}) {
         )
       );
     }
-    if (siteUrl.pathname.startsWith('/c/')) {
+    if (
+      siteUrl.pathname.startsWith('/c/') ||
+      siteUrl.pathname === '/translate'
+    ) {
       return {
         status: StatusCodes.OK,
         headers: {'content-type': 'text/plain'},
@@ -185,6 +188,60 @@ describe('wyzieClient', () => {
 
   it('is registered with the subtitle source clients', () => {
     expect(listSubtitleSourceClients()).toContain(wyzieClient);
+  });
+
+  it('leaves an AI translation to a download the viewer starts', () => {
+    expect(
+      wyzieClient.canDownloadInBackground({siteFileId: 'ai:tt0133093:tr'}),
+    ).toBe(false);
+    expect(
+      wyzieClient.canDownloadInBackground({siteFileId: SITE_FILE_ID}),
+    ).toBe(true);
+  });
+});
+
+describe('wyzieClient AI translations', () => {
+  const bilingualQuery = {...movieQuery, languageCodes: ['eng', 'tur']};
+
+  it('lists one AI translation per language across the codename searches', async () => {
+    const requestSubtitleSource = await createFakeSite();
+    const {client} = createTestClient(requestSubtitleSource);
+
+    const hits = await client.searchSubtitles(bilingualQuery, credentialA);
+
+    const translationHits = hits.filter(({siteFileId}) =>
+      siteFileId.startsWith('ai:'),
+    );
+    expect(translationHits.map(({siteFileId}) => siteFileId)).toEqual([
+      'ai:tt0133093:tr',
+      'ai:tt0133093:en',
+    ]);
+    for (const {siteFileUrl} of translationHits) {
+      expect(new URL(siteFileUrl).searchParams.get('source')).toBe('charlie');
+    }
+  });
+
+  it('downloads an AI translation through its fresh link with the downloading key', async () => {
+    const requestSubtitleSource = await createFakeSite();
+    const {client} = createTestClient(requestSubtitleSource);
+    const translationHit = (
+      await client.searchSubtitles(bilingualQuery, credentialA)
+    ).find(({siteFileId}) => siteFileId === 'ai:tt0133093:tr');
+    requestSubtitleSource.mockClear();
+
+    const download = await client.downloadSubtitle(
+      toSubtitleRef(translationHit),
+      credentialB,
+    );
+
+    expect(new TextDecoder().decode(download.fileBytes)).toBe(FILE_TEXT);
+    const [searchCall, translationCall] = requestSubtitleSource.mock.calls.map(
+      ([siteRequest]) => siteRequest,
+    );
+    expect(new URL(searchCall.url).searchParams.get('key')).toBe(API_KEY_B);
+    expect(translationCall.url).toBe(
+      'https://sub.wyzie.io/translate?id=tt0133093&target=tr&tk=fixture-tok-user-b-4',
+    );
   });
 });
 
@@ -721,6 +778,8 @@ describe('wyzieClient search per source', () => {
     expect(hits.map(hit => hit.siteFileId)).toEqual([
       'charlie:1955024019',
       'charlie:2001002',
+      'ai:tt0133093:tr',
+      'ai:tt0133093:en',
       'xray:x-77031',
     ]);
   });
@@ -738,6 +797,8 @@ describe('wyzieClient search per source', () => {
     expect(hits.map(hit => hit.siteFileId)).toEqual([
       'charlie:1955024019',
       'charlie:2001002',
+      'ai:tt0133093:tr',
+      'ai:tt0133093:en',
     ]);
   });
 

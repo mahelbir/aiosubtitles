@@ -6,6 +6,7 @@ import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {buildFileFacts} from '@repo/subtitle-core/file-format/file-facts.js';
 import {parseSubtitleText} from '@repo/subtitle-core/file-format/parse-subtitle.js';
 import {subtitleSourceHitSchema} from '../../../src/lib/subtitle-sources/subtitle-source-contract.js';
+import {SUBTITLE_SOURCE_REQUEST_TIMEOUT} from '../../../src/lib/subtitle-sources/subtitle-source-request.js';
 import {
   SourceCredentialError,
   SourceRateLimitError,
@@ -217,6 +218,34 @@ describe('wyzieMapping.buildSearchRequest', () => {
     ).toMatchObject({kitsu: '7442', episode: '7'});
   });
 
+  it('keeps searching an IMDb anime episode by its IMDb numbers', () => {
+    const searchQuery = readQuery(
+      wyzieMapping.buildSearchRequest(
+        {...episodeQuery, kitsuId: '7442', kitsuEpisode: 15},
+        keyCredential,
+        FREE_CODENAMES,
+      ).url,
+    );
+    expect(searchQuery).toMatchObject({
+      id: 'tt9900001',
+      season: '1',
+      episode: '3',
+    });
+    expect(searchQuery).not.toHaveProperty('kitsu');
+  });
+
+  it('searches an anime site video by the kitsu entry it maps to', () => {
+    expect(
+      readQuery(
+        wyzieMapping.buildSearchRequest(
+          {...kitsuQuery, videoId: 'mal:16498:15'},
+          keyCredential,
+          FREE_CODENAMES,
+        ).url,
+      ),
+    ).toMatchObject({kitsu: '7442', episode: '15'});
+  });
+
   it('searches a kitsu movie by kitsu id without an episode', () => {
     const searchQuery = readQuery(
       wyzieMapping.buildSearchRequest(
@@ -363,12 +392,60 @@ describe('wyzieMapping.toSearchHits', () => {
     });
   });
 
-  it('drops AI rows, quebec rows, rows of a codename not asked and an unmapped language', async () => {
+  it('drops quebec rows, rows of a codename not asked and an unmapped language', async () => {
     const hits = await readFixtureHits();
     expect(hits.map(hit => hit.siteFileId)).toEqual([
       'charlie:1955024019',
       'charlie:2001002',
       'xray:x-77031',
+      'ai:tt0133093:tr',
+      'ai:tt0133093:en',
+    ]);
+  });
+
+  it('keeps an AI translation row as a machine-translated hit named by the title and language', async () => {
+    const hits = await readFixtureHits();
+    const hit = findHit(hits, 'ai:tt0133093:tr');
+    expect(hit).toMatchObject({
+      subtitleSource: SubtitleSource.WYZIE,
+      languageCode: 'tur',
+      fileExtension: 'srt',
+      isMachineTranslated: true,
+      isQuotaCostly: true,
+      hashMatchVideoHashes: [],
+      releaseNames: ['Fixture.Movie.1999.1080p.BluRay.x264-GROUP'],
+    });
+    expect(readQuery(hit.siteFileUrl)).toEqual({
+      id: 'tt0133093',
+      language: 'tr',
+      source: 'charlie',
+    });
+  });
+
+  it('reads a row of the ai source as a translation searched through the codename asked', async () => {
+    const hit = findHit(await readFixtureHits(), 'ai:tt0133093:en');
+    expect(hit).toMatchObject({languageCode: 'eng', isMachineTranslated: true});
+    expect(readQuery(hit.siteFileUrl).source).toBe('charlie');
+  });
+
+  it('names an AI translation row by its episode or its kitsu entry', async () => {
+    const searchBody = await readFixture(SEARCH_FIXTURE);
+    const toTranslationIds = searchQuery =>
+      wyzieMapping
+        .toSearchHits(toOkResponse(searchBody), {
+          searchQuery,
+          credential: keyCredential,
+          codenames: FREE_CODENAMES,
+        })
+        .map(({siteFileId}) => siteFileId)
+        .filter(siteFileId => siteFileId.startsWith('ai:'));
+    expect(toTranslationIds(episodeQuery)).toEqual([
+      'ai:tt9900001:1:3:tr',
+      'ai:tt9900001:1:3:en',
+    ]);
+    expect(toTranslationIds(kitsuQuery)).toEqual([
+      'ai:kitsu:7442:15:tr',
+      'ai:kitsu:7442:15:en',
     ]);
   });
 
@@ -500,7 +577,7 @@ describe('wyzieMapping regional rows', () => {
     expect(readQuery(hit.siteFileUrl).language).toBe('zh');
   });
 
-  it('keeps the es, ea, zh and zt rows and drops the AI es-419 row', async () => {
+  it('keeps the es, ea, zh and zt rows and the AI es-419 row in its ea form', async () => {
     expect(
       (await readRegionalHits()).map(({siteFileId, languageCode}) => [
         siteFileId,
@@ -511,6 +588,7 @@ describe('wyzieMapping regional rows', () => {
       ['charlie:3100002', 'spl'],
       ['charlie:3100003', 'zho'],
       ['charlie:3100004', 'zho'],
+      ['ai:tt0133093:ea', 'spl'],
     ]);
   });
 
@@ -685,6 +763,74 @@ describe('wyzieMapping download re-mint', () => {
       }),
     ).toBe(
       'https://sub.wyzie.io/c/198e0c4d/id/1955024019?format=srt&encoding=UTF-8&tok=fixture-tok-user-b-1',
+    );
+  });
+
+  it('finds the fresh translation link of an AI row in its re-search', async () => {
+    const searchBody = (await readFixture(SEARCH_FIXTURE)).map(row => ({
+      ...row,
+      url: row.url.replace('fixture-tok-user-a', 'fixture-tok-user-b'),
+    }));
+    const translationRef = {
+      ...subtitleRef,
+      siteFileId: 'ai:tt0133093:tr',
+      siteFileUrl: `${WYZIE_ORIGIN}/search?id=tt0133093&language=tr&source=charlie`,
+    };
+    expect(
+      wyzieMapping.findDownloadUrl(toOkResponse(searchBody), translationRef, {
+        credential: downloaderCredential,
+      }),
+    ).toBe(
+      'https://sub.wyzie.io/translate?id=tt0133093&target=tr&tk=fixture-tok-user-b-4',
+    );
+  });
+
+  it('refuses an AI row link outside the translation path or in another language', () => {
+    const translationRef = {
+      ...subtitleRef,
+      siteFileId: 'ai:tt0133093:tr',
+      siteFileUrl: `${WYZIE_ORIGIN}/search?id=tt0133093&language=tr&source=charlie`,
+    };
+    const findTranslationUrl = rows => () =>
+      wyzieMapping.findDownloadUrl(toOkResponse(rows), translationRef, {
+        credential: downloaderCredential,
+      });
+    expect(
+      findTranslationUrl([
+        {
+          id: 'ai-501',
+          source: 'ai',
+          ai: true,
+          language: 'tr',
+          url: `${WYZIE_ORIGIN}/c/198e0c4d/id/ai-501?tok=fixture-tok-b`,
+        },
+      ]),
+    ).toThrow(SourceUnavailableError);
+    expect(
+      findTranslationUrl([
+        {
+          id: 'ai-502',
+          source: 'ai',
+          ai: true,
+          language: 'en',
+          url: `${WYZIE_ORIGIN}/translate?id=tt0133093&target=en&tk=fixture-tok-b`,
+        },
+      ]),
+    ).toThrow(SourceUnavailableError);
+  });
+
+  it('gives a translation download more time than a file download', () => {
+    const fileRequest = wyzieMapping.buildDownloadRequest(
+      `${WYZIE_ORIGIN}/c/198e0c4d/id/1955024019?tok=fixture-tok-b`,
+      downloaderCredential,
+    );
+    const translationRequest = wyzieMapping.buildDownloadRequest(
+      `${WYZIE_ORIGIN}/translate?id=tt0133093&target=tr&tk=fixture-tok-b`,
+      downloaderCredential,
+    );
+    expect(fileRequest.timeoutMs).toBeUndefined();
+    expect(translationRequest.timeoutMs).toBeGreaterThan(
+      SUBTITLE_SOURCE_REQUEST_TIMEOUT,
     );
   });
 
@@ -948,7 +1094,7 @@ describe('wyzieMapping quota cost and wire forms', () => {
 
   it('marks every hit quota costly, so only a download the user starts spends the key', async () => {
     const hits = await readFixtureHits();
-    expect(hits).toHaveLength(3);
+    expect(hits).toHaveLength(5);
     expect(hits.every(hit => hit.isQuotaCostly === true)).toBe(true);
   });
 

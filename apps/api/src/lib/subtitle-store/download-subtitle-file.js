@@ -181,6 +181,7 @@ async function downloadFromSources({
   isBackground,
   subtitleSourceRegistry,
   canSpendCredential,
+  signal,
 }) {
   const {subtitleSource} = subtitle;
   const client = subtitleSourceRegistry.getSubtitleSourceClient(subtitleSource);
@@ -234,6 +235,7 @@ async function downloadFromSources({
     candidateCredentials: await orderByQuota(client, candidateCredentials),
     isBackground,
     canSpendCredential,
+    signal,
   });
   return sourceDownload ?? DOWNLOAD_FAILED;
 }
@@ -335,11 +337,15 @@ async function downloadWithCredentials({
   candidateCredentials,
   isBackground,
   canSpendCredential,
+  signal,
 }) {
   let budgetRefusal = null;
   let hasSiteCall = false;
   const toRefusal = refusal => (hasSiteCall ? null : refusal);
   for (const credential of candidateCredentials) {
+    if (signal?.aborted) {
+      break;
+    }
     const nowMs = Date.now();
     const isServerPathCall =
       credential === null && client.canDownloadWithSharedCredential === true;
@@ -374,11 +380,10 @@ async function downloadWithCredentials({
     }
     try {
       return {
-        sourceDownload: await client.downloadSubtitle(
-          subtitleRef,
-          credential,
-          serverPath ? {reserveCall: serverPath.reserveCall} : {},
-        ),
+        sourceDownload: await client.downloadSubtitle(subtitleRef, credential, {
+          signal,
+          ...(serverPath ? {reserveCall: serverPath.reserveCall} : {}),
+        }),
         fileOrigin: credential
           ? SubtitleFileOrigin.USER_CREDENTIAL
           : SubtitleFileOrigin.DIRECT,

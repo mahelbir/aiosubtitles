@@ -38,6 +38,7 @@ describe('parseStremioVideoId', () => {
       videoIdKind: 'imdb',
       imdbId: 'tt0944947',
       kitsuId: null,
+      animeSiteId: null,
       catalogSeason: 1,
       catalogEpisode: 2,
       kitsuEpisode: null,
@@ -49,6 +50,7 @@ describe('parseStremioVideoId', () => {
       videoIdKind: 'imdb',
       imdbId: 'tt0133093',
       kitsuId: null,
+      animeSiteId: null,
       catalogSeason: null,
       catalogEpisode: null,
       kitsuEpisode: null,
@@ -60,6 +62,7 @@ describe('parseStremioVideoId', () => {
       videoIdKind: 'kitsu',
       imdbId: null,
       kitsuId: '7442',
+      animeSiteId: null,
       catalogSeason: null,
       catalogEpisode: 5,
       kitsuEpisode: 5,
@@ -71,22 +74,46 @@ describe('parseStremioVideoId', () => {
       videoIdKind: 'kitsu',
       imdbId: null,
       kitsuId: '7442',
+      animeSiteId: null,
       catalogSeason: null,
       catalogEpisode: null,
       kitsuEpisode: null,
     });
   });
 
-  it('reads any other catalog id as other', () => {
-    expect(parseStremioVideoId('mal:1:1')).toEqual({
-      videoIdKind: 'other',
-      imdbId: null,
-      kitsuId: null,
-      catalogSeason: null,
-      catalogEpisode: null,
-      kitsuEpisode: null,
-    });
-  });
+  it.each([
+    ['mal:61967:1', 'mal', '61967', 1],
+    ['anilist:195604:3', 'anilist', '195604', 3],
+    ['anidb:19433', 'anidb', '19433', null],
+  ])(
+    'reads the anime site id and episode of %s',
+    (videoId, videoIdKind, animeSiteId, kitsuEpisode) => {
+      expect(parseStremioVideoId(videoId)).toEqual({
+        videoIdKind,
+        imdbId: null,
+        kitsuId: null,
+        animeSiteId,
+        catalogSeason: null,
+        catalogEpisode: kitsuEpisode,
+        kitsuEpisode,
+      });
+    },
+  );
+
+  it.each(['tmdb:1:1', 'mal:abc:1', 'kitsu:'])(
+    'reads %s as another catalog id',
+    videoId => {
+      expect(parseStremioVideoId(videoId)).toEqual({
+        videoIdKind: 'other',
+        imdbId: null,
+        kitsuId: null,
+        animeSiteId: null,
+        catalogSeason: null,
+        catalogEpisode: null,
+        kitsuEpisode: null,
+      });
+    },
+  );
 });
 
 describe('resolveVideoEpisode', () => {
@@ -104,6 +131,7 @@ describe('resolveVideoEpisode', () => {
       imdbId: 'tt2560140',
       catalogSeason: 1,
       catalogEpisode: 17,
+      kitsuId: '7442',
       kitsuEpisode: 5,
       isEpisodeResolved: true,
     });
@@ -119,12 +147,13 @@ describe('resolveVideoEpisode', () => {
       imdbId: null,
       catalogSeason: null,
       catalogEpisode: null,
+      kitsuId: '7442',
       kitsuEpisode: 5,
       isEpisodeResolved: true,
     });
   });
 
-  it('leaves the episode unresolved when the Kitsu lookup fails', async () => {
+  it('leaves the episode unresolved when the Kitsu lookup fails, keeping the anime episode', async () => {
     expect(
       await resolveVideoEpisode({
         videoId: 'kitsu:7442:5',
@@ -136,6 +165,7 @@ describe('resolveVideoEpisode', () => {
       imdbId: null,
       catalogSeason: null,
       catalogEpisode: null,
+      kitsuId: '7442',
       kitsuEpisode: 5,
       isEpisodeResolved: false,
     });
@@ -147,7 +177,64 @@ describe('resolveVideoEpisode', () => {
         videoId: 'tt0944947:1:2',
         resolveKitsuVideo: vi.fn(),
       }),
-    ).toMatchObject({catalogSeason: 1, catalogEpisode: 2, kitsuEpisode: null});
+    ).toMatchObject({
+      catalogSeason: 1,
+      catalogEpisode: 2,
+      kitsuId: null,
+      kitsuEpisode: null,
+    });
+  });
+
+  it('resolves a MyAnimeList episode through the kitsu entry the lists give it', async () => {
+    const resolveKitsuVideo = vi.fn(async () => ({
+      imdbId: 'tt7441658',
+      catalogSeason: 2,
+      catalogEpisode: 1,
+    }));
+    const findAnimeKitsuId = vi.fn(() => '50024');
+
+    expect(
+      await resolveVideoEpisode({
+        videoId: 'mal:61967:1',
+        resolveKitsuVideo,
+        findAnimeKitsuId,
+      }),
+    ).toEqual({
+      imdbId: 'tt7441658',
+      catalogSeason: 2,
+      catalogEpisode: 1,
+      kitsuId: '50024',
+      kitsuEpisode: 1,
+      isEpisodeResolved: true,
+    });
+    expect(findAnimeKitsuId).toHaveBeenCalledWith({
+      videoIdKind: 'mal',
+      animeSiteId: '61967',
+    });
+    expect(resolveKitsuVideo).toHaveBeenCalledWith({
+      kitsuId: '50024',
+      kitsuEpisode: 1,
+    });
+  });
+
+  it('resolves an anime site id the lists do not know to its episode alone', async () => {
+    const resolveKitsuVideo = vi.fn();
+
+    expect(
+      await resolveVideoEpisode({
+        videoId: 'anilist:999999:4',
+        resolveKitsuVideo,
+        findAnimeKitsuId: () => null,
+      }),
+    ).toEqual({
+      imdbId: null,
+      catalogSeason: null,
+      catalogEpisode: null,
+      kitsuId: null,
+      kitsuEpisode: 4,
+      isEpisodeResolved: true,
+    });
+    expect(resolveKitsuVideo).not.toHaveBeenCalled();
   });
 });
 

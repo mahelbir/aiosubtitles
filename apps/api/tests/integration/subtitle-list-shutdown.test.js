@@ -30,6 +30,8 @@ setTestAppOptions({
   videoCatalog: {
     readCatalogMeta: async () => null,
     resolveKitsuVideo: async () => null,
+    findImdbAnimeVideo: () => null,
+    findAnimeKitsuId: () => null,
   },
 });
 

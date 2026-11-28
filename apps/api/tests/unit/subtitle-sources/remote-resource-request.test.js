@@ -59,6 +59,18 @@ afterEach(() => {
 });
 
 describe('requestRemoteResource', () => {
+  it('gives up on a slow answer once the time limit the caller sets runs out', async () => {
+    networkDispatcher
+      .get(REMOTE_ORIGIN)
+      .intercept({path: FILE_PATH})
+      .reply(200, 'late')
+      .delay(1000);
+
+    const caught = await requestFile({timeoutMs: 50});
+
+    expect(caught).toBeInstanceOf(SourceUnavailableError);
+  });
+
   it('reads a JSON answer of a service that is not a subtitle source', async () => {
     const requestSpy = answerOnce({payload: {meta: {id: 'tt0133093'}}});
 

@@ -65,10 +65,7 @@ export function createAnisubClient({
     credentialKinds: [CredentialKind.ACCESS_TOKEN],
     isSearchHashSensitive: false,
     servedLanguageCodes: [SubtitleLanguage.TUR],
-    servedVideoTypes: [
-      SubtitleSourceVideoType.MOVIE,
-      SubtitleSourceVideoType.SERIES,
-    ],
+    servedVideoTypes: [SubtitleSourceVideoType.ANIME],
     isSearchKeyless: true,
     isKeylessLimitSeparate: true,
     canUseSharedCredential: true,

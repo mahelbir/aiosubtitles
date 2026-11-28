@@ -132,6 +132,7 @@ import {SubtitleAliasSource} from './subtitle-alias-source.js';
  * @property {(subtitleRef: SubtitleRef, credential: SubtitleSourceCredential|null, callOptions?: SubtitleSourceCallOptions) => Promise<SubtitleSourceDownload>} downloadSubtitle
  * @property {(credential: SubtitleSourceCredential, callOptions?: SubtitleSourceCallOptions) => Promise<CredentialCheck>} [checkCredential]
  * @property {(credential: SubtitleSourceCredential, callOptions?: SubtitleSourceCallOptions) => Promise<CredentialCheck>} [readQuota]
+ * @property {(subtitleRef: SubtitleRef) => boolean} [canDownloadInBackground]
  */
 
 export const SITE_FILE_ID_LENGTH_MAX = 512;

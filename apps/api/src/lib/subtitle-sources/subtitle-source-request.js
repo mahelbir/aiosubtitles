@@ -289,6 +289,7 @@ export function buildSubtitleSourceRequestOptions({
   headers = {},
   body,
   signal,
+  timeoutMs = SUBTITLE_SOURCE_REQUEST_TIMEOUT,
 }) {
   return {
     url,
@@ -302,11 +303,9 @@ export function buildSubtitleSourceRequestOptions({
     },
     data: body,
     signal: AbortSignal.any(
-      [signal, AbortSignal.timeout(SUBTITLE_SOURCE_REQUEST_TIMEOUT)].filter(
-        Boolean,
-      ),
+      [signal, AbortSignal.timeout(timeoutMs)].filter(Boolean),
     ),
-    timeout: SUBTITLE_SOURCE_REQUEST_TIMEOUT,
+    timeout: timeoutMs,
     maxRedirects: 0,
     maxContentLength: SUBTITLE_SOURCE_RESPONSE_BYTES_MAX,
     responseType: 'stream',
@@ -482,12 +481,13 @@ export async function readSubtitleSourceBodyBytes(
 
 async function sendSubtitleSourceRequest(
   subtitleSourceHop,
-  {signal, redirectCount},
+  {signal, redirectCount, timeoutMs},
 ) {
   const {subtitleSourceRequest, readOptions} = subtitleSourceHop;
   const requestOptions = buildSubtitleSourceRequestOptions({
     ...subtitleSourceRequest,
     signal,
+    timeoutMs,
   });
   const maxiosResponse =
     await getRemoteResourceClient().request(requestOptions);
@@ -505,7 +505,11 @@ async function sendSubtitleSourceRequest(
         status: maxiosResponse.status,
         locationHeader,
       }),
-      {signal: requestOptions.signal, redirectCount: redirectCount + 1},
+      {
+        signal: requestOptions.signal,
+        redirectCount: redirectCount + 1,
+        timeoutMs,
+      },
     );
   }
   return readSubtitleSourceResponse(
@@ -530,6 +534,7 @@ export async function requestRemoteResource({
   signal,
   credentialId = null,
   acceptedStatuses = [],
+  timeoutMs = SUBTITLE_SOURCE_REQUEST_TIMEOUT,
 }) {
   try {
     assertPublicSubtitleSourceUrl(url);
@@ -544,7 +549,7 @@ export async function requestRemoteResource({
           responseType,
         },
       },
-      {signal, redirectCount: 0},
+      {signal, redirectCount: 0, timeoutMs},
     );
   } catch (error) {
     throw toSubtitleSourceError(error, {subtitleSource: serviceName});

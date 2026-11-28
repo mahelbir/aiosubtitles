@@ -16,6 +16,7 @@ import {
 } from '../../../src/lib/subtitle-background/background-jobs.js';
 import {readDownloadCredentials} from '../../../src/lib/subtitle-source-credentials.js';
 import {createSubtitleSourceRegistry} from '../../../src/lib/subtitle-sources/subtitle-source-clients.js';
+import {SourceUnavailableError} from '../../../src/lib/subtitle-sources/subtitle-source-errors.js';
 import {
   createWyzieClient,
   wyzieClient,
@@ -67,6 +68,7 @@ const wyzieFixtureClient = createFixtureSubtitleSourceClient({
     'isAvailable',
     'canSearchWithoutCredential',
     'canDownloadWithoutCredential',
+    'canDownloadInBackground',
   ]),
   downloadSubtitle: vi.fn(async () => ({
     fileBytes: new TextEncoder().encode(FILE_TEXT),
@@ -210,6 +212,20 @@ describe('Wyzie background downloads', () => {
     }
   });
 
+  it('never starts an AI translation from background work', async () => {
+    setWyzieQuota(20);
+
+    await runWyzieBackgroundWork({});
+
+    const downloadedIds = wyzieFixtureClient.downloadSubtitle.mock.calls.map(
+      ([subtitleRef]) => subtitleRef.siteFileId,
+    );
+    expect(downloadedIds).toContain(SITE_FILE_ID);
+    expect(
+      downloadedIds.filter(siteFileId => siteFileId.startsWith('ai:')),
+    ).toEqual([]);
+  });
+
   it('spends only the background share of the Wyzie daily allowance', async () => {
     setWyzieQuota(10);
 
@@ -268,5 +284,75 @@ describe('Wyzie stored rows (ruling N1)', () => {
     }
     expect(requestUrls[0].searchParams.get('key')).toBe(API_KEY_B);
     expect(requestUrls[1].searchParams.get('tok')).toBe(`${TOK_LABEL_B}-1`);
+  });
+});
+
+describe('a Wyzie download the viewer starts', () => {
+  it('tries no further key once the download deadline passes', async () => {
+    const downloadSubtitle = vi.fn(
+      async (subtitleRef, credential, {signal}) => {
+        await new Promise(resolve => {
+          signal.addEventListener('abort', resolve, {once: true});
+        });
+        throw new SourceUnavailableError({
+          subtitleSource: SubtitleSource.WYZIE,
+          cause: new Error('Aborted.'),
+        });
+      },
+    );
+    const slowClient = createFixtureSubtitleSourceClient({
+      ...pick(wyzieClient, [
+        'subtitleSource',
+        'credentialKinds',
+        'isSearchHashSensitive',
+        'downloadBudgets',
+        'isAvailable',
+        'canSearchWithoutCredential',
+        'canDownloadWithoutCredential',
+      ]),
+      downloadSubtitle,
+    });
+    const {userConfig} = await createUserConfig({
+      credentials: [
+        makeWyzieCredentialValues(API_KEY_A),
+        makeWyzieCredentialValues(API_KEY_B),
+      ],
+    });
+    await persistSearchHits({
+      videoId: VIDEO_ID,
+      searchHits: wyzieMapping.toSearchHits(
+        {
+          status: StatusCodes.OK,
+          headers: {'content-type': 'application/json'},
+          body: await readFixture(SEARCH_FIXTURE),
+        },
+        {
+          searchQuery,
+          credential: makeSubtitleSourceCredential(),
+          codenames: ['charlie'],
+        },
+      ),
+    });
+    const subtitle = await Subtitle.withScope('withStoredFile').findOne({
+      where: {
+        urlCode: computeUrlCode({
+          subtitleSource: SubtitleSource.WYZIE,
+          siteFileId: SITE_FILE_ID,
+          archiveEntryPath: '',
+        }),
+      },
+    });
+
+    const subtitleFile = await downloadSubtitleFile({
+      subtitle,
+      videoContext,
+      cachedUserConfig: await userConfigCache.get(userConfig.id),
+      isBackground: false,
+      subtitleSourceRegistry: createSubtitleSourceRegistry([slowClient]),
+      signal: AbortSignal.timeout(50),
+    });
+
+    expect(subtitleFile.subtitleMessage).toBeTruthy();
+    expect(downloadSubtitle).toHaveBeenCalledTimes(1);
   });
 });

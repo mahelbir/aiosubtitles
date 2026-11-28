@@ -8,6 +8,7 @@ import {
 import {config} from '../../config/index.js';
 import {ADDON_ROUTE_PREFIX} from '../../lib/addon-url.js';
 import {RateLimitKey} from '../../lib/rate-limit.js';
+import {VIDEO_ID_PREFIXES} from '../../lib/video-catalog/parse-video-id.js';
 import {getRequestBaseUrl} from '../_request-base-url.js';
 import {AddonVideoType} from './_addon-video-type.js';
 import {readCachedUserConfig} from './_cached-user-config.js';
@@ -21,7 +22,7 @@ const ADDON_MANIFEST = {
   description: ADDON_DESCRIPTION,
   resources: ['subtitles'],
   types: AddonVideoType.values,
-  idPrefixes: ['tt', 'kitsu'],
+  idPrefixes: VIDEO_ID_PREFIXES,
   catalogs: [],
 };
 

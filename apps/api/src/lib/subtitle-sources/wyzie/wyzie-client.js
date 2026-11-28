@@ -1,3 +1,4 @@
+import {uniqBy} from 'es-toolkit';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {deriveSecretKey, fingerprintSecret} from '../../crypto.js';
@@ -156,8 +157,12 @@ export function createWyzieClient({
           searchCodename({searchQuery, credential, codename, signal}),
         ),
       );
-      return readSettledHitLists(settledResults, {isPartialKept: true}).flat();
+      return uniqBy(
+        readSettledHitLists(settledResults, {isPartialKept: true}).flat(),
+        ({siteFileId}) => siteFileId,
+      );
     },
+    canDownloadInBackground: wyzieMapping.canDownloadInBackground,
     async downloadSubtitle(subtitleRef, credential, {signal} = {}) {
       const downloadUrl = wyzieMapping.findDownloadUrl(
         await requestSubtitleSource({

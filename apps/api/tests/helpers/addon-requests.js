@@ -45,5 +45,7 @@ export function createStubVideoCatalog() {
   return {
     readCatalogMeta: vi.fn(async () => null),
     resolveKitsuVideo: vi.fn(async () => null),
+    findImdbAnimeVideo: vi.fn(() => null),
+    findAnimeKitsuId: vi.fn(() => null),
   };
 }
