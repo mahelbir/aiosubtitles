@@ -130,7 +130,7 @@ describe('anisubClient', () => {
     expect(anisubClient.isSearchHashSensitive).toBe(false);
   });
 
-  it('is searched only for an anime, and only in Turkish', () => {
+  it('is searched for every movie and series, so an anime the anime lists miss still reaches it, and only in Turkish', () => {
     const imdbEpisodeQuery = makeSearchQuery({
       videoId: 'tt0388629:1:1',
       videoType: 'series',
@@ -148,8 +148,12 @@ describe('anisubClient', () => {
       imdbId: 'tt5311514',
       kitsuId: '11614',
     });
-    expect(toServedSearchQuery(anisubClient, imdbEpisodeQuery)).toBeNull();
-    expect(toServedSearchQuery(anisubClient, makeSearchQuery())).toBeNull();
+    expect(
+      toServedSearchQuery(anisubClient, imdbEpisodeQuery).languageCodes,
+    ).toEqual(['tur']);
+    expect(
+      toServedSearchQuery(anisubClient, makeSearchQuery()).languageCodes,
+    ).toEqual(['tur']);
     expect(
       toServedSearchQuery(anisubClient, animeEpisodeQuery).languageCodes,
     ).toEqual(['tur']);

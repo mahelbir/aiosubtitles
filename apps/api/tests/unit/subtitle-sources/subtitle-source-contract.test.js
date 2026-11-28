@@ -690,7 +690,6 @@ describe('shipped subtitle source clients', () => {
       [SubtitleSource.BETASERIES]: [SERIES],
       [SubtitleSource.JIMAKU]: [ANIME],
       [SubtitleSource.ANIMETOSHO]: [ANIME],
-      [SubtitleSource.ANISUB]: [ANIME],
       [SubtitleSource.WYZIE]: [MOVIE, SERIES, ANIME],
     };
     for (const {
