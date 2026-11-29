@@ -441,12 +441,12 @@ describe('updateUserConfigSchema', () => {
     ).toEqual(['Enter the access token']);
   });
 
-  it('refuses two AniSub tokens', () => {
+  it('refuses two Jimaku keys', () => {
     expect(
       getIssueMessages(updateUserConfigSchema, {
         credentials: [
-          getAccessTokenCredential('anisub', 'fixture-token-1'),
-          getAccessTokenCredential('anisub', 'fixture-token-2'),
+          getApiKeyCredential('jimaku', 'fixture-key-1'),
+          getApiKeyCredential('jimaku', 'fixture-key-2'),
         ],
       }),
     ).toEqual(['Too many credentials for this source']);
@@ -665,9 +665,9 @@ describe('getCredentialLimitCheck', () => {
   const credentialListSchema = z
     .array(z.object({subtitleSource: z.string(), credentialKind: z.string()}))
     .check(getCredentialLimitCheck());
-  const communityToken = {
-    subtitleSource: 'stremio-community-subtitles',
-    credentialKind: 'access-token',
+  const jimakuKey = {
+    subtitleSource: 'jimaku',
+    credentialKind: 'api-key',
   };
   const anisubToken = {
     subtitleSource: 'anisub',
@@ -676,28 +676,32 @@ describe('getCredentialLimitCheck', () => {
 
   it('accepts up to the limit of each source', () => {
     expect(
-      credentialListSchema.safeParse([anisubToken, communityToken]).success,
+      credentialListSchema.safeParse([anisubToken, jimakuKey]).success,
     ).toBe(true);
   });
 
   it('refuses more than the limit of a source', () => {
     expect(
-      getIssueMessages(credentialListSchema, [communityToken, communityToken]),
+      getIssueMessages(credentialListSchema, [jimakuKey, jimakuKey]),
     ).toEqual(['Too many credentials for this source']);
   });
 
   it('flags the first item past the limit of each source', () => {
+    const subsourceKeys = Array.from({length: 11}, () => ({
+      subtitleSource: 'subsource',
+      credentialKind: 'api-key',
+    }));
+
     expect(
       getIssuePaths(credentialListSchema, [
-        anisubToken,
-        communityToken,
-        anisubToken,
-        communityToken,
-        anisubToken,
+        jimakuKey,
+        ...subsourceKeys,
+        jimakuKey,
+        jimakuKey,
       ]),
     ).toEqual([
-      [2, 'subtitleSource'],
-      [3, 'subtitleSource'],
+      [11, 'subtitleSource'],
+      [12, 'subtitleSource'],
     ]);
   });
 
@@ -713,12 +717,12 @@ describe('getCredentialLimitCheck', () => {
 });
 
 describe('credential limit paths', () => {
-  it('places two AniSub tokens on the second token', () => {
+  it('places two Jimaku keys on the second key', () => {
     expect(
       getIssuePaths(updateUserConfigSchema, {
         credentials: [
-          getAccessTokenCredential('anisub', 'fixture-token-1'),
-          getAccessTokenCredential('anisub', 'fixture-token-2'),
+          getApiKeyCredential('jimaku', 'fixture-key-1'),
+          getApiKeyCredential('jimaku', 'fixture-key-2'),
         ],
       }),
     ).toEqual([['credentials', 1, 'subtitleSource']]);

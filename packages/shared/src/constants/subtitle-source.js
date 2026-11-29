@@ -70,7 +70,7 @@ export const SubtitleSource = Enum({
     credentialRequirement: CredentialRequirement.OPTIONAL,
     credentialKinds: [CredentialKind.ACCESS_TOKEN],
     sharedCredentialKinds: [CredentialKind.ACCESS_TOKEN],
-    credentialLimit: 1,
+    credentialLimit: 10,
   },
   SUBDL: {
     value: 'subdl',
@@ -107,7 +107,7 @@ export const SubtitleSource = Enum({
     subtitleSourcePhase: 2,
     credentialRequirement: CredentialRequirement.REQUIRED,
     credentialKinds: [CredentialKind.ACCESS_TOKEN],
-    credentialLimit: 1,
+    credentialLimit: 10,
   },
   GESTDOWN: {
     value: 'gestdown',

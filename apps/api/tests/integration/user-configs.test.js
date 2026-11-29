@@ -967,7 +967,7 @@ describe('the sources list', () => {
       label: 'Community Subtitles',
       credentialRequirement: CredentialRequirement.REQUIRED,
       credentialKinds: [CredentialKind.ACCESS_TOKEN],
-      credentialLimit: 1,
+      credentialLimit: 10,
     });
   });
 });
