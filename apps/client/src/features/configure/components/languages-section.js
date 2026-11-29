@@ -6,6 +6,7 @@ import {SubtitleLanguage} from '@repo/shared/constants/subtitle-language.js';
 import {
   SUBTITLE_LANGUAGE_LIMIT_MAX,
   SUBTITLE_LANGUAGE_LIMIT_MIN,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN,
   USER_CONFIG_LANGUAGE_CODES_MAX,
   USER_CONFIG_LANGUAGE_CODES_MIN,
 } from '@repo/shared/constants/user-config.js';
@@ -56,6 +57,17 @@ function LanguagePicker({name, index}) {
 }
 
 export function LanguagesSection() {
+  const form = useFormContext();
+  const lowerSyncLanguageLimit = ({value}) => {
+    if (
+      Number.isInteger(value) &&
+      value >= SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN &&
+      value < form.getFieldValue('subtitleSyncLanguageLimit')
+    ) {
+      form.setFieldValue('subtitleSyncLanguageLimit', value);
+    }
+  };
+
   return (
     <PageSection
       title="Languages"
@@ -80,6 +92,7 @@ export function LanguagesSection() {
         <FormField
           name="subtitleLanguageLimit"
           className="col-span-12 @md/field-group:col-span-6"
+          listeners={{onChange: lowerSyncLanguageLimit}}
         >
           <NumberInput
             label="Subtitles per language"

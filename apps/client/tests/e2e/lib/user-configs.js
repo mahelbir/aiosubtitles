@@ -214,6 +214,20 @@ export function getUnsavedNotice(page) {
   return page.getByText(UNSAVED_PATTERN).filter({visible: true});
 }
 
+export async function expectSectionOrder(page, labels) {
+  if (!isPhoneLayout(page)) {
+    await expect(
+      page
+        .getByRole('navigation', {name: 'Settings sections'})
+        .getByRole('button'),
+    ).toHaveText(labels);
+    return;
+  }
+  await getSectionPicker(page).click();
+  await expect(page.getByRole('option')).toHaveText(labels);
+  await page.keyboard.press('Escape');
+}
+
 export async function openSection(page, label) {
   if (!isPhoneLayout(page)) {
     await page
