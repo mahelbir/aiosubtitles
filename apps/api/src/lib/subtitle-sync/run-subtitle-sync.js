@@ -1,12 +1,13 @@
-import {randomUUID} from 'node:crypto';
 import {timingMapSchema} from '@repo/shared/schemas/timing-map.js';
 import {sequelize} from '../../db/index.js';
 import {SubtitleFile} from '../../db/models/subtitle-file.js';
 import {SubtitleSyncMap} from '../../db/models/subtitle-sync-map.js';
 import {Subtitle} from '../../db/models/subtitle.js';
-import {redis} from '../../redis/index.js';
 import {createLogger} from '../logger.js';
-import {isDownloadStored} from '../subtitle-background/background-downloads.js';
+import {
+  isBackgroundDownloadAllowed,
+  isDownloadStored,
+} from '../subtitle-background/background-downloads.js';
 import {
   enqueueSubtitleSyncJob,
   raiseSubtitleSyncPriority,
@@ -32,11 +33,13 @@ import {
   SUBTITLE_SYNC_METHOD_VERSION,
   SubtitleSyncVerdict,
 } from './subtitle-sync-enums.js';
+import {
+  releaseSubtitleSyncLock,
+  takeSubtitleSyncLock,
+} from './subtitle-sync-lock.js';
 import {runSubtitleSyncTask} from './subtitle-sync-pool.js';
 
 export const SUBTITLE_SYNC_ENGINE_TIMEOUT_MS = 10000;
-
-const SUBTITLE_SYNC_LOCK_PREFIX = 'subtitle-sync-lock:v1:';
 
 const SUBTITLE_SYNC_LOCK_MS =
   SUBTITLE_SYNC_ENGINE_TIMEOUT_MS +
@@ -52,16 +55,6 @@ const UNSYNCED_RESULT = Object.freeze({
 const logger = createLogger('subtitle-sync');
 const pendingSyncs = new Map();
 
-redis.defineCommand('releaseSubtitleSyncLock', {
-  numberOfKeys: 1,
-  lua: `
-    if redis.call('GET', KEYS[1]) == ARGV[1] then
-      return redis.call('DEL', KEYS[1])
-    end
-    return 0
-  `,
-});
-
 export function scheduleSubtitleSync({
   candidateSubtitleId,
   referenceSubtitleId,
@@ -70,23 +63,21 @@ export function scheduleSubtitleSync({
   videoContext,
   subtitleSourceRegistry,
 }) {
-  const pairKey = toSubtitleSyncPairKey({
-    candidateSubtitleId,
-    referenceSubtitleId,
-  });
+  const pair = {candidateSubtitleId, referenceSubtitleId};
+  const pairKey = toSubtitleSyncPairKey(pair);
   const pendingSync = pendingSyncs.get(pairKey);
   if (pendingSync) {
     if (isViewerWaiting) {
       raiseSubtitleSyncPriority(pairKey);
     }
-    return pendingSync;
+    return pendingSync.subtitleSync;
   }
   const subtitleSync = enqueueSubtitleSyncJob({
     jobId: pairKey,
     isViewerWaiting,
     runJob: ({signal}) =>
       runSubtitleSync({
-        pair: {candidateSubtitleId, referenceSubtitleId},
+        pair,
         userConfig,
         isViewerWaiting,
         videoContext,
@@ -96,21 +87,19 @@ export function scheduleSubtitleSync({
   }).finally(() => {
     pendingSyncs.delete(pairKey);
   });
-  pendingSyncs.set(pairKey, subtitleSync);
+  pendingSyncs.set(pairKey, {subtitleSync, isViewerWaiting});
   return subtitleSync;
 }
 
-export async function isSubtitleSyncLocked(pair) {
-  try {
-    return (await redis.exists(toLockKey(pair))) === 1;
-  } catch {
-    return false;
-  }
+export function isListSubtitleSyncPending(pair) {
+  return (
+    pendingSyncs.get(toSubtitleSyncPairKey(pair))?.isViewerWaiting === false
+  );
 }
 
 async function runSubtitleSync({pair, signal, ...syncOptions}) {
-  const lockToken = randomUUID();
-  if (!(await takeSyncLock(pair, lockToken))) {
+  const lockToken = await takeSubtitleSyncLock(pair, SUBTITLE_SYNC_LOCK_MS);
+  if (!lockToken) {
     return;
   }
   try {
@@ -122,7 +111,7 @@ async function runSubtitleSync({pair, signal, ...syncOptions}) {
       await writeSyncMap(pair, syncResult);
     }
   } finally {
-    await releaseSyncLock(pair, lockToken);
+    await releaseSubtitleSyncLock(pair, lockToken);
   }
 }
 
@@ -185,6 +174,20 @@ async function storeSyncFile({
   if (subtitle.subtitleFile) {
     return isServableSubtitleFile(subtitle.subtitleFile) ? subtitle : null;
   }
+  const client = subtitleSourceRegistry.getSubtitleSourceClient(
+    subtitle.subtitleSource,
+  );
+  if (
+    !client ||
+    (!isViewerWaiting &&
+      !isBackgroundDownloadAllowed({
+        client,
+        cachedUserConfig: userConfig,
+        candidate: subtitle,
+      }))
+  ) {
+    return null;
+  }
   const subtitleDownload = await downloadSubtitleFile({
     subtitle,
     videoContext,
@@ -193,35 +196,19 @@ async function storeSyncFile({
     subtitleSourceRegistry,
     canSpendCredential: isViewerWaiting
       ? undefined
-      : await createSyncSpendCheck({
-          subtitle,
-          userConfig,
-          subtitleSourceRegistry,
-          signal,
-        }),
+      : await createSyncSpendCheck({client, userConfig, signal}),
     signal,
   });
   return isDownloadStored(subtitleDownload) ? subtitle : null;
 }
 
-async function createSyncSpendCheck({
-  subtitle,
-  userConfig,
-  subtitleSourceRegistry,
-  signal,
-}) {
-  const client = subtitleSourceRegistry.getSubtitleSourceClient(
-    subtitle.subtitleSource,
-  );
-  if (!client) {
-    return undefined;
-  }
+async function createSyncSpendCheck({client, userConfig, signal}) {
   return createBackgroundSpendCheck({
     client,
     cachedUserConfig: userConfig,
     credentials: applyListImprovementSwitch({
       cachedUserConfig: userConfig,
-      subtitleSource: subtitle.subtitleSource,
+      subtitleSource: client.subtitleSource,
       credentials: await readDownloadCredentials({
         client,
         cachedUserConfig: userConfig,
@@ -233,24 +220,30 @@ async function createSyncSpendCheck({
 }
 
 async function alignPair({candidateCues, referenceCues, signal}) {
+  const engineDeadline = AbortSignal.timeout(SUBTITLE_SYNC_ENGINE_TIMEOUT_MS);
   try {
-    return toSyncResult(
-      await runSubtitleSyncTask(
-        {candidateCues, referenceCues, hasReferenceText: true},
-        {
-          signal: AbortSignal.any([
-            signal,
-            AbortSignal.timeout(SUBTITLE_SYNC_ENGINE_TIMEOUT_MS),
-          ]),
-        },
-      ),
+    const engineResult = await runSubtitleSyncTask(
+      {candidateCues, referenceCues, hasReferenceText: true},
+      {signal: AbortSignal.any([signal, engineDeadline])},
     );
+    if (engineResult.isEngineFailed) {
+      logger.warn(
+        {errorName: engineResult.engineErrorName},
+        'Subtitle sync engine failed.',
+      );
+      return UNSYNCED_RESULT;
+    }
+    return toSyncResult(engineResult);
   } catch (error) {
     if (signal.aborted) {
       return null;
     }
-    logger.warn({errorName: error?.name}, 'Subtitle sync engine failed.');
-    return UNSYNCED_RESULT;
+    if (engineDeadline.aborted) {
+      logger.warn('Subtitle sync engine timed out.');
+      return UNSYNCED_RESULT;
+    }
+    logger.error({err: error}, 'Subtitle sync worker failed.');
+    return null;
   }
 }
 
@@ -294,33 +287,4 @@ async function writeSyncMap(pair, syncResult) {
       {transaction},
     );
   });
-}
-
-function toLockKey(pair) {
-  return `${SUBTITLE_SYNC_LOCK_PREFIX}${toSubtitleSyncPairKey(pair)}`;
-}
-
-async function takeSyncLock(pair, lockToken) {
-  try {
-    return (
-      (await redis.set(
-        toLockKey(pair),
-        lockToken,
-        'PX',
-        SUBTITLE_SYNC_LOCK_MS,
-        'NX',
-      )) !== null
-    );
-  } catch (error) {
-    logger.warn({errorName: error?.name}, 'Subtitle sync lock unavailable.');
-    return true;
-  }
-}
-
-async function releaseSyncLock(pair, lockToken) {
-  try {
-    await redis.releaseSubtitleSyncLock(toLockKey(pair), lockToken);
-  } catch (error) {
-    logger.warn({errorName: error?.name}, 'Subtitle sync lock not released.');
-  }
 }

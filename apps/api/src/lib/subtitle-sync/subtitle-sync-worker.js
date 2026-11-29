@@ -10,16 +10,26 @@ export async function alignSubtitleSync({
   referenceCues,
   hasReferenceText,
 }) {
-  const timingMap = await alignCuesEngine({
-    candidateCues,
-    referenceCues,
-    hasReferenceText,
-  });
-  const {isSynced, coverage, residualP90Ms} = checkSyncFit({
-    correctedCues: applyTimingMap(candidateCues, timingMap),
-    referenceCues,
-    hasReferenceText,
-    thresholds: SUBTITLE_SYNC_FIT_THRESHOLDS,
-  });
-  return {timingMap, isSynced, coverage, residualP90Ms};
+  try {
+    const timingMap = await alignCuesEngine({
+      candidateCues,
+      referenceCues,
+      hasReferenceText,
+    });
+    const {isSynced, coverage, residualP90Ms} = checkSyncFit({
+      correctedCues: applyTimingMap(candidateCues, timingMap),
+      referenceCues,
+      hasReferenceText,
+      thresholds: SUBTITLE_SYNC_FIT_THRESHOLDS,
+    });
+    return {
+      isEngineFailed: false,
+      timingMap,
+      isSynced,
+      coverage,
+      residualP90Ms,
+    };
+  } catch (error) {
+    return {isEngineFailed: true, engineErrorName: error?.name ?? null};
+  }
 }

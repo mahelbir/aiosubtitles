@@ -1,3 +1,4 @@
+import {delay} from 'es-toolkit';
 import {strToU8} from 'fflate';
 import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import {StatusCodes} from 'http-status-codes';
@@ -20,11 +21,14 @@ import {uuidV4} from '../../src/lib/common.js';
 import {drainBackgroundQueues} from '../../src/lib/subtitle-background/background-queues.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
+import {scheduleSubtitleSync} from '../../src/lib/subtitle-sync/run-subtitle-sync.js';
 import {SubtitleSyncVerdict} from '../../src/lib/subtitle-sync/subtitle-sync-enums.js';
 import {
   closeSubtitleSyncPool,
   openSubtitleSyncPool,
 } from '../../src/lib/subtitle-sync/subtitle-sync-pool.js';
+import {userConfigCache} from '../../src/lib/user-config-cache.js';
+import {redis} from '../../src/redis/index.js';
 import {
   asClientIp,
   createStubVideoCatalog,
@@ -103,8 +107,10 @@ const opensubtitlesClient = createFixtureSubtitleSourceClient({
 
 const fixtureClients = [yifyClient, opensubtitlesClient];
 
+const subtitleSourceRegistry = createSubtitleSourceRegistry(fixtureClients);
+
 setTestAppOptions({
-  subtitleSourceRegistry: createSubtitleSourceRegistry(fixtureClients),
+  subtitleSourceRegistry,
   videoCatalog: createStubVideoCatalog(),
 });
 
@@ -351,7 +357,7 @@ describe('a sync file without a timing map', () => {
     expect(new Set(responses.map(response => response.body)).size).toBe(1);
   });
 
-  it('settles an engine failure as unsynced and serves the original with the notice', async () => {
+  it('answers 409 and stores no verdict while the worker pool is closed', async () => {
     const pair = await createSyncPair();
     await closeSubtitleSyncPool();
     onTestFinished(() =>
@@ -360,11 +366,80 @@ describe('a sync file without a timing map', () => {
 
     const response = await requestSyncFile(pair);
 
-    expectSyncedFile(response, {body: toNoticedSrt(CANDIDATE_SRT)});
-    expect(await readStoredSyncMap(pair)).toEqual({
-      syncVerdict: SubtitleSyncVerdict.UNSYNCED,
-      timingMap: null,
+    expectFailure(response, StatusCodes.CONFLICT);
+    expect(await SubtitleSyncMap.count()).toBe(0);
+  });
+
+  it('serves the map another process writes while it holds the pair lock', async () => {
+    const pair = await createSyncPair();
+    const lockKey = `subtitle-sync-lock:v1:${pair.candidateSubtitle.id}:${pair.referenceSubtitle.id}`;
+    await redis.set(lockKey, 'other-process', 'PX', 60000);
+    setTimeout(async () => {
+      await createPairSyncMap(pair, {timingMap: SHIFT_TIMING_MAP});
+      await redis.del(lockKey);
+    }, 600);
+
+    const response = await requestSyncFile(pair);
+
+    expectSyncedFile(response, {
+      body: renderSrtText(
+        applyTimingMap(parseTrack(CANDIDATE_SRT).cues, SHIFT_TIMING_MAP),
+      ),
     });
+  });
+
+  it('starts a viewer job when the list job it joined settles without a map', async () => {
+    const pair = await createSyncPair({isReferenceStored: false});
+    yifyClient.downloadSubtitle
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            setTimeout(
+              reject,
+              400,
+              new SourceUnavailableError({
+                subtitleSource: SubtitleSource.YIFY,
+              }),
+            );
+          }),
+      )
+      .mockResolvedValue(toDownload(REFERENCE_SRT));
+    const listSync = scheduleSubtitleSync({
+      candidateSubtitleId: pair.candidateSubtitle.id,
+      referenceSubtitleId: pair.referenceSubtitle.id,
+      userConfig: await userConfigCache.get(pair.userConfig.id),
+      isViewerWaiting: false,
+      videoContext: {videoId: MOVIE_ID},
+      subtitleSourceRegistry,
+    });
+
+    const response = await requestSyncFile(pair);
+    await listSync;
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(2);
+    expect((await readStoredSyncMap(pair)).syncVerdict).toBe(
+      SubtitleSyncVerdict.SYNCED,
+    );
+  });
+
+  it('keeps each held request to its own deadline while they share one job', async () => {
+    const pair = await createSyncPair({isReferenceStored: false});
+    const lateStartMs = 1500;
+    yifyClient.downloadSubtitle.mockImplementation(
+      delayDownload(REFERENCE_SRT, config.subtitleSyncHoldDeadline + 700),
+    );
+
+    const [earlyResponse, lateResponse] = await Promise.all([
+      requestSyncFile(pair),
+      delay(lateStartMs).then(() =>
+        requestSyncFile({...pair, headers: asClientIp(1)}),
+      ),
+    ]);
+
+    expectFailure(earlyResponse, StatusCodes.CONFLICT);
+    expect(lateResponse.statusCode).toBe(StatusCodes.OK);
+    expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -386,6 +461,18 @@ describe('a sync file that cannot be served', () => {
     );
 
     expectFailure(response, StatusCodes.NOT_FOUND);
+  });
+
+  it('answers 404 for a pair naming one subtitle twice', async () => {
+    const pair = await createSyncPair();
+
+    const response = await requestSyncFile({
+      ...pair,
+      referenceSubtitle: pair.candidateSubtitle,
+    });
+
+    expectFailure(response, StatusCodes.NOT_FOUND);
+    expect(await SubtitleSyncMap.count()).toBe(0);
   });
 
   it('answers 424 when the candidate download fails', async () => {

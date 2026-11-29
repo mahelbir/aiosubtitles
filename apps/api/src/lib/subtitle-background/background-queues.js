@@ -14,6 +14,8 @@ const SUBTITLE_SYNC_VIEWER_PRIORITY = 1;
 
 const SUBTITLE_SYNC_LIST_PRIORITY = 0;
 
+const SUBTITLE_SYNC_QUEUE_NAME = 'subtitle-sync';
+
 const logger = createLogger('subtitle-background');
 const backgroundQueues = new Map();
 const droppedJobCounts = new Map();
@@ -23,19 +25,26 @@ let isStopped = false;
 let jobController = new AbortController();
 
 export async function enqueueSubtitleSyncJob({jobId, isViewerWaiting, runJob}) {
-  const syncQueue = readSubtitleSyncQueue();
-  if (isStopped || syncQueue.size >= BACKGROUND_QUEUE_SIZE_MAX) {
+  if (isStopped) {
     return;
   }
+  const syncQueue = readSubtitleSyncQueue();
+  if (syncQueue.size >= BACKGROUND_QUEUE_SIZE_MAX) {
+    countDroppedJob(SUBTITLE_SYNC_QUEUE_NAME);
+    return;
+  }
+  const queuedController = jobController;
   try {
-    await syncQueue.add(() => runJob({signal: jobController.signal}), {
+    await syncQueue.add(() => runJob({signal: queuedController.signal}), {
       id: jobId,
       priority: isViewerWaiting
         ? SUBTITLE_SYNC_VIEWER_PRIORITY
         : SUBTITLE_SYNC_LIST_PRIORITY,
     });
   } catch (error) {
-    logger.warn({errorName: error?.name}, 'Subtitle sync job failed.');
+    if (!queuedController.signal.aborted) {
+      logger.warn({err: error}, 'Subtitle sync job failed.');
+    }
   }
 }
 
@@ -51,12 +60,7 @@ export function enqueueBackgroundJob({subtitleSource, jobKey, runJob}) {
   }
   const backgroundQueue = readBackgroundQueue(subtitleSource);
   if (backgroundQueue.size >= BACKGROUND_QUEUE_SIZE_MAX) {
-    const droppedJobCount = (droppedJobCounts.get(subtitleSource) ?? 0) + 1;
-    droppedJobCounts.set(subtitleSource, droppedJobCount);
-    logger.debug(
-      {subtitleSource, droppedJobCount},
-      'Background job dropped at the queue cap.',
-    );
+    countDroppedJob(subtitleSource);
     return false;
   }
   if (jobKey) {
@@ -77,11 +81,16 @@ export function enqueueBackgroundJob({subtitleSource, jobKey, runJob}) {
 }
 
 export function readBackgroundQueueSizes() {
-  return [...backgroundQueues].map(([subtitleSource, backgroundQueue]) => ({
-    subtitleSource,
+  return [
+    ...backgroundQueues,
+    ...(subtitleSyncQueue
+      ? [[SUBTITLE_SYNC_QUEUE_NAME, subtitleSyncQueue]]
+      : []),
+  ].map(([queueName, backgroundQueue]) => ({
+    queueName,
     waitingJobCount: backgroundQueue.size,
     runningJobCount: backgroundQueue.pending,
-    droppedJobCount: droppedJobCounts.get(subtitleSource) ?? 0,
+    droppedJobCount: droppedJobCounts.get(queueName) ?? 0,
   }));
 }
 
@@ -136,6 +145,15 @@ function readBackgroundQueue(subtitleSource) {
     backgroundQueues.set(subtitleSource, new PQueue({concurrency: 1}));
   }
   return backgroundQueues.get(subtitleSource);
+}
+
+function countDroppedJob(queueName) {
+  const droppedJobCount = (droppedJobCounts.get(queueName) ?? 0) + 1;
+  droppedJobCounts.set(queueName, droppedJobCount);
+  logger.debug(
+    {queueName, droppedJobCount},
+    'Background job dropped at the queue cap.',
+  );
 }
 
 function readSubtitleSyncQueue() {

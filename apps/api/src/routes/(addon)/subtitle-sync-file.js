@@ -1,3 +1,4 @@
+import {once} from 'es-toolkit';
 import {z} from 'zod';
 import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {Subtitle} from '../../db/models/subtitle.js';
@@ -51,6 +52,9 @@ export default async function (fastify, opts) {
       const holdDeadlineMs = toSubtitleSyncHoldDeadlineMs();
       const {userConfigId, videoId, urlCode, referenceUrlCode, fileExtension} =
         request.params;
+      if (urlCode === referenceUrlCode) {
+        return sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_NOT_FOUND);
+      }
       const [subtitle, referenceSubtitle] = await Promise.all([
         Subtitle.withScope('withStoredFile').findOne({where: {urlCode}}),
         Subtitle.withScope('download').findOne({
@@ -65,31 +69,36 @@ export default async function (fastify, opts) {
       ) {
         return sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_NOT_FOUND);
       }
-      const [videoContext, cachedUserConfig] = await Promise.all([
-        resolveFileVideoContext({videoId, videoCatalog}),
-        readCachedUserConfig(userConfigId),
+      const readJobContext = once(async () => {
+        const [videoContext, cachedUserConfig] = await Promise.all([
+          resolveFileVideoContext({videoId, videoCatalog}),
+          readCachedUserConfig(userConfigId),
+        ]);
+        return {videoContext, cachedUserConfig};
+      });
+      const pair = {
+        candidateSubtitleId: subtitle.id,
+        referenceSubtitleId: referenceSubtitle.id,
+      };
+      const [storedFile, storedSyncMaps] = await Promise.all([
+        readStoredSubtitleFile({subtitle, videoContext: {videoId}}),
+        readSubtitleSyncMaps([pair]),
       ]);
       const subtitleFile =
-        (await readStoredSubtitleFile({subtitle, videoContext})) ??
+        storedFile ??
         (await downloadViewerFile({
           subtitle,
-          videoContext,
-          cachedUserConfig,
+          ...(await readJobContext()),
           subtitleSourceRegistry,
         }));
       if (subtitleFile.subtitleMessage) {
         return sendSubtitleFailure(reply, subtitleFile.subtitleMessage);
       }
-      const pair = {
-        candidateSubtitleId: subtitle.id,
-        referenceSubtitleId: referenceSubtitle.id,
-      };
       const syncMap =
-        (await readSubtitleSyncMaps([pair])).get(toSubtitleSyncPairKey(pair)) ??
-        (await holdSubtitleSync({
-          ...pair,
-          userConfig: cachedUserConfig,
-          videoContext,
+        storedSyncMaps.get(toSubtitleSyncPairKey(pair)) ??
+        (await holdSyncMap({
+          pair,
+          jobContext: await readJobContext(),
           subtitleSourceRegistry,
           holdDeadlineMs,
         }));
@@ -106,4 +115,19 @@ export default async function (fastify, opts) {
       });
     },
   );
+}
+
+function holdSyncMap({
+  pair,
+  jobContext,
+  subtitleSourceRegistry,
+  holdDeadlineMs,
+}) {
+  return holdSubtitleSync({
+    ...pair,
+    userConfig: jobContext.cachedUserConfig,
+    videoContext: jobContext.videoContext,
+    subtitleSourceRegistry,
+    holdDeadlineMs,
+  });
 }

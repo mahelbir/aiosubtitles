@@ -1,4 +1,5 @@
 import {orderBy} from 'es-toolkit';
+import {isListImprovementOn} from '@repo/shared/lib/list-improvement-switch.js';
 import {
   ScoringSignal,
   SignalState,
@@ -32,6 +33,24 @@ export function orderByNameScore({candidates, videoContext}) {
     ['totalScore', 'hasCueShapeMatch'],
     ['desc', 'desc'],
   ).map(({candidate}) => candidate);
+}
+
+export function isBackgroundDownloadAllowed({
+  client,
+  cachedUserConfig,
+  candidate,
+}) {
+  const canDownloadQuotaCostly =
+    candidate.isQuotaCostly !== true ||
+    client.canUseSharedCredential === true ||
+    isListImprovementOn({
+      listImprovementSwitchStates: cachedUserConfig.listImprovementSwitchStates,
+      subtitleSource: client.subtitleSource,
+    });
+  return (
+    canDownloadQuotaCostly &&
+    (client.canDownloadInBackground?.(candidate) ?? true)
+  );
 }
 
 export function isCandidateStored({fileFacts}) {

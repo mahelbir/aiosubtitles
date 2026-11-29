@@ -5,6 +5,12 @@ import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {config} from '../../src/config/index.js';
 import {SubtitleFile} from '../../src/db/models/subtitle-file.js';
 import {SubtitleSyncMap} from '../../src/db/models/subtitle-sync-map.js';
+import {
+  BACKGROUND_QUEUE_SIZE_MAX,
+  drainBackgroundQueues,
+  enqueueSubtitleSyncJob,
+  readBackgroundQueueSizes,
+} from '../../src/lib/subtitle-background/background-queues.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {
   SUBTITLE_SYNC_ENGINE_TIMEOUT_MS,
@@ -40,6 +46,14 @@ const LOCK_PREFIX = 'subtitle-sync-lock:v1:';
 const REFERENCE_SRT = toTrackSrt(buildDialogueTrack());
 const CANDIDATE_SRT = toTrackSrt(delayCues(buildDialogueTrack(), -1800));
 const UNRELATED_SRT = toTrackSrt(buildDialogueTrack({seed: 99, cueCount: 90}));
+const LONG_TRACK_CUE_COUNT = 30000;
+const LONG_REFERENCE_SRT = toTrackSrt(
+  buildDialogueTrack({seed: 7, cueCount: LONG_TRACK_CUE_COUNT}),
+);
+const LONG_CANDIDATE_SRT = toTrackSrt(
+  buildDialogueTrack({seed: 99, cueCount: LONG_TRACK_CUE_COUNT}),
+);
+const SYNC_QUEUE_NAME = 'subtitle-sync';
 
 const yifyClient = createFixtureSubtitleSourceClient({
   subtitleSource: SubtitleSource.YIFY,
@@ -109,6 +123,14 @@ async function readSyncMapRows() {
   return syncMaps.map(syncMap => syncMap.get({plain: true}));
 }
 
+function createGate() {
+  let openGate;
+  const gate = new Promise(resolve => {
+    openGate = resolve;
+  });
+  return {gate, openGate};
+}
+
 function toLockKey({candidateSubtitle, referenceSubtitle}) {
   return `${LOCK_PREFIX}${candidateSubtitle.id}:${referenceSubtitle.id}`;
 }
@@ -154,7 +176,7 @@ describe('scheduleSubtitleSync', () => {
     expect(syncMap.syncVerdict).toBe(SubtitleSyncVerdict.UNSYNCED);
   });
 
-  it('writes an unsynced map without fit facts when the engine fails', async () => {
+  it('writes no map when the worker pool is closed', async () => {
     const [userConfig, candidateSubtitle, referenceSubtitle] =
       await Promise.all([
         readCachedUserConfig(),
@@ -168,6 +190,23 @@ describe('scheduleSubtitleSync', () => {
 
     await schedule({candidateSubtitle, referenceSubtitle, userConfig});
 
+    expect(await SubtitleSyncMap.count()).toBe(0);
+  });
+
+  it('writes an unsynced map without fit facts for cues it cannot parse', async () => {
+    const [userConfig, candidateSubtitle, referenceSubtitle] =
+      await Promise.all([
+        readCachedUserConfig(),
+        createStoredSubtitle(CANDIDATE_SRT),
+        createStoredSubtitle(REFERENCE_SRT),
+      ]);
+    await SubtitleFile.update(
+      {fileContent: Buffer.from('not zstd bytes')},
+      {where: {subtitleId: referenceSubtitle.id}},
+    );
+
+    await schedule({candidateSubtitle, referenceSubtitle, userConfig});
+
     expect(await readSyncMapRows()).toEqual([
       expect.objectContaining({
         syncVerdict: SubtitleSyncVerdict.UNSYNCED,
@@ -175,6 +214,107 @@ describe('scheduleSubtitleSync', () => {
         syncResidualP90Ms: null,
       }),
     ]);
+  });
+
+  it(
+    'writes an unsynced map when the engine outlasts its timeout',
+    async () => {
+      const [userConfig, candidateSubtitle, referenceSubtitle] =
+        await Promise.all([
+          readCachedUserConfig(),
+          createStoredSubtitle(LONG_CANDIDATE_SRT),
+          createStoredSubtitle(LONG_REFERENCE_SRT),
+        ]);
+      const startedAtMs = Date.now();
+
+      await schedule({candidateSubtitle, referenceSubtitle, userConfig});
+
+      expect(Date.now() - startedAtMs).toBeGreaterThanOrEqual(
+        SUBTITLE_SYNC_ENGINE_TIMEOUT_MS,
+      );
+      expect(await readSyncMapRows()).toEqual([
+        expect.objectContaining({
+          syncVerdict: SubtitleSyncVerdict.UNSYNCED,
+          syncCoverage: null,
+        }),
+      ]);
+    },
+    SUBTITLE_SYNC_ENGINE_TIMEOUT_MS * 4,
+  );
+
+  it.each([
+    [
+      'a quota-costly file from a source without a list improvement switch',
+      {isQuotaCostly: true},
+      () => true,
+    ],
+    ['a file the source keeps out of the background', {}, () => false],
+  ])(
+    'downloads nothing in a list-started job for %s',
+    async (_caseName, subtitleValues, canDownloadInBackground) => {
+      yifyClient.canDownloadInBackground = vi.fn(canDownloadInBackground);
+      onTestFinished(() => {
+        delete yifyClient.canDownloadInBackground;
+      });
+      const [userConfig, candidateSubtitle, referenceSubtitle] =
+        await Promise.all([
+          readCachedUserConfig(),
+          createStoredSubtitle(CANDIDATE_SRT),
+          createSubtitle({
+            subtitleSource: SubtitleSource.YIFY,
+            ...subtitleValues,
+          }),
+        ]);
+      const pair = {candidateSubtitle, referenceSubtitle, userConfig};
+
+      await schedule({...pair, isViewerWaiting: false});
+      const listDownloadCount = yifyClient.downloadSubtitle.mock.calls.length;
+      await schedule(pair);
+
+      expect(listDownloadCount).toBe(0);
+      expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
+      expect(await SubtitleSyncMap.count()).toBe(1);
+    },
+  );
+
+  it('counts and drops a sync job past the queue cap', async () => {
+    const {gate, openGate} = createGate();
+    const readDroppedCount = () =>
+      readBackgroundQueueSizes().find(
+        ({queueName}) => queueName === SYNC_QUEUE_NAME,
+      )?.droppedJobCount ?? 0;
+    const droppedCountBefore = readDroppedCount();
+    let runCount = 0;
+    const gatedJob = async () => {
+      await gate;
+      runCount += 1;
+    };
+    try {
+      for (
+        let jobIndex = 0;
+        jobIndex < config.subtitleSyncConcurrency + BACKGROUND_QUEUE_SIZE_MAX;
+        jobIndex += 1
+      ) {
+        void enqueueSubtitleSyncJob({
+          jobId: `job-${jobIndex}`,
+          isViewerWaiting: false,
+          runJob: gatedJob,
+        });
+      }
+      await enqueueSubtitleSyncJob({
+        jobId: 'dropped-job',
+        isViewerWaiting: false,
+        runJob: gatedJob,
+      });
+
+      expect(readDroppedCount()).toBe(droppedCountBefore + 1);
+    } finally {
+      openGate();
+    }
+    await drainBackgroundQueues();
+    expect(runCount).toBe(
+      config.subtitleSyncConcurrency + BACKGROUND_QUEUE_SIZE_MAX,
+    );
   });
 
   it('downloads a missing reference and shares one job between concurrent callers', async () => {

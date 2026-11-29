@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {zstdDecompressSync} from 'node:zlib';
 import {strToU8, zipSync} from 'fflate';
 import iconv from 'iconv-lite';
-import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {StatusCodes} from 'http-status-codes';
 import {
   CredentialKind,
@@ -48,7 +48,7 @@ import {
   getTestAppBasePath,
   setTestAppOptions,
 } from '../helpers/app.js';
-import {createUserConfig} from '../helpers/factories.js';
+import {createSubtitleFile, createUserConfig} from '../helpers/factories.js';
 import {createFixtureSubtitleSourceClient} from '../helpers/fixture-subtitle-source.js';
 import {makeSubtitleSourceHit} from '../helpers/subtitle-source-factories.js';
 import {readCredentialStatuses} from '../helpers/user-config-factories.js';
@@ -393,20 +393,22 @@ describe('the subtitle file route', () => {
     expect(response.headers['access-control-allow-origin']).toBe('*');
   });
 
-  it('answers 424 through the fallback when the store cannot be read', async () => {
+  it('answers 424 through the fallback when a stored file cannot be read', async () => {
     const {userConfig} = await createUserConfig();
-    const findOne = vi
-      .spyOn(Subtitle, 'findOne')
-      .mockRejectedValueOnce(new Error('Store unreachable.'));
-    onTestFinished(() => findOne.mockRestore());
+    const {urlCode} = await storeHit(MOVIE_ID);
+    const subtitle = await findSubtitleByUrlCode(urlCode);
+    await createSubtitleFile(subtitle, {
+      fileContent: Buffer.from('not zstd bytes'),
+    });
 
     const response = await getSubtitleFile({
       userConfigId: userConfig.id,
       videoId: MOVIE_ID,
-      urlCode: '0'.repeat(64),
+      urlCode,
     });
 
     expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
+    expect(yifyClient.downloadSubtitle).not.toHaveBeenCalled();
   });
 
   it('downloads a keyless file once and stores its raw bytes', async () => {

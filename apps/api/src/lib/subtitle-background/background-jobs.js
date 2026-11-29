@@ -27,6 +27,7 @@ import {
 } from '../subtitle-store/read-video-candidates.js';
 import {
   downloadCandidate,
+  isBackgroundDownloadAllowed,
   isCandidateStored,
   isDownloadStored,
   limitPerLanguage,
@@ -193,12 +194,6 @@ export async function downloadFreeCandidates({
   ) {
     return [];
   }
-  const canDownloadQuotaCostly =
-    client.canUseSharedCredential === true ||
-    isListImprovementOn({
-      listImprovementSwitchStates: cachedUserConfig.listImprovementSwitchStates,
-      subtitleSource,
-    });
   const hasSwitch = hasListImprovementSwitch(subtitleSource);
   const canSpendCredential = createBackgroundSpendCheck({
     client,
@@ -210,8 +205,7 @@ export async function downloadFreeCandidates({
     candidate =>
       candidate.subtitleSource === subtitleSource &&
       candidate.archiveEntryPath === '' &&
-      (canDownloadQuotaCostly || candidate.isQuotaCostly !== true) &&
-      (client.canDownloadInBackground?.(candidate) ?? true),
+      isBackgroundDownloadAllowed({client, cachedUserConfig, candidate}),
   );
   const groupIndexes = new Map();
   readDuplicateGroups(freeCandidates).forEach(({members}, groupIndex) => {
