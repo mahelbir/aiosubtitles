@@ -1,9 +1,16 @@
 import {ADDON_NAME} from '@repo/shared/constants/app.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
-import {matchStoredCredentials} from '@repo/shared/lib/user-config-backup.js';
+import {
+  keepUnofferedEntries,
+  matchStoredCredentials,
+} from '@repo/shared/lib/user-config-backup.js';
 import {toFileNameDateTime} from '@/lib/datetime';
-import {formatCount, getIntlFormatter} from '@/lib/intl';
+import {formatCount, formatNumber, getIntlFormatter} from '@/lib/intl';
 import {toCredentialFormValues} from './credential-form-values';
+
+const KEY_NOUNS = Object.freeze({one: 'key', other: 'keys'});
+
+const SKIPPED_NAMES_SHOWN_MAX = 5;
 
 export function getUserConfigBackupFileName(exportedAt) {
   return `${ADDON_NAME.toLowerCase()}-config-${toFileNameDateTime(exportedAt)}.json`;
@@ -15,6 +22,16 @@ function toSubtitleSourceName(subtitleSource) {
     : subtitleSource;
 }
 
+function toShownNames(skippedNames) {
+  const hiddenCount = skippedNames.length - SKIPPED_NAMES_SHOWN_MAX;
+  return hiddenCount > 0
+    ? [
+        ...skippedNames.slice(0, SKIPPED_NAMES_SHOWN_MAX),
+        `${formatNumber(hiddenCount)} more`,
+      ]
+    : skippedNames;
+}
+
 export function toSkippedEntriesText({
   subtitleSources,
   languageCodes,
@@ -23,19 +40,26 @@ export function toSkippedEntriesText({
   const skippedNames = [
     ...subtitleSources.map(toSubtitleSourceName),
     ...languageCodes.map(languageCode => `the language “${languageCode}”`),
-    ...(credentialCount > 0
-      ? [formatCount(credentialCount, {one: 'key', other: 'keys'})]
-      : []),
+    ...(credentialCount > 0 ? [formatCount(credentialCount, KEY_NOUNS)] : []),
   ];
   return skippedNames.length > 0
-    ? `Left out what this server does not offer: ${getIntlFormatter(Intl.ListFormat).format(skippedNames)}.`
+    ? `Left out what this server does not offer: ${getIntlFormatter(Intl.ListFormat).format(toShownNames(skippedNames))}.`
     : null;
 }
 
+export function toLeftOutCredentialsText(leftOutCredentialCount) {
+  return `${formatCount(leftOutCredentialCount, KEY_NOUNS)} could not be read and stayed out of the file.`;
+}
+
 export function toImportedFormValues(
-  {credentials, ...preferences},
-  storedCredentials,
+  backupUserConfig,
+  {formValues, subtitleSourceOptions, storedCredentials},
 ) {
+  const {credentials, ...preferences} = keepUnofferedEntries(
+    backupUserConfig,
+    formValues,
+    {subtitleSourceOptions},
+  );
   return {
     ...preferences,
     ...(credentials && {

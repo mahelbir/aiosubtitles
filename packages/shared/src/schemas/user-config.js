@@ -17,6 +17,7 @@ import {
   USER_CONFIG_PASSWORD_LENGTH_MIN,
 } from '../constants/user-config.js';
 import {readAccessToken} from '../lib/access-token.js';
+import {getCredentialSecretParts} from '../lib/credential-secret-parts.js';
 import {
   LIST_IMPROVEMENT_SUBTITLE_SOURCES,
   omitDefaultListImprovementStates,
@@ -109,10 +110,6 @@ export const listImprovementSwitchStatesField = z
   .partialRecord(listImprovementSubtitleSourceField, z.boolean())
   .overwrite(omitDefaultListImprovementStates)
   .default({});
-
-function getCredentialSecretParts(credentialKind) {
-  return CredentialKind.item(credentialKind).credentialSecretParts;
-}
 
 function toCredentialSecretField(credentialKind, getPartField) {
   return z.strictObject(
@@ -292,19 +289,24 @@ function getCredentialListField(getCredentialOption) {
     .check(getCredentialLimitCheck());
 }
 
-export const createCredentialListField = getCredentialListField(
-  credentialKind =>
-    z
-      .object({
-        subtitleSource: subtitleSourceField,
-        credentialKind: z.literal(credentialKind),
-        credentialSecret: getCredentialSecretField(credentialKind),
-      })
-      .check(
-        getCredentialKindCheck(),
-        getAccessTokenCheck(),
-        getAccessTokenOverwrite(),
-      ),
+function getNewCredentialListField(toCredentialObject) {
+  return getCredentialListField(credentialKind =>
+    toCredentialObject({
+      subtitleSource: subtitleSourceField,
+      credentialKind: z.literal(credentialKind),
+      credentialSecret: getCredentialSecretField(credentialKind),
+    }).check(
+      getCredentialKindCheck(),
+      getAccessTokenCheck(),
+      getAccessTokenOverwrite(),
+    ),
+  );
+}
+
+const createCredentialListField = getNewCredentialListField(z.object);
+
+export const strictCredentialListField = getNewCredentialListField(
+  z.strictObject,
 );
 
 const updateCredentialListField = getCredentialListField(credentialKind =>

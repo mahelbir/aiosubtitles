@@ -1,6 +1,12 @@
-import {isEqual, isPlainObject, partition, pick, uniq} from 'es-toolkit';
+import {
+  isEqual,
+  isPlainObject,
+  partition,
+  pick,
+  pickBy,
+  uniq,
+} from 'es-toolkit';
 import {ADDON_MANIFEST_VERSION} from '../constants/app.js';
-import {CredentialKind} from '../constants/credential.js';
 import {SubtitleLanguage} from '../constants/subtitle-language.js';
 import {USER_CONFIG_BACKUP_FORMAT} from '../constants/user-config.js';
 import {
@@ -8,14 +14,11 @@ import {
   userConfigBackupTextSchema,
 } from '../schemas/user-config-backup.js';
 import {userConfigPreferenceFields} from '../schemas/user-config.js';
+import {getCredentialSecretParts} from './credential-secret-parts.js';
 import {hasListImprovementSwitch} from './list-improvement-switch.js';
 import {userConfigBackupMigration} from './user-config-backup-migration.js';
 
 const USER_CONFIG_PREFERENCE_KEYS = Object.keys(userConfigPreferenceFields);
-
-function getCredentialSecretParts(credentialKind) {
-  return CredentialKind.item(credentialKind).credentialSecretParts;
-}
 
 function hasWholeCredentialSecret({credentialKind, credentialSecret}) {
   return getCredentialSecretParts(credentialKind).every(
@@ -42,21 +45,80 @@ function toBackupCredential({
 
 export function createUserConfigBackup(
   userConfig,
-  {hasCredentials, exportedAt},
+  {shouldIncludeCredentials, exportedAt},
 ) {
+  const readableCredentials = shouldIncludeCredentials
+    ? userConfig.credentials.filter(hasWholeCredentialSecret)
+    : [];
   return {
-    format: USER_CONFIG_BACKUP_FORMAT,
-    formatVersion: userConfigBackupMigration.latestVersion,
-    addonManifestVersion: ADDON_MANIFEST_VERSION,
-    exportedAt,
-    userConfig: {
-      ...pick(userConfig, USER_CONFIG_PREFERENCE_KEYS),
-      ...(hasCredentials && {
-        credentials: userConfig.credentials
-          .filter(hasWholeCredentialSecret)
-          .map(toBackupCredential),
-      }),
+    userConfigBackup: {
+      format: USER_CONFIG_BACKUP_FORMAT,
+      formatVersion: userConfigBackupMigration.latestVersion,
+      addonManifestVersion: ADDON_MANIFEST_VERSION,
+      exportedAt,
+      userConfig: {
+        ...pick(userConfig, USER_CONFIG_PREFERENCE_KEYS),
+        ...(shouldIncludeCredentials && {
+          credentials: readableCredentials.map(toBackupCredential),
+        }),
+      },
     },
+    leftOutCredentialCount: shouldIncludeCredentials
+      ? userConfig.credentials.length - readableCredentials.length
+      : 0,
+  };
+}
+
+function toOfferedCredentialKinds(subtitleSourceOptions) {
+  return new Map(
+    subtitleSourceOptions.map(({subtitleSource, credentialKinds}) => [
+      subtitleSource,
+      credentialKinds,
+    ]),
+  );
+}
+
+function isOfferedCredential(
+  {subtitleSource, credentialKind},
+  offeredCredentialKinds,
+) {
+  return Boolean(
+    offeredCredentialKinds.get(subtitleSource)?.includes(credentialKind),
+  );
+}
+
+export function keepUnofferedEntries(
+  importedUserConfig,
+  currentUserConfig,
+  {subtitleSourceOptions},
+) {
+  const offeredCredentialKinds = toOfferedCredentialKinds(
+    subtitleSourceOptions,
+  );
+  const withUnofferedSwitchStates = switchStatesKey => ({
+    ...pickBy(
+      currentUserConfig[switchStatesKey],
+      (_, subtitleSource) => !offeredCredentialKinds.has(subtitleSource),
+    ),
+    ...importedUserConfig[switchStatesKey],
+  });
+  return {
+    ...importedUserConfig,
+    subtitleSourceSwitchStates: withUnofferedSwitchStates(
+      'subtitleSourceSwitchStates',
+    ),
+    listImprovementSwitchStates: withUnofferedSwitchStates(
+      'listImprovementSwitchStates',
+    ),
+    ...(importedUserConfig.credentials && {
+      credentials: [
+        ...importedUserConfig.credentials,
+        ...currentUserConfig.credentials.filter(
+          credential =>
+            !isOfferedCredential(credential, offeredCredentialKinds),
+        ),
+      ],
+    }),
   };
 }
 
@@ -91,11 +153,8 @@ function leaveOutUnofferedEntries(userConfig, subtitleSourceOptions) {
   if (!isPlainObject(userConfig)) {
     return {userConfig, skippedEntries};
   }
-  const offeredCredentialKinds = new Map(
-    subtitleSourceOptions.map(({subtitleSource, credentialKinds}) => [
-      subtitleSource,
-      credentialKinds,
-    ]),
+  const offeredCredentialKinds = toOfferedCredentialKinds(
+    subtitleSourceOptions,
   );
   const isOffered = subtitleSource =>
     offeredCredentialKinds.has(subtitleSource);
@@ -127,17 +186,15 @@ function leaveOutUnofferedEntries(userConfig, subtitleSourceOptions) {
   keepSwitchStates('subtitleSourceSwitchStates', () => true);
   keepSwitchStates('listImprovementSwitchStates', hasListImprovementSwitch);
   if (Array.isArray(userConfig.credentials)) {
-    const [offered, unoffered] = partition(
+    const [unoffered, kept] = partition(
       userConfig.credentials,
       credential =>
-        !isPlainObject(credential) ||
-        Boolean(
-          offeredCredentialKinds
-            .get(credential.subtitleSource)
-            ?.includes(credential.credentialKind),
-        ),
+        isPlainObject(credential) &&
+        typeof credential.subtitleSource === 'string' &&
+        typeof credential.credentialKind === 'string' &&
+        !isOfferedCredential(credential, offeredCredentialKinds),
     );
-    keptUserConfig.credentials = offered;
+    keptUserConfig.credentials = kept;
     skippedEntries.credentialCount = unoffered.length;
     skippedSubtitleSources.push(
       ...unoffered
@@ -150,21 +207,16 @@ function leaveOutUnofferedEntries(userConfig, subtitleSourceOptions) {
 }
 
 export function readUserConfigBackup(text, {subtitleSourceOptions}) {
-  const header = userConfigBackupTextSchema.safeParse(text);
-  if (!header.success) {
-    return header;
+  const migratedBackup = userConfigBackupTextSchema.safeParse(text);
+  if (!migratedBackup.success) {
+    return migratedBackup;
   }
-  const migratedBackup = userConfigBackupMigration.migrate(
-    header.data,
-    header.data.formatVersion,
-  );
   const {userConfig, skippedEntries} = leaveOutUnofferedEntries(
-    migratedBackup.userConfig,
+    migratedBackup.data.userConfig,
     subtitleSourceOptions,
   );
   const backup = userConfigBackupSchema.safeParse({
-    ...migratedBackup,
-    formatVersion: userConfigBackupMigration.latestVersion,
+    ...migratedBackup.data,
     userConfig,
   });
   return backup.success

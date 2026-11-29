@@ -4,16 +4,16 @@ import {describe, expect, it} from 'vitest';
 import {z} from 'zod';
 import {ADDON_MANIFEST_VERSION} from '../src/constants/app.js';
 import {CredentialStatus} from '../src/constants/credential.js';
+import {SubtitleLanguage} from '../src/constants/subtitle-language.js';
 import {SubtitleSource} from '../src/constants/subtitle-source.js';
-import {
-  USER_CONFIG_BACKUP_BYTES_MAX,
-  USER_CONFIG_BACKUP_FORMAT,
-} from '../src/constants/user-config.js';
+import {USER_CONFIG_BACKUP_FORMAT} from '../src/constants/user-config.js';
 import {
   createUserConfigBackup,
+  keepUnofferedEntries,
   matchStoredCredentials,
   readUserConfigBackup,
 } from '../src/lib/user-config-backup.js';
+import {LIST_IMPROVEMENT_SUBTITLE_SOURCES} from '../src/lib/list-improvement-switch.js';
 import {userConfigBackupMigration} from '../src/lib/user-config-backup-migration.js';
 import {userConfigBackupSchema} from '../src/schemas/user-config-backup.js';
 
@@ -88,10 +88,19 @@ function toJson(shape) {
   return JSON.stringify(shape);
 }
 
+const CATALOG_ENUMS = new Set(
+  [
+    SubtitleSource.values,
+    SubtitleLanguage.values,
+    LIST_IMPROVEMENT_SUBTITLE_SOURCES,
+  ].map(toJson),
+);
+
 function toKindlessCredentialShape({
   properties: {credentialKind, credentialSecret, ...properties},
   ...credentialShape
 }) {
+  const credentialSecretShapes = Object.values(credentialSecret.properties);
   return {
     ...credentialShape,
     properties: {
@@ -99,10 +108,11 @@ function toKindlessCredentialShape({
       credentialKind: {...credentialKind, const: CATALOG_PLACEHOLDER},
       credentialSecret: {
         ...omit(credentialSecret, ['properties', 'required']),
-        propertyShapes: uniqBy(
-          Object.values(credentialSecret.properties),
-          toJson,
-        ),
+        propertyShapes: uniqBy(credentialSecretShapes, toJson),
+        requiredParts:
+          credentialSecret.required?.length === credentialSecretShapes.length
+            ? 'all'
+            : (credentialSecret.required?.length ?? 0),
       },
     },
   };
@@ -119,7 +129,7 @@ function toLockedShape(schema) {
   const jsonSchema = omit(z.toJSONSchema(schema, {io: 'input'}), ['$schema']);
   return JSON.parse(
     JSON.stringify(jsonSchema, (key, shape) => {
-      if (key === 'enum') {
+      if (key === 'enum' && CATALOG_ENUMS.has(toJson(shape))) {
         return CATALOG_PLACEHOLDER;
       }
       if (key === 'oneOf' && isCredentialUnion(shape)) {
@@ -133,21 +143,22 @@ function toLockedShape(schema) {
   );
 }
 
+function createBackup(shouldIncludeCredentials) {
+  return createUserConfigBackup(SAVED_USER_CONFIG, {
+    shouldIncludeCredentials,
+    exportedAt: EXPORTED_AT,
+  });
+}
+
 describe('user config backup constants', () => {
-  it('names the format and caps a file at 1 MiB', () => {
+  it('names the format', () => {
     expect(USER_CONFIG_BACKUP_FORMAT).toBe('aiosubtitles-user-config');
-    expect(USER_CONFIG_BACKUP_BYTES_MAX).toBe(1048576);
   });
 });
 
 describe('createUserConfigBackup', () => {
   it('writes the format, its latest version, the addon version and the export time', () => {
-    const backup = createUserConfigBackup(SAVED_USER_CONFIG, {
-      hasCredentials: false,
-      exportedAt: EXPORTED_AT,
-    });
-
-    expect(backup).toMatchObject({
+    expect(createBackup(false).userConfigBackup).toMatchObject({
       format: USER_CONFIG_BACKUP_FORMAT,
       formatVersion: userConfigBackupMigration.latestVersion,
       addonManifestVersion: ADDON_MANIFEST_VERSION,
@@ -156,26 +167,21 @@ describe('createUserConfigBackup', () => {
   });
 
   it('keeps the settings and leaves the keys and the configuration out', () => {
-    const backup = createUserConfigBackup(SAVED_USER_CONFIG, {
-      hasCredentials: false,
-      exportedAt: EXPORTED_AT,
-    });
-
-    expect(backup.userConfig).toEqual({
-      languageCodes: ['tur', 'eng'],
-      subtitleLanguageLimit: 5,
-      subtitleSourceSwitchStates: {yify: false},
-      listImprovementSwitchStates: {subdl: true},
+    expect(createBackup(false)).toEqual({
+      userConfigBackup: expect.objectContaining({
+        userConfig: {
+          languageCodes: ['tur', 'eng'],
+          subtitleLanguageLimit: 5,
+          subtitleSourceSwitchStates: {yify: false},
+          listImprovementSwitchStates: {subdl: true},
+        },
+      }),
+      leftOutCredentialCount: 0,
     });
   });
 
   it('writes each readable key without its id or its status', () => {
-    const backup = createUserConfigBackup(SAVED_USER_CONFIG, {
-      hasCredentials: true,
-      exportedAt: EXPORTED_AT,
-    });
-
-    expect(backup.userConfig.credentials).toEqual([
+    expect(createBackup(true).userConfigBackup.userConfig.credentials).toEqual([
       {
         subtitleSource: 'subdl',
         credentialKind: 'api-key',
@@ -184,13 +190,16 @@ describe('createUserConfigBackup', () => {
     ]);
   });
 
-  it('writes a file it reads back', () => {
-    const backup = createUserConfigBackup(SAVED_USER_CONFIG, {
-      hasCredentials: true,
-      exportedAt: EXPORTED_AT,
-    });
+  it('counts the keys it could not read', () => {
+    expect(createBackup(true).leftOutCredentialCount).toBe(1);
+  });
 
-    expect(read(JSON.stringify(backup)).data.userConfigBackup).toEqual(backup);
+  it('writes a file it reads back', () => {
+    const {userConfigBackup} = createBackup(true);
+
+    expect(
+      read(JSON.stringify(userConfigBackup)).data.userConfigBackup,
+    ).toEqual(userConfigBackup);
   });
 });
 
@@ -257,6 +266,50 @@ describe('readUserConfigBackup', () => {
   it('refuses a key the format does not have', () => {
     expect(read(toBackupText({theme: 'dark'})).success).toBe(false);
     expect(read(toBackupText({}, {theme: 'dark'})).success).toBe(false);
+  });
+
+  it.each(['credentialId', 'credentialStatus'])(
+    'refuses a key entry that carries %s',
+    extraKey => {
+      const [subdlKey, ...otherKeys] = JSON.parse(readFixture('v1.json'))
+        .userConfig.credentials;
+      const text = toBackupText(
+        {},
+        {credentials: [{...subdlKey, [extraKey]: 'valid'}, ...otherKeys]},
+      );
+
+      expect(read(text).success).toBe(false);
+    },
+  );
+
+  it.each([
+    ['an object', {name: 'subdl'}],
+    ['a number', 7],
+    ['null', null],
+  ])('refuses a key entry whose source is %s', (_, subtitleSource) => {
+    const text = toBackupText(
+      {},
+      {
+        credentials: [
+          {
+            subtitleSource,
+            credentialKind: 'api-key',
+            credentialSecret: {apiKey: 'subdl-api-key'},
+          },
+        ],
+      },
+    );
+
+    expect(read(text).success).toBe(false);
+  });
+
+  it.each([
+    ['a string', 'subdl-api-key'],
+    ['null', null],
+  ])('refuses a key list entry that is %s', (_, credential) => {
+    expect(read(toBackupText({}, {credentials: [credential]})).success).toBe(
+      false,
+    );
   });
 
   it('refuses settings a save would refuse', () => {
@@ -375,6 +428,89 @@ describe('readUserConfigBackup', () => {
   });
 });
 
+describe('keepUnofferedEntries', () => {
+  const subtitleSourceOptions = ALL_SUBTITLE_SOURCE_OPTIONS.filter(
+    ({subtitleSource}) => subtitleSource !== SubtitleSource.OPENSUBTITLES,
+  ).map(subtitleSourceOption =>
+    subtitleSourceOption.subtitleSource === SubtitleSource.SUBDL
+      ? {...subtitleSourceOption, credentialKinds: []}
+      : subtitleSourceOption,
+  );
+  const hiddenAccount = {
+    credentialId: '8b2d3c4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e',
+    subtitleSource: 'opensubtitles',
+    credentialKind: 'account',
+    credentialSecret: {username: 'viewer', password: 'viewer-password'},
+  };
+  const untakenSubdlKey = {
+    credentialId: '7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+    subtitleSource: 'subdl',
+    credentialKind: 'api-key',
+    credentialSecret: {apiKey: 'subdl-api-key'},
+  };
+  const offeredSubsourceKey = {
+    subtitleSource: 'subsource',
+    credentialKind: 'api-key',
+    credentialSecret: {apiKey: 'subsource-api-key'},
+  };
+  const currentUserConfig = {
+    languageCodes: ['tur'],
+    subtitleLanguageLimit: 10,
+    subtitleSourceSwitchStates: {opensubtitles: false, yify: true},
+    listImprovementSwitchStates: {opensubtitles: true, subdl: false},
+    credentials: [hiddenAccount, offeredSubsourceKey, untakenSubdlKey],
+  };
+  const importedUserConfig = {
+    languageCodes: ['eng'],
+    subtitleLanguageLimit: 5,
+    subtitleSourceSwitchStates: {yify: false},
+    listImprovementSwitchStates: {subdl: true},
+    credentials: [
+      {
+        subtitleSource: 'altyazidb',
+        credentialKind: 'api-key',
+        credentialSecret: {apiKey: 'altyazidb-api-key'},
+      },
+    ],
+  };
+
+  function keep(imported = importedUserConfig) {
+    return keepUnofferedEntries(imported, currentUserConfig, {
+      subtitleSourceOptions,
+    });
+  }
+
+  it('takes the imported settings of every source this server offers', () => {
+    expect(keep()).toMatchObject({
+      languageCodes: ['eng'],
+      subtitleLanguageLimit: 5,
+      subtitleSourceSwitchStates: {yify: false},
+      listImprovementSwitchStates: {subdl: true},
+    });
+  });
+
+  it('keeps the current switches of a source this server hides', () => {
+    expect(keep()).toMatchObject({
+      subtitleSourceSwitchStates: {opensubtitles: false},
+      listImprovementSwitchStates: {opensubtitles: true},
+    });
+  });
+
+  it('keeps after the imported keys the current ones this server does not take', () => {
+    expect(keep().credentials).toEqual([
+      ...importedUserConfig.credentials,
+      hiddenAccount,
+      untakenSubdlKey,
+    ]);
+  });
+
+  it('leaves the keys unset when the file holds none', () => {
+    const {credentials, ...importedPreferences} = importedUserConfig;
+
+    expect(keep(importedPreferences)).not.toHaveProperty('credentials');
+  });
+});
+
 describe('matchStoredCredentials', () => {
   const storedSubdlKey = SAVED_USER_CONFIG.credentials[0];
   const backupSubdlKey = {
@@ -444,19 +580,48 @@ describe('released backup formats', () => {
     ).toEqual(formatLock.shape);
   });
 
-  it('keeps sources, languages and credential kinds out of the lock', () => {
-    const shapeWithMoreCatalog = toLockedShape(
-      userConfigBackupSchema.extend({
-        userConfig: userConfigBackupSchema.shape.userConfig.extend({
-          languageCodes: z
-            .array(z.enum(['tur', 'eng', 'new']))
-            .min(1)
-            .max(10),
-        }),
-      }),
-    );
+  it('keeps the source and language catalogs out of the lock', () => {
+    const {properties} = toLockedShape(userConfigBackupSchema).properties
+      .userConfig;
 
-    expect(shapeWithMoreCatalog).toEqual(toLockedShape(userConfigBackupSchema));
+    expect(properties.languageCodes.items.enum).toBe(CATALOG_PLACEHOLDER);
+    expect(properties.subtitleSourceSwitchStates.propertyNames.enum).toBe(
+      CATALOG_PLACEHOLDER,
+    );
+    expect(properties.listImprovementSwitchStates.propertyNames.enum).toBe(
+      CATALOG_PLACEHOLDER,
+    );
+  });
+
+  it('locks an enum that is not a catalog', () => {
+    expect(
+      toLockedShape(z.object({theme: z.enum(['dark', 'light'])})).properties
+        .theme.enum,
+    ).toEqual(['dark', 'light']);
+  });
+
+  it('changes the lock when the shape gains a field', () => {
+    expect(
+      toLockedShape(
+        userConfigBackupSchema.extend({theme: z.string().optional()}),
+      ),
+    ).not.toEqual(toLockedShape(userConfigBackupSchema));
+  });
+
+  it('changes the lock when a secret part turns optional', () => {
+    const toCredentialList = apiKeyField =>
+      z.array(
+        z.discriminatedUnion('credentialKind', [
+          z.object({
+            credentialKind: z.literal('api-key'),
+            credentialSecret: z.strictObject({apiKey: apiKeyField}),
+          }),
+        ]),
+      );
+
+    expect(toLockedShape(toCredentialList(z.string().optional()))).not.toEqual(
+      toLockedShape(toCredentialList(z.string())),
+    );
   });
 
   it.each(fixtureFileNames)('still reads %s', fixtureFileName => {

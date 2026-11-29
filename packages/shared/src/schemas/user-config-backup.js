@@ -4,7 +4,7 @@ import {USER_CONFIG_BACKUP_FORMAT} from '../constants/user-config.js';
 import {userConfigBackupMigration} from '../lib/user-config-backup-migration.js';
 import {getCrossFieldIssueCheck, isoDateTimeField} from './common.js';
 import {
-  createCredentialListField,
+  strictCredentialListField,
   userConfigPreferenceFields,
 } from './user-config.js';
 
@@ -51,6 +51,22 @@ function parseBackupText(text, context) {
   }
 }
 
+function migrateBackup(backup, context) {
+  try {
+    return {
+      ...userConfigBackupMigration.migrate(backup, backup.formatVersion),
+      formatVersion: userConfigBackupMigration.latestVersion,
+    };
+  } catch {
+    context.addIssue({
+      code: 'custom',
+      input: backup,
+      message: NOT_A_BACKUP_MESSAGE,
+    });
+    return z.NEVER;
+  }
+}
+
 export const userConfigBackupHeaderSchema = z
   .looseObject(
     {
@@ -64,7 +80,8 @@ export const userConfigBackupHeaderSchema = z
 export const userConfigBackupTextSchema = z
   .string()
   .transform(parseBackupText)
-  .pipe(userConfigBackupHeaderSchema);
+  .pipe(userConfigBackupHeaderSchema)
+  .transform(migrateBackup);
 
 export const userConfigBackupSchema = z.strictObject({
   format: z.literal(USER_CONFIG_BACKUP_FORMAT),
@@ -73,6 +90,6 @@ export const userConfigBackupSchema = z.strictObject({
   exportedAt: isoDateTimeField,
   userConfig: z.strictObject({
     ...userConfigPreferenceFields,
-    credentials: createCredentialListField.optional(),
+    credentials: strictCredentialListField.optional(),
   }),
 });

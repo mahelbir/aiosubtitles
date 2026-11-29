@@ -1,10 +1,11 @@
-import {CredentialKind} from '@repo/shared/constants/credential.js';
+import {getCredentialSecretParts} from '@repo/shared/lib/credential-secret-parts.js';
 
 export function toBlankCredentialSecret(credentialKind) {
   return Object.fromEntries(
-    CredentialKind.item(credentialKind).credentialSecretParts.map(
-      credentialSecretPart => [credentialSecretPart, ''],
-    ),
+    getCredentialSecretParts(credentialKind).map(credentialSecretPart => [
+      credentialSecretPart,
+      '',
+    ]),
   );
 }
 

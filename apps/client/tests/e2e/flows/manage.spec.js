@@ -4,6 +4,8 @@ import {ADDON_MANIFEST_VERSION} from '@repo/shared/constants/app.js';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleLanguage} from '@repo/shared/constants/subtitle-language.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
+import {USER_CONFIG_BACKUP_FORMAT} from '@repo/shared/constants/user-config.js';
+import {userConfigBackupMigration} from '@repo/shared/lib/user-config-backup-migration.js';
 import {THESUBTITLEDB_VALID_API_KEY} from '../../../../api/tests/e2e/fixture-credentials.js';
 import {getApiUrl, getFailedRequestPattern} from '../lib/api.js';
 import {getMain, getVisibleText} from '../lib/locators.js';
@@ -23,8 +25,10 @@ import {
   getLanguage,
   getPasswordDialog,
   getPasswordField,
+  getSetPasswordDialog,
   getUnsavedNotice,
   getUserConfigPath,
+  getVisibleSaveButton,
   openConfigure,
   openSection,
   openSignedIn,
@@ -93,8 +97,8 @@ async function importBackup(page, contents) {
 
 function toBackup(userConfig) {
   return {
-    format: 'aiosubtitles-user-config',
-    formatVersion: 1,
+    format: USER_CONFIG_BACKUP_FORMAT,
+    formatVersion: userConfigBackupMigration.latestVersion,
     addonManifestVersion: ADDON_MANIFEST_VERSION,
     exportedAt: '2026-11-29T14:03:27.000Z',
     userConfig: {
@@ -200,6 +204,42 @@ test.describe('manage', () => {
       await openSection(page, 'Languages');
       await expect(getLanguage(page, ENGLISH)).toBeVisible();
     });
+
+    test('creates the configuration with the imported keys on its first save', async ({
+      page,
+      request,
+      userConfigs,
+    }) => {
+      await openConfigure(page, MANAGE_TAB);
+      await importBackup(page, toBackup({credentials: [THESUBTITLEDB_KEY]}));
+
+      await getVisibleSaveButton(page).click();
+      const dialog = getSetPasswordDialog(page);
+      await getPasswordField(dialog).fill(PASSWORD);
+      await dialog.getByLabel('Repeat password', {exact: true}).fill(PASSWORD);
+      await dialog.getByLabel('Repeat password', {exact: true}).press('Enter');
+
+      await expect(page).toHaveURL(/[?&]userConfigId=[0-9a-f-]{36}/);
+      const userConfigId = new URL(page.url()).searchParams.get('userConfigId');
+      userConfigs.track({userConfigId, password: PASSWORD});
+      const {sessionToken} = await callApi(
+        request,
+        'POST',
+        `${getUserConfigPath(userConfigId)}/sessions`,
+        {data: {password: PASSWORD}},
+      );
+      expect(
+        await readSavedUserConfig(request, {userConfigId, sessionToken}),
+      ).toMatchObject({
+        languageCodes: STORED_LANGUAGE_CODES,
+        credentials: [
+          {
+            subtitleSource: THESUBTITLEDB_KEY.subtitleSource,
+            credentialSecret: THESUBTITLEDB_KEY.credentialSecret,
+          },
+        ],
+      });
+    });
   });
 
   test.describe('the backup', () => {
@@ -219,8 +259,8 @@ test.describe('manage', () => {
 
       expect(fileName).toMatch(BACKUP_FILE_NAME_PATTERN);
       expect(backup).toEqual({
-        format: 'aiosubtitles-user-config',
-        formatVersion: 1,
+        format: USER_CONFIG_BACKUP_FORMAT,
+        formatVersion: userConfigBackupMigration.latestVersion,
         addonManifestVersion: ADDON_MANIFEST_VERSION,
         exportedAt: expect.any(String),
         userConfig: {
@@ -384,7 +424,7 @@ test.describe('manage', () => {
 
       await importBackup(page, {
         ...toBackup(),
-        formatVersion: 2,
+        formatVersion: userConfigBackupMigration.latestVersion + 1,
         addonManifestVersion: '9.4.0',
       });
 
@@ -413,6 +453,111 @@ test.describe('manage', () => {
       await expect(getToasts(page)).toHaveCount(0);
       await openSection(page, 'Languages');
       await expect(getLanguage(page, ENGLISH)).toBeVisible();
+    });
+
+    test('replaces unsaved changes once the user confirms', async ({
+      page,
+      userConfigs,
+    }) => {
+      const userConfig = await userConfigs.create({
+        password: PASSWORD,
+        languageCodes: STORED_LANGUAGE_CODES,
+      });
+      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await addLanguage(page, ENGLISH);
+      await openSection(page, 'Manage');
+
+      await importBackup(page, toBackup());
+      const alert = page.getByRole('alertdialog');
+      await alert.getByRole('button', {name: 'Import', exact: true}).click();
+
+      await expect(getToasts(page)).toHaveText([IMPORTED_TOAST_PATTERN]);
+      await openSection(page, 'Languages');
+      await expect(getLanguage(page, ENGLISH)).toHaveCount(0);
+    });
+
+    test('names what this server does not offer', async ({
+      page,
+      userConfigs,
+    }) => {
+      const userConfig = await userConfigs.create({
+        password: PASSWORD,
+        languageCodes: STORED_LANGUAGE_CODES,
+      });
+      await openSignedIn(page, userConfig, MANAGE_TAB);
+
+      await importBackup(
+        page,
+        toBackup({subtitleSourceSwitchStates: {'new-site': true}}),
+      );
+
+      await expect(getToasts(page)).toHaveText([
+        'Left out what this server does not offer: new-site.',
+        IMPORTED_TOAST_PATTERN,
+      ]);
+    });
+
+    test('replaces a stored key with a different key from the file', async ({
+      page,
+      userConfigs,
+    }) => {
+      const userConfig = await userConfigs.create({
+        password: PASSWORD,
+        languageCodes: STORED_LANGUAGE_CODES,
+        credentials: [THESUBTITLEDB_KEY],
+      });
+      const otherKey = {
+        ...THESUBTITLEDB_KEY,
+        credentialSecret: {apiKey: `${THESUBTITLEDB_VALID_API_KEY}-other`},
+      };
+      await openSignedIn(page, userConfig, MANAGE_TAB);
+
+      await importBackup(page, toBackup({credentials: [otherKey]}));
+      const patch = await saveAndSettle(page, userConfig);
+
+      const [credential, ...otherCredentials] =
+        patch.postDataJSON().credentials;
+      expect(credential).not.toHaveProperty('credentialId');
+      expect(credential).toMatchObject({
+        credentialSecret: otherKey.credentialSecret,
+      });
+      expect(otherCredentials).toEqual([]);
+    });
+
+    test('keeps the keys of a source this server hides', async ({
+      page,
+      userConfigs,
+    }) => {
+      const userConfig = await userConfigs.create({
+        password: PASSWORD,
+        languageCodes: STORED_LANGUAGE_CODES,
+        credentials: [THESUBTITLEDB_KEY],
+      });
+      await page.route(getApiUrl('/api/subtitle-sources'), async route => {
+        const response = await route.fetch();
+        const envelope = await response.json();
+        await route.fulfill({
+          response,
+          json: {
+            ...envelope,
+            data: envelope.data.filter(
+              ({subtitleSource}) =>
+                subtitleSource !== SubtitleSource.THESUBTITLEDB,
+            ),
+          },
+        });
+      });
+      await openSignedIn(page, userConfig, MANAGE_TAB);
+
+      await importBackup(page, toBackup({credentials: []}));
+      const patch = await saveAndSettle(page, userConfig);
+
+      expect(patch.postDataJSON().credentials).toMatchObject([
+        {
+          subtitleSource: SubtitleSource.THESUBTITLEDB,
+          credentialSecret: THESUBTITLEDB_KEY.credentialSecret,
+        },
+      ]);
     });
   });
 

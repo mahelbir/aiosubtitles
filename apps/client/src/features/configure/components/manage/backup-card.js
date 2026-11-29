@@ -5,7 +5,6 @@ import {useSelector} from '@tanstack/react-form';
 import {useQueryClient} from '@tanstack/react-query';
 import {DownloadIcon, UploadIcon} from 'lucide-react';
 import {toast} from 'react-toastify/unstyled';
-import {USER_CONFIG_BACKUP_BYTES_MAX} from '@repo/shared/constants/user-config.js';
 import {
   createUserConfigBackup,
   readUserConfigBackup,
@@ -30,6 +29,7 @@ import {useStoredCredentials} from '../../hooks/use-stored-credentials';
 import {
   getUserConfigBackupFileName,
   toImportedFormValues,
+  toLeftOutCredentialsText,
   toSkippedEntriesText,
 } from '../../lib/user-config-backup';
 
@@ -43,6 +43,17 @@ function confirmReplace() {
   });
 }
 
+async function readBackupFile(file, queryClient) {
+  const [backupText, subtitleSourceOptions] = await Promise.all([
+    file.text(),
+    ensureSubtitleSources(queryClient),
+  ]);
+  return {
+    backupRead: readUserConfigBackup(backupText, {subtitleSourceOptions}),
+    subtitleSourceOptions,
+  };
+}
+
 function ImportBackupButton() {
   const form = useFormContext();
   const storedCredentials = useStoredCredentials();
@@ -50,21 +61,18 @@ function ImportBackupButton() {
   const fileInputRef = useRef(null);
 
   const importBackupFile = async file => {
-    if (file.size > USER_CONFIG_BACKUP_BYTES_MAX) {
+    if (file.size > 2 ** 20) {
       toast.error('The file is too large to be a backup.');
       return;
     }
-    let backupRead;
+    let backupFile;
     try {
-      const [backupText, subtitleSourceOptions] = await Promise.all([
-        file.text(),
-        ensureSubtitleSources(queryClient),
-      ]);
-      backupRead = readUserConfigBackup(backupText, {subtitleSourceOptions});
+      backupFile = await readBackupFile(file, queryClient);
     } catch (error) {
       toast.error(error.message);
       return;
     }
+    const {backupRead, subtitleSourceOptions} = backupFile;
     if (!backupRead.success) {
       toast.error(
         `The file could not be imported. ${backupRead.error.issues[0].message}.`,
@@ -75,10 +83,11 @@ function ImportBackupButton() {
       return;
     }
     const {userConfigBackup, skippedEntries} = backupRead.data;
-    const importedValues = toImportedFormValues(
-      userConfigBackup.userConfig,
+    const importedValues = toImportedFormValues(userConfigBackup.userConfig, {
+      formValues: form.state.values,
+      subtitleSourceOptions,
       storedCredentials,
-    );
+    });
     for (const [fieldName, fieldValue] of Object.entries(importedValues)) {
       form.setFieldValue(fieldName, fieldValue);
     }
@@ -135,20 +144,24 @@ export function BackupCard() {
   const {userConfig} = useLoadedUserConfig();
   const form = useFormContext();
   const isDirty = useSelector(form.store, state => state.isDirty);
-  const [hasCredentials, setHasCredentials] = useState(false);
+  const [shouldIncludeCredentials, setShouldIncludeCredentials] =
+    useState(false);
 
   const exportBackup = () => {
     const exportedAt = new Date().toISOString();
+    const {userConfigBackup, leftOutCredentialCount} = createUserConfigBackup(
+      userConfig,
+      {shouldIncludeCredentials, exportedAt},
+    );
     downloadFile({
       fileName: getUserConfigBackupFileName(exportedAt),
-      fileContent: JSON.stringify(
-        createUserConfigBackup(userConfig, {hasCredentials, exportedAt}),
-        null,
-        2,
-      ),
+      fileContent: JSON.stringify(userConfigBackup, null, 2),
       contentType: 'application/json',
     });
     toast.success('Settings exported.');
+    if (leftOutCredentialCount > 0) {
+      toast.warning(toLeftOutCredentialsText(leftOutCredentialCount));
+    }
   };
 
   return (
@@ -167,8 +180,8 @@ export function BackupCard() {
       <SwitchField
         label="Include keys and passwords"
         description="Anyone who has the file can use them."
-        checked={hasCredentials}
-        onCheckedChange={setHasCredentials}
+        checked={shouldIncludeCredentials}
+        onCheckedChange={setShouldIncludeCredentials}
       />
       {isDirty && (
         <p className="text-sm text-muted-foreground">

@@ -5,6 +5,8 @@ export function downloadFile({fileName, fileContent, contentType}) {
   const anchor = document.createElement('a');
   anchor.href = fileUrl;
   anchor.download = fileName;
+  document.body.append(anchor);
   anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(fileUrl));
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(fileUrl), 40000);
 }

@@ -15,5 +15,3 @@ export const SUBTITLE_LANGUAGE_LIMIT_DEFAULT = 10;
 export const CREDENTIAL_SECRET_LENGTH_MAX = 512;
 
 export const USER_CONFIG_BACKUP_FORMAT = 'aiosubtitles-user-config';
-
-export const USER_CONFIG_BACKUP_BYTES_MAX = 1048576;
