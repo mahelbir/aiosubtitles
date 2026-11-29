@@ -558,12 +558,24 @@ importers:
 
   packages/tooling:
     dependencies:
+      '@repo/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@repo/subtitle-core':
+        specifier: workspace:*
+        version: link:../subtitle-core
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
+      enum-plus:
+        specifier: ^3.4.2
+        version: 3.4.2
       es-toolkit:
         specifier: ^1.53.2
         version: 1.53.2
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 
