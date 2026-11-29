@@ -14,6 +14,7 @@ import {UserConfigCredential} from '../../src/db/models/user-config-credential.j
 import {UserConfig} from '../../src/db/models/user-config.js';
 import {uuidV4} from '../../src/lib/common.js';
 import {sealCredentialSecret} from '../../src/lib/credential-secret.js';
+import {hashPassword} from '../../src/lib/crypto.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
 import {
@@ -25,6 +26,10 @@ import {
 import {readEnvelope} from '../helpers/assertions.js';
 import {createUserConfig} from '../helpers/factories.js';
 import {createFixtureSubtitleSourceClient} from '../helpers/fixture-subtitle-source.js';
+import {
+  insertLegacyRow,
+  withMigrationRolledBack,
+} from '../helpers/migrations.js';
 import {
   USER_CONFIGS_URL,
   callUserConfigApi,
@@ -266,6 +271,8 @@ describe('reading a configuration', () => {
       listImprovementSwitchStates: LIST_IMPROVEMENT_DEFAULTS,
       subtitleNotePlacements: SUBTITLE_NOTE_PLACEMENT_DEFAULTS,
       shouldKeepAssStyling: false,
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit: 3,
       credentials: expect.any(Array),
     });
     const shown = (credential, credentialSecret) => ({
@@ -543,6 +550,215 @@ describe('subtitle options', () => {
     });
 
     expect(response.statusCode).toBe(StatusCodes.UNPROCESSABLE_ENTITY);
+  });
+});
+
+describe('subtitle sync settings', () => {
+  async function readSyncSettings(userConfigId, sessionToken) {
+    const response = await callUserConfigApi({
+      method: 'GET',
+      url: `${USER_CONFIGS_URL}/${userConfigId}`,
+      sessionToken,
+    });
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    return pick(readEnvelope(response).data, [
+      'subtitleLanguageLimit',
+      'isSubtitleSyncEnabled',
+      'subtitleSyncLanguageLimit',
+    ]);
+  }
+
+  it('turns sync on with three synced and fifteen subtitles per language for a new configuration', async () => {
+    const response = await callUserConfigApi({
+      method: 'POST',
+      url: USER_CONFIGS_URL,
+      payload: {
+        password: PASSWORD,
+        languageCodes: ['tur'],
+        subtitleSourceSwitchStates: SWITCH_STATES,
+        credentials: [],
+      },
+    });
+    expect(response.statusCode).toBe(StatusCodes.CREATED);
+    const {userConfigId, sessionToken} = readEnvelope(response).data;
+
+    await expect(readSyncSettings(userConfigId, sessionToken)).resolves.toEqual(
+      {
+        subtitleLanguageLimit: 15,
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 3,
+      },
+    );
+  });
+
+  it('keeps the per-language limit a saved configuration stores', async () => {
+    const {userConfig} = await createUserConfig({
+      password: PASSWORD,
+      subtitleLanguageLimit: 10,
+    });
+    const sessionToken = await openSession(userConfig.id);
+
+    await expect(
+      readSyncSettings(userConfig.id, sessionToken),
+    ).resolves.toMatchObject({subtitleLanguageLimit: 10});
+  });
+
+  it('saves patched sync settings and keeps them on the next read', async () => {
+    const {userConfig} = await seedUserConfig();
+    const sessionToken = await openSession(userConfig.id);
+
+    const response = await callUserConfigApi({
+      method: 'PATCH',
+      url: `${USER_CONFIGS_URL}/${userConfig.id}`,
+      payload: {isSubtitleSyncEnabled: false, subtitleSyncLanguageLimit: 5},
+      sessionToken,
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    await expect(
+      readSyncSettings(userConfig.id, sessionToken),
+    ).resolves.toMatchObject({
+      isSubtitleSyncEnabled: false,
+      subtitleSyncLanguageLimit: 5,
+    });
+  });
+
+  it('refuses more synced subtitles than subtitles per language while sync is on', async () => {
+    const {userConfig} = await seedUserConfig();
+    const sessionToken = await openSession(userConfig.id);
+
+    const response = await callUserConfigApi({
+      method: 'PATCH',
+      url: `${USER_CONFIGS_URL}/${userConfig.id}`,
+      payload: {
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 4,
+        subtitleLanguageLimit: 3,
+      },
+      sessionToken,
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.UNPROCESSABLE_ENTITY);
+    await expect(
+      readSyncSettings(userConfig.id, sessionToken),
+    ).resolves.toMatchObject({subtitleSyncLanguageLimit: 3});
+  });
+
+  it('saves a patch that leaves the sync settings alone on a configuration the sync migration lowered', async () => {
+    let userConfigId;
+    await withMigrationRolledBack('add-subtitle-sync-options', async () => {
+      userConfigId = await insertLegacyRow('user_configs', {
+        id: uuidV4(),
+        passwordHash: hashPassword(PASSWORD),
+        languageCodes: ['tur'],
+        subtitleLanguageLimit: 2,
+        subtitleSourceSwitchStates: {},
+      });
+    });
+    const sessionToken = await openSession(userConfigId);
+
+    const response = await callUserConfigApi({
+      method: 'PATCH',
+      url: `${USER_CONFIGS_URL}/${userConfigId}`,
+      payload: {shouldKeepAssStyling: true},
+      sessionToken,
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    await expect(readSyncSettings(userConfigId, sessionToken)).resolves.toEqual(
+      {
+        subtitleLanguageLimit: 2,
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 2,
+      },
+    );
+  });
+
+  describe('against the stored settings', () => {
+    async function seedLimitedUserConfig(syncSettings) {
+      const {userConfig} = await createUserConfig({
+        password: PASSWORD,
+        subtitleLanguageLimit: 3,
+        subtitleSyncLanguageLimit: 3,
+        ...syncSettings,
+      });
+      return {userConfig, sessionToken: await openSession(userConfig.id)};
+    }
+
+    function patchSyncSettings({userConfig, sessionToken}, payload) {
+      return callUserConfigApi({
+        method: 'PATCH',
+        url: `${USER_CONFIGS_URL}/${userConfig.id}`,
+        payload,
+        sessionToken,
+      });
+    }
+
+    it('refuses a synced limit above the stored per-language limit with the response a whole body gets', async () => {
+      const seeded = await seedLimitedUserConfig();
+
+      const [partialResponse, wholeResponse] = [
+        await patchSyncSettings(seeded, {subtitleSyncLanguageLimit: 5}),
+        await patchSyncSettings(seeded, {
+          isSubtitleSyncEnabled: true,
+          subtitleSyncLanguageLimit: 5,
+          subtitleLanguageLimit: 3,
+        }),
+      ];
+
+      expect(partialResponse.statusCode).toBe(StatusCodes.UNPROCESSABLE_ENTITY);
+      expect(partialResponse.json()).toEqual(wholeResponse.json());
+      await expect(
+        readSyncSettings(seeded.userConfig.id, seeded.sessionToken),
+      ).resolves.toEqual({
+        subtitleLanguageLimit: 3,
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 3,
+      });
+    });
+
+    it('refuses a per-language limit below the stored synced limit while sync is on', async () => {
+      const seeded = await seedLimitedUserConfig();
+
+      const response = await patchSyncSettings(seeded, {
+        subtitleLanguageLimit: 2,
+      });
+
+      expect(response.statusCode).toBe(StatusCodes.UNPROCESSABLE_ENTITY);
+      await expect(
+        readSyncSettings(seeded.userConfig.id, seeded.sessionToken),
+      ).resolves.toMatchObject({subtitleLanguageLimit: 3});
+    });
+
+    it('takes a synced limit above the stored per-language limit while the patch turns sync off', async () => {
+      const seeded = await seedLimitedUserConfig();
+
+      const response = await patchSyncSettings(seeded, {
+        isSubtitleSyncEnabled: false,
+        subtitleSyncLanguageLimit: 5,
+      });
+
+      expect(response.statusCode).toBe(StatusCodes.OK);
+      await expect(
+        readSyncSettings(seeded.userConfig.id, seeded.sessionToken),
+      ).resolves.toEqual({
+        subtitleLanguageLimit: 3,
+        isSubtitleSyncEnabled: false,
+        subtitleSyncLanguageLimit: 5,
+      });
+    });
+
+    it('takes a synced limit above the stored per-language limit while sync is stored off', async () => {
+      const seeded = await seedLimitedUserConfig({
+        isSubtitleSyncEnabled: false,
+      });
+
+      const response = await patchSyncSettings(seeded, {
+        subtitleSyncLanguageLimit: 5,
+      });
+
+      expect(response.statusCode).toBe(StatusCodes.OK);
+    });
   });
 });
 

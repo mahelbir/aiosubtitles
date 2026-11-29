@@ -1,10 +1,10 @@
 {
-  "formatVersion": 2,
+  "formatVersion": 3,
   "shape": {
     "type": "object",
     "properties": {
       "format": {"type": "string", "const": "aiosubtitles-user-config"},
-      "formatVersion": {"type": "number", "const": 2},
+      "formatVersion": {"type": "number", "const": 3},
       "addonManifestVersion": {"type": "string", "minLength": 1, "maxLength": 32},
       "exportedAt": {"type": "string", "format": "date-time"},
       "userConfig": {
@@ -17,7 +17,7 @@
             "items": {"type": "string", "enum": "<catalog>"}
           },
           "subtitleLanguageLimit": {
-            "default": 10,
+            "default": 15,
             "type": "integer",
             "minimum": 1,
             "maximum": 30
@@ -56,6 +56,13 @@
             "additionalProperties": false
           },
           "shouldKeepAssStyling": {"default": false, "type": "boolean"},
+          "isSubtitleSyncEnabled": {"default": true, "type": "boolean"},
+          "subtitleSyncLanguageLimit": {
+            "default": 3,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
           "credentials": {
             "type": "array",
             "items": {

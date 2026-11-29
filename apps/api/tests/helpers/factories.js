@@ -66,6 +66,12 @@ export async function createUserConfig({credentials = [], ...values} = {}) {
     ...(values.shouldKeepAssStyling !== undefined && {
       shouldKeepAssStyling: values.shouldKeepAssStyling,
     }),
+    ...(values.isSubtitleSyncEnabled !== undefined && {
+      isSubtitleSyncEnabled: values.isSubtitleSyncEnabled,
+    }),
+    ...(values.subtitleSyncLanguageLimit !== undefined && {
+      subtitleSyncLanguageLimit: values.subtitleSyncLanguageLimit,
+    }),
   });
   const userConfigCredentials = await Promise.all(
     credentials.map(

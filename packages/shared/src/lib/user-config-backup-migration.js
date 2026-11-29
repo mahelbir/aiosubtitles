@@ -18,6 +18,26 @@ function addSubtitleOptions(backup) {
     : backup;
 }
 
+function addSubtitleSyncOptions(backup) {
+  if (!isPlainObject(backup.userConfig)) {
+    return backup;
+  }
+  const subtitleLanguageLimit = backup.userConfig.subtitleLanguageLimit ?? 10;
+  return {
+    ...backup,
+    userConfig: {
+      subtitleLanguageLimit,
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit:
+        typeof subtitleLanguageLimit === 'number'
+          ? Math.min(3, subtitleLanguageLimit)
+          : 3,
+      ...backup.userConfig,
+    },
+  };
+}
+
 export const userConfigBackupMigration = createVersionMigration([
   addSubtitleOptions,
+  addSubtitleSyncOptions,
 ]);

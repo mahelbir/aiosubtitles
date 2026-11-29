@@ -3,7 +3,7 @@ import {config} from '../config/index.js';
 import {RedisCache} from '../redis/cache.js';
 
 export const userConfigCache = new RedisCache({
-  prefix: 'user-config-cache:v1:',
+  prefix: 'user-config-cache:v2:',
   ttl: () => config.userConfigCacheTtl,
   load: async userConfigId => {
     const userConfig =
@@ -21,6 +21,8 @@ function toCachedUserConfig(userConfig) {
     listImprovementSwitchStates: userConfig.listImprovementSwitchStates,
     subtitleNotePlacements: userConfig.subtitleNotePlacements,
     shouldKeepAssStyling: userConfig.shouldKeepAssStyling,
+    isSubtitleSyncEnabled: userConfig.isSubtitleSyncEnabled,
+    subtitleSyncLanguageLimit: userConfig.subtitleSyncLanguageLimit,
     credentials: userConfig.credentials.map(credential => ({
       credentialId: credential.id,
       subtitleSource: credential.subtitleSource,

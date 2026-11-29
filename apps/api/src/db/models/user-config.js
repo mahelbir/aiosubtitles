@@ -1,7 +1,9 @@
 import {DataTypes} from 'sequelize';
 import {
+  IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
   SHOULD_KEEP_ASS_STYLING_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
 } from '@repo/shared/constants/user-config.js';
 import {sequelize} from '../index.js';
 import {BaseModel} from '../base-model.js';
@@ -51,6 +53,16 @@ UserConfig.init(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: SHOULD_KEEP_ASS_STYLING_DEFAULT,
+    },
+    isSubtitleSyncEnabled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
+    },
+    subtitleSyncLanguageLimit: {
+      type: DataTypes.SMALLINT,
+      allowNull: false,
+      defaultValue: SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
     },
   },
   {
