@@ -5,6 +5,7 @@ import {
 } from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {AIOSUBTITLES_SCORE_TABLE} from '@repo/subtitle-core/scoring/aiosubtitles-score-table.js';
 import {
+  DROPPED_GROUP_SCORE,
   buildRankingGroups,
   rankGroupsByServedOrder,
   rankGroupsForTable,
@@ -57,6 +58,65 @@ const expectDenseIntegerRanks = scores => {
       .map((rankScore, rankIndex) => rankScore - distinctScores[rankIndex]),
   ).toEqual(Array.from({length: distinctScores.length - 1}, () => 1));
 };
+
+describe('rankGroupsForTable with note placements', () => {
+  const makeNotedGroup = (releaseName, candidateOverrides) =>
+    makeGroup({
+      members: [makeMember({releaseNames: [releaseName], candidateOverrides})],
+    });
+
+  it('ranks a forced group below a weaker group without a note', () => {
+    const [forcedScore, plainScore] = readScores(
+      rankGroupsForTable({
+        groups: [
+          makeNotedGroup(RELEASE_NAMES.strong, {isForced: true}),
+          makeNotedGroup(RELEASE_NAMES.medium),
+        ],
+        scoreTable: AIOSUBTITLES_SCORE_TABLE,
+        subtitleNotePlacements: {
+          'hearing-impaired': 'last',
+          forced: 'last',
+          'machine-translated': 'last',
+        },
+      }),
+    );
+
+    expect(forcedScore).toBeLessThan(plainScore);
+  });
+
+  it('ranks by score alone without note placements', () => {
+    const [forcedScore, plainScore] = readScores(
+      rankGroupsForTable({
+        groups: [
+          makeNotedGroup(RELEASE_NAMES.strong, {isForced: true}),
+          makeNotedGroup(RELEASE_NAMES.medium),
+        ],
+        scoreTable: AIOSUBTITLES_SCORE_TABLE,
+      }),
+    );
+
+    expect(forcedScore).toBeGreaterThan(plainScore);
+  });
+
+  it('drops a group whose note is hidden', () => {
+    const [hiddenScore] = readScores(
+      rankGroupsForTable({
+        groups: [
+          makeNotedGroup(RELEASE_NAMES.strong, {isHearingImpaired: true}),
+          makeNotedGroup(RELEASE_NAMES.medium),
+        ],
+        scoreTable: AIOSUBTITLES_SCORE_TABLE,
+        subtitleNotePlacements: {
+          'hearing-impaired': 'hide',
+          forced: 'last',
+          'machine-translated': 'last',
+        },
+      }),
+    );
+
+    expect(hiddenScore).toBe(DROPPED_GROUP_SCORE);
+  });
+});
 
 describe('rankGroupsForTable', () => {
   it('scores a group as its best member row (metrics §1.1)', () => {

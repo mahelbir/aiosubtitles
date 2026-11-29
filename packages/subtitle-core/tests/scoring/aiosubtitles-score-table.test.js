@@ -105,7 +105,7 @@ describe('AIOSUBTITLES_SCORE_TABLE', () => {
     });
   });
 
-  it('carries the spec §9.2, §9.3 and §9.5 points verbatim', () => {
+  it('carries the spec §9.2, §9.3 and §9.5 points, leaving the note signals to the placement', () => {
     expect(AIOSUBTITLES_SCORE_TABLE.signalPoints).toEqual({
       [ScoringSignal.HASH_MATCH]: {matchPoints: 1000, conflictPoints: 0},
       [ScoringSignal.EXACT_NAME]: {matchPoints: 50, conflictPoints: 0},
@@ -136,12 +136,9 @@ describe('AIOSUBTITLES_SCORE_TABLE', () => {
         conflictPoints: 0,
         maxPoints: 10,
       },
-      [ScoringSignal.MACHINE_TRANSLATED]: {
-        matchPoints: 0,
-        conflictPoints: -20,
-      },
-      [ScoringSignal.HEARING_IMPAIRED]: {matchPoints: 0, conflictPoints: -5},
-      [ScoringSignal.FORCED]: {matchPoints: 0, conflictPoints: -200},
+      [ScoringSignal.MACHINE_TRANSLATED]: {matchPoints: 0, conflictPoints: 0},
+      [ScoringSignal.HEARING_IMPAIRED]: {matchPoints: 0, conflictPoints: 0},
+      [ScoringSignal.FORCED]: {matchPoints: 0, conflictPoints: 0},
       [ScoringSignal.REFERENCE_FAMILY]: {
         matchPoints: 900,
         conflictPoints: -300,

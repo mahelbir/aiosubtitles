@@ -37,9 +37,9 @@ export const AIOSUBTITLES_SCORE_TABLE = deepFreeze({
       conflictPoints: 0,
       maxPoints: 10,
     },
-    [ScoringSignal.MACHINE_TRANSLATED]: {matchPoints: 0, conflictPoints: -20},
-    [ScoringSignal.HEARING_IMPAIRED]: {matchPoints: 0, conflictPoints: -5},
-    [ScoringSignal.FORCED]: {matchPoints: 0, conflictPoints: -200},
+    [ScoringSignal.MACHINE_TRANSLATED]: {matchPoints: 0, conflictPoints: 0},
+    [ScoringSignal.HEARING_IMPAIRED]: {matchPoints: 0, conflictPoints: 0},
+    [ScoringSignal.FORCED]: {matchPoints: 0, conflictPoints: 0},
     [ScoringSignal.REFERENCE_FAMILY]: {matchPoints: 900, conflictPoints: -300},
     [ScoringSignal.CUE_SHAPE]: {matchPoints: 0, conflictPoints: -30},
     [ScoringSignal.INDEPENDENT_COPIES]: {

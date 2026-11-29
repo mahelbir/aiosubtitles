@@ -327,6 +327,27 @@ test.describe('form controls over an option source', () => {
     }
   });
 
+  test('a required select offers no clear and stores the option chosen', async ({
+    page,
+  }) => {
+    await openFixture(page, 'form-controls', {options: 'required'});
+    const size = getSelect(page, 'Beden');
+    await expect(size).toContainText('Orta');
+    await expect(size).toHaveAttribute('aria-required', 'true');
+
+    await size.click();
+    await expect(page.getByRole('option')).toHaveCount(3);
+    await expect(
+      page.getByRole('option', {name: CLEAR_SELECTION, exact: true}),
+    ).toHaveCount(0);
+    await page.getByRole('option', {name: 'Büyük', exact: true}).click();
+
+    await expect(size).toContainText('Büyük');
+    await expectFixtureState(page).toMatchObject({
+      fields: {size: {value: 'large'}},
+    });
+  });
+
   test('a select over a remote source searches on the server, saying so while it waits', async ({
     page,
   }) => {

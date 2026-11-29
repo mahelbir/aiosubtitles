@@ -52,7 +52,7 @@ export function SelectInput({
   const comboboxShown = useHeldWhileOpen(
     isSearchable ?? optionList.isSearchable,
   );
-  const hasValue = value !== null;
+  const canClear = value !== null && !props.required;
   const rootProps = mergeProps(props, comboboxShown.popupProps, {
     optionList,
     value,
@@ -76,7 +76,7 @@ export function SelectInput({
           </ComboboxTrigger>
           <OptionComboboxContent
             actions={
-              hasValue && (
+              canClear && (
                 <OptionComboboxClear>{CLEAR_LABEL}</OptionComboboxClear>
               )
             }
@@ -91,7 +91,7 @@ export function SelectInput({
           </SelectTrigger>
           <OptionSelectContent
             actions={
-              hasValue && <OptionSelectClear>{CLEAR_LABEL}</OptionSelectClear>
+              canClear && <OptionSelectClear>{CLEAR_LABEL}</OptionSelectClear>
             }
           />
         </OptionSelect>

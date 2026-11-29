@@ -923,11 +923,52 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                     "minLength": 8,
                     "type": "string",
                   },
+                  "shouldKeepAssStyling": {
+                    "default": false,
+                    "type": "boolean",
+                  },
                   "subtitleLanguageLimit": {
                     "default": 10,
                     "maximum": 30,
                     "minimum": 1,
                     "type": "integer",
+                  },
+                  "subtitleNotePlacements": {
+                    "additionalProperties": false,
+                    "default": {},
+                    "properties": {
+                      "forced": {
+                        "default": "last",
+                        "enum": [
+                          "first",
+                          "normal",
+                          "last",
+                          "hide",
+                        ],
+                        "type": "string",
+                      },
+                      "hearing-impaired": {
+                        "default": "last",
+                        "enum": [
+                          "first",
+                          "normal",
+                          "last",
+                          "hide",
+                        ],
+                        "type": "string",
+                      },
+                      "machine-translated": {
+                        "default": "last",
+                        "enum": [
+                          "first",
+                          "normal",
+                          "last",
+                          "hide",
+                        ],
+                        "type": "string",
+                      },
+                    },
+                    "type": "object",
                   },
                   "subtitleSourceSwitchStates": {
                     "additionalProperties": {
@@ -1412,10 +1453,30 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                           "pattern": "^(?:[hH][tT][tT][pP]|[hH][tT][tT][pP][sS])://[^?#]*$",
                           "type": "string",
                         },
+                        "shouldKeepAssStyling": {
+                          "type": "boolean",
+                        },
                         "subtitleLanguageLimit": {
                           "maximum": 30,
                           "minimum": 1,
                           "type": "integer",
+                        },
+                        "subtitleNotePlacements": {
+                          "additionalProperties": {
+                            "enum": [
+                              "first",
+                              "normal",
+                              "last",
+                              "hide",
+                            ],
+                            "type": "string",
+                          },
+                          "required": [
+                            "hearing-impaired",
+                            "forced",
+                            "machine-translated",
+                          ],
+                          "type": "object",
                         },
                         "subtitleSourceSwitchStates": {
                           "additionalProperties": {
@@ -1453,6 +1514,8 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                         "subtitleLanguageLimit",
                         "subtitleSourceSwitchStates",
                         "listImprovementSwitchStates",
+                        "subtitleNotePlacements",
+                        "shouldKeepAssStyling",
                         "credentials",
                       ],
                       "type": "object",
@@ -1883,10 +1946,46 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                     },
                     "type": "object",
                   },
+                  "shouldKeepAssStyling": {
+                    "type": "boolean",
+                  },
                   "subtitleLanguageLimit": {
                     "maximum": 30,
                     "minimum": 1,
                     "type": "integer",
+                  },
+                  "subtitleNotePlacements": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "forced": {
+                        "enum": [
+                          "first",
+                          "normal",
+                          "last",
+                          "hide",
+                        ],
+                        "type": "string",
+                      },
+                      "hearing-impaired": {
+                        "enum": [
+                          "first",
+                          "normal",
+                          "last",
+                          "hide",
+                        ],
+                        "type": "string",
+                      },
+                      "machine-translated": {
+                        "enum": [
+                          "first",
+                          "normal",
+                          "last",
+                          "hide",
+                        ],
+                        "type": "string",
+                      },
+                    },
+                    "type": "object",
                   },
                   "subtitleSourceSwitchStates": {
                     "additionalProperties": {
@@ -2214,10 +2313,30 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                           "pattern": "^(?:[hH][tT][tT][pP]|[hH][tT][tT][pP][sS])://[^?#]*$",
                           "type": "string",
                         },
+                        "shouldKeepAssStyling": {
+                          "type": "boolean",
+                        },
                         "subtitleLanguageLimit": {
                           "maximum": 30,
                           "minimum": 1,
                           "type": "integer",
+                        },
+                        "subtitleNotePlacements": {
+                          "additionalProperties": {
+                            "enum": [
+                              "first",
+                              "normal",
+                              "last",
+                              "hide",
+                            ],
+                            "type": "string",
+                          },
+                          "required": [
+                            "hearing-impaired",
+                            "forced",
+                            "machine-translated",
+                          ],
+                          "type": "object",
                         },
                         "subtitleSourceSwitchStates": {
                           "additionalProperties": {
@@ -2255,6 +2374,8 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                         "subtitleLanguageLimit",
                         "subtitleSourceSwitchStates",
                         "listImprovementSwitchStates",
+                        "subtitleNotePlacements",
+                        "shouldKeepAssStyling",
                         "credentials",
                       ],
                       "type": "object",
@@ -2618,10 +2739,30 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                           "pattern": "^(?:[hH][tT][tT][pP]|[hH][tT][tT][pP][sS])://[^?#]*$",
                           "type": "string",
                         },
+                        "shouldKeepAssStyling": {
+                          "type": "boolean",
+                        },
                         "subtitleLanguageLimit": {
                           "maximum": 30,
                           "minimum": 1,
                           "type": "integer",
+                        },
+                        "subtitleNotePlacements": {
+                          "additionalProperties": {
+                            "enum": [
+                              "first",
+                              "normal",
+                              "last",
+                              "hide",
+                            ],
+                            "type": "string",
+                          },
+                          "required": [
+                            "hearing-impaired",
+                            "forced",
+                            "machine-translated",
+                          ],
+                          "type": "object",
                         },
                         "subtitleSourceSwitchStates": {
                           "additionalProperties": {
@@ -2659,6 +2800,8 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                         "subtitleLanguageLimit",
                         "subtitleSourceSwitchStates",
                         "listImprovementSwitchStates",
+                        "subtitleNotePlacements",
+                        "shouldKeepAssStyling",
                         "credentials",
                       ],
                       "type": "object",

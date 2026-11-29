@@ -1,5 +1,8 @@
 import {DataTypes} from 'sequelize';
-import {SUBTITLE_LANGUAGE_LIMIT_DEFAULT} from '@repo/shared/constants/user-config.js';
+import {
+  SHOULD_KEEP_ASS_STYLING_DEFAULT,
+  SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
+} from '@repo/shared/constants/user-config.js';
 import {sequelize} from '../index.js';
 import {BaseModel} from '../base-model.js';
 import {uuidV4} from '../../lib/common.js';
@@ -38,6 +41,16 @@ UserConfig.init(
       type: DataTypes.JSONB,
       allowNull: false,
       defaultValue: {},
+    },
+    subtitleNotePlacements: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: {},
+    },
+    shouldKeepAssStyling: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: SHOULD_KEEP_ASS_STYLING_DEFAULT,
     },
   },
   {

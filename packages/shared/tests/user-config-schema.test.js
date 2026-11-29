@@ -1,3 +1,4 @@
+import {pick} from 'es-toolkit';
 import {describe, expect, it} from 'vitest';
 import {z} from 'zod';
 import {CredentialKind} from '../src/constants/credential.js';
@@ -26,6 +27,7 @@ import {
   maskedCredentialSchema,
   subtitleLanguageLimitField,
   subtitleSourceOptionSchema,
+  subtitleNotePlacementsField,
   subtitleSourceSwitchStatesField,
   updateUserConfigSchema,
   userConfigPasswordField,
@@ -34,6 +36,11 @@ import {
 } from '../src/schemas/user-config.js';
 
 const UUID = '018f3a2b-6c4d-7e8f-9a0b-1c2d3e4f5061';
+const FULL_SUBTITLE_NOTE_PLACEMENTS = {
+  'hearing-impaired': 'first',
+  forced: 'hide',
+  'machine-translated': 'normal',
+};
 const ELEVEN_LANGUAGE_CODES = [
   'tur',
   'eng',
@@ -268,6 +275,70 @@ describe('listImprovementSwitchStatesField', () => {
         listImprovementSwitchStates: {opensubtitles: true},
       }),
     ).toEqual({listImprovementSwitchStates: {opensubtitles: true}});
+  });
+});
+
+describe('subtitle options', () => {
+  it('shows every note last and converts ASS for a new configuration that sends no options', () => {
+    expect(
+      pick(createUserConfigSchema.parse(getNewConfig()), [
+        'subtitleNotePlacements',
+        'shouldKeepAssStyling',
+      ]),
+    ).toEqual({
+      subtitleNotePlacements: {
+        'hearing-impaired': 'last',
+        forced: 'last',
+        'machine-translated': 'last',
+      },
+      shouldKeepAssStyling: false,
+    });
+  });
+
+  it('keeps the placements sent and fills a note left out with its default', () => {
+    expect(
+      subtitleNotePlacementsField.parse({
+        'hearing-impaired': 'first',
+        forced: 'hide',
+      }),
+    ).toEqual({
+      'hearing-impaired': 'first',
+      forced: 'hide',
+      'machine-translated': 'last',
+    });
+  });
+
+  it('refuses a placement it does not offer', () => {
+    expect(
+      getIssuePaths(subtitleNotePlacementsField, {forced: 'remove'}),
+    ).toEqual([['forced']]);
+  });
+
+  it('refuses a note it does not offer', () => {
+    expect(
+      subtitleNotePlacementsField.safeParse({'auto-generated': 'hide'}).success,
+    ).toBe(false);
+  });
+
+  it('refuses an ASS styling choice that is not a boolean', () => {
+    expect(
+      getIssuePaths(createUserConfigSchema, {
+        ...getNewConfig(),
+        shouldKeepAssStyling: 'yes',
+      }),
+    ).toEqual([['shouldKeepAssStyling']]);
+  });
+
+  it('takes one placement in a patch without filling the others', () => {
+    expect(
+      updateUserConfigSchema.parse({
+        subtitleNotePlacements: {forced: 'first'},
+        shouldKeepAssStyling: true,
+      }),
+    ).toEqual({
+      subtitleNotePlacements: {forced: 'first'},
+      shouldKeepAssStyling: true,
+    });
   });
 });
 
@@ -917,6 +988,8 @@ describe('user config edge cases', () => {
           wyzie: true,
           'stremio-community-subtitles': true,
         },
+        subtitleNotePlacements: FULL_SUBTITLE_NOTE_PLACEMENTS,
+        shouldKeepAssStyling: false,
         credentials: [],
       }),
     ).toEqual([['subtitleLanguageLimit']]);
@@ -974,9 +1047,31 @@ describe('response schemas', () => {
       subtitleLanguageLimit: 10,
       subtitleSourceSwitchStates: fullSwitchStates,
       listImprovementSwitchStates: fullListImprovementSwitchStates,
+      subtitleNotePlacements: FULL_SUBTITLE_NOTE_PLACEMENTS,
+      shouldKeepAssStyling: true,
       credentials: [maskedCredential],
     };
     expect(userConfigSchema.parse(userConfig)).toEqual(userConfig);
+  });
+
+  it('refuses a saved configuration missing a subtitle note placement', () => {
+    const {forced: _forced, ...partialPlacements} =
+      FULL_SUBTITLE_NOTE_PLACEMENTS;
+    expect(
+      userConfigSchema
+        .safeParse({
+          userConfigId: UUID,
+          manifestUrl: `https://aiosubtitles.example/addon/${UUID}/manifest.json`,
+          languageCodes: ['tur'],
+          subtitleLanguageLimit: 10,
+          subtitleSourceSwitchStates: fullSwitchStates,
+          listImprovementSwitchStates: fullListImprovementSwitchStates,
+          subtitleNotePlacements: partialPlacements,
+          shouldKeepAssStyling: false,
+          credentials: [],
+        })
+        .error?.issues.map(({path}) => path),
+    ).toEqual([['subtitleNotePlacements', 'forced']]);
   });
 
   it('refuses a saved configuration missing a list improvement state', () => {

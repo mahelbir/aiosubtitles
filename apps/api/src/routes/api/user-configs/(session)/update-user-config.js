@@ -2,6 +2,7 @@ import {isEmptyObject, isEqual, omitBy, pick} from 'es-toolkit';
 import {StatusCodes} from 'http-status-codes';
 import {ZodError} from 'zod';
 import {CredentialStatus} from '@repo/shared/constants/credential.js';
+import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
 import {
   CHANGED_ACCOUNT_SECRET_MESSAGE,
   updateUserConfigSchema,
@@ -58,11 +59,20 @@ export default async function (fastify, opts) {
       const changedCredentials = await sequelize.transaction(
         async transaction => {
           const userConfig = await UserConfig.findOneLocked(
-            {attributes: ['id'], where: {id: userConfigId}},
+            {
+              attributes: ['id', 'subtitleNotePlacements'],
+              where: {id: userConfigId},
+            },
             transaction,
           );
           reply.abort(userConfig ? null : userConfigGoneRefusal());
-          await userConfig.update(preferences, {transaction});
+          await userConfig.update(
+            mergeSubtitleNotePlacements(
+              userConfig.subtitleNotePlacements,
+              preferences,
+            ),
+            {transaction},
+          );
           return credentials
             ? replaceCredentials({userConfigId, credentials, transaction})
             : [];
@@ -79,6 +89,18 @@ export default async function (fastify, opts) {
       return reply.success(updated, 'Configuration saved.');
     },
   );
+}
+
+function mergeSubtitleNotePlacements(storedPlacements, preferences) {
+  return preferences.subtitleNotePlacements === undefined
+    ? preferences
+    : {
+        ...preferences,
+        subtitleNotePlacements: {
+          ...readSubtitleNotePlacements(storedPlacements),
+          ...preferences.subtitleNotePlacements,
+        },
+      };
 }
 
 async function replaceCredentials({userConfigId, credentials, transaction}) {

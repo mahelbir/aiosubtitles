@@ -39,6 +39,12 @@ const SAVED_USER_CONFIG = {
   subtitleLanguageLimit: 5,
   subtitleSourceSwitchStates: {yify: false},
   listImprovementSwitchStates: {subdl: true},
+  subtitleNotePlacements: {
+    'hearing-impaired': 'first',
+    forced: 'hide',
+    'machine-translated': 'last',
+  },
+  shouldKeepAssStyling: true,
   credentials: [
     {
       credentialId: '7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
@@ -174,6 +180,12 @@ describe('createUserConfigBackup', () => {
           subtitleLanguageLimit: 5,
           subtitleSourceSwitchStates: {yify: false},
           listImprovementSwitchStates: {subdl: true},
+          subtitleNotePlacements: {
+            'hearing-impaired': 'first',
+            forced: 'hide',
+            'machine-translated': 'last',
+          },
+          shouldKeepAssStyling: true,
         },
       }),
       leftOutCredentialCount: 0,
@@ -221,6 +233,33 @@ describe('readUserConfigBackup', () => {
       subtitleSources: [],
       languageCodes: [],
       credentialCount: 0,
+    });
+  });
+
+  it('shows every note last and converts ASS for a version 1 file', () => {
+    expect(read(readFixture('v1.json')).data.userConfigBackup).toMatchObject({
+      formatVersion: 2,
+      userConfig: {
+        subtitleNotePlacements: {
+          'hearing-impaired': 'last',
+          forced: 'last',
+          'machine-translated': 'last',
+        },
+        shouldKeepAssStyling: false,
+      },
+    });
+  });
+
+  it('keeps the subtitle options a version 2 file carries', () => {
+    expect(
+      read(readFixture('v2.json')).data.userConfigBackup.userConfig,
+    ).toMatchObject({
+      subtitleNotePlacements: {
+        'hearing-impaired': 'normal',
+        forced: 'hide',
+        'machine-translated': 'last',
+      },
+      shouldKeepAssStyling: true,
     });
   });
 

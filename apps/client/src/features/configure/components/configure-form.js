@@ -6,7 +6,11 @@ import {useSelector} from '@tanstack/react-form';
 import {pick} from 'es-toolkit';
 import {useQueryState} from 'nuqs';
 import {ADDON_DESCRIPTION, ADDON_NAME} from '@repo/shared/constants/app.js';
-import {SUBTITLE_LANGUAGE_LIMIT_DEFAULT} from '@repo/shared/constants/user-config.js';
+import {
+  SHOULD_KEEP_ASS_STYLING_DEFAULT,
+  SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
+} from '@repo/shared/constants/user-config.js';
+import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
 import {
   createUserConfigSchema,
   updateUserConfigSchema,
@@ -32,6 +36,7 @@ import {toCredentialFormValues} from '../lib/credential-form-values';
 import {InstallSection, NewInstallSection} from './install/install-section';
 import {LanguagesSection} from './languages-section';
 import {ManageSection, NewManageSection} from './manage/manage-section';
+import {OptionsSection} from './options-section';
 import {PasswordDialog} from './password-dialog';
 import {SetPasswordDialog} from './set-password-dialog';
 import {SourcesSection} from './sources/sources-section';
@@ -43,6 +48,8 @@ const NEW_USER_CONFIG_VALUES = {
   subtitleLanguageLimit: SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
   subtitleSourceSwitchStates: {},
   listImprovementSwitchStates: {},
+  subtitleNotePlacements: readSubtitleNotePlacements(),
+  shouldKeepAssStyling: SHOULD_KEEP_ASS_STYLING_DEFAULT,
   credentials: [],
 };
 
@@ -53,6 +60,8 @@ function toFormValues(userConfig) {
       'subtitleLanguageLimit',
       'listImprovementSwitchStates',
       'subtitleSourceSwitchStates',
+      'subtitleNotePlacements',
+      'shouldKeepAssStyling',
     ]),
     credentials: userConfig.credentials.map(toCredentialFormValues),
   };
@@ -115,6 +124,7 @@ function ConfigureFormLayout({
         <UnsavedChangesGuard />
         {activeSection === ConfigureSection.SOURCES && <SourcesSection />}
         {activeSection === ConfigureSection.LANGUAGES && <LanguagesSection />}
+        {activeSection === ConfigureSection.OPTIONS && <OptionsSection />}
       </Form>
       {activeSection === ConfigureSection.INSTALL && installSection}
       <formContext.Provider value={form}>

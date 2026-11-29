@@ -1,4 +1,5 @@
 import {identity, sortBy} from 'es-toolkit';
+import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
 import {AIOSUBTITLES_SCORE_TABLE} from '@repo/subtitle-core/scoring/aiosubtitles-score-table.js';
 import {RankingLabel} from '../constants/ranking-label.js';
 import {createFrozenStore} from '../corpus/frozen-store.js';
@@ -43,6 +44,11 @@ const PRIMARY_SCORE_TABLES = [
   AIOSUBTITLES_SCORE_TABLE,
   ...READY_MADE_SCORE_TABLES,
 ];
+
+const PRODUCT_NOTE_PLACEMENTS = readSubtitleNotePlacements();
+
+const readTableNotePlacements = scoreTable =>
+  scoreTable === AIOSUBTITLES_SCORE_TABLE ? PRODUCT_NOTE_PLACEMENTS : undefined;
 
 const buildContentGroups = ({evalCase, candidates, videoContext}) => {
   const corpusCandidateById = new Map(
@@ -117,7 +123,11 @@ const buildRankingRows = ({videos, readGroups, copyCountByVideoCode}) => {
       ...PRIMARY_SCORE_TABLES.map(scoreTable => ({
         rowName: scoreTable.tableName,
         videoRankings: rankVideos(groups =>
-          rankGroupsForTable({groups, scoreTable}),
+          rankGroupsForTable({
+            groups,
+            scoreTable,
+            subtitleNotePlacements: readTableNotePlacements(scoreTable),
+          }),
         ),
       })),
       {
@@ -138,6 +148,7 @@ const buildRankingRows = ({videos, readGroups, copyCountByVideoCode}) => {
             }),
           }),
           scoreTable: AIOSUBTITLES_SCORE_TABLE,
+          subtitleNotePlacements: PRODUCT_NOTE_PLACEMENTS,
         }),
       })),
     },

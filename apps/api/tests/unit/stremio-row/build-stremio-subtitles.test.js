@@ -18,15 +18,35 @@ const OWN_RELEASE_NAME = 'Show.S01E01.720p.HDTV-KILLERS';
 const CLOSEST_RELEASE_NAME = 'Show.S01E01.1080p.WEB-DL-NTb';
 const VIDEO_ID = 'tt1:1:1';
 
-const build = rankedRows =>
+const build = (rankedRows, {shouldKeepAssStyling = false} = {}) =>
   buildStremioSubtitles({
     baseUrl: BASE_URL,
     userConfigId: USER_CONFIG_ID,
     videoId: VIDEO_ID,
     rankedRows,
+    shouldKeepAssStyling,
   });
 
+const toFileUrl = fileExtension =>
+  `${BASE_URL}/addon/${USER_CONFIG_ID}/subtitle-files/${VIDEO_ID}/${URL_CODE}.${fileExtension}`;
+
 describe('buildStremioSubtitles', () => {
+  it.each([
+    [SubtitleFileExtension.ASS, false, SubtitleFileExtension.SRT],
+    [SubtitleFileExtension.ASS, true, SubtitleFileExtension.ASS],
+    [SubtitleFileExtension.SRT, true, SubtitleFileExtension.SRT],
+    [SubtitleFileExtension.SRT, false, SubtitleFileExtension.SRT],
+  ])(
+    'links a row stored as %s with ASS styling kept %s to a %s file',
+    (fileExtension, shouldKeepAssStyling, listedFileExtension) => {
+      const [row] = build([makeRankedRow({urlCode: URL_CODE, fileExtension})], {
+        shouldKeepAssStyling,
+      });
+
+      expect(row.url).toBe(toFileUrl(listedFileExtension));
+    },
+  );
+
   it('keeps the own release name in id and the closest one in label', () => {
     const rows = build([
       makeRankedRow({
@@ -44,25 +64,28 @@ describe('buildStremioSubtitles', () => {
   });
 
   it('builds the whole Stremio object from a ranked row', () => {
-    const rows = build([
-      makeRankedRow({
-        urlCode: URL_CODE,
-        subtitleSource: SubtitleSource.OPENSUBTITLES,
-        languageCode: 'tur',
-        fileExtension: SubtitleFileExtension.ASS,
-        releaseNames: [CLOSEST_RELEASE_NAME],
-        subtitleFileName: CLOSEST_RELEASE_NAME,
-        confidenceWord: ConfidenceWord.EXACT,
-        isHearingImpaired: true,
-        isForced: null,
-        isMachineTranslated: false,
-        isQuotaCostly: true,
-      }),
-    ]);
+    const rows = build(
+      [
+        makeRankedRow({
+          urlCode: URL_CODE,
+          subtitleSource: SubtitleSource.OPENSUBTITLES,
+          languageCode: 'tur',
+          fileExtension: SubtitleFileExtension.ASS,
+          releaseNames: [CLOSEST_RELEASE_NAME],
+          subtitleFileName: CLOSEST_RELEASE_NAME,
+          confidenceWord: ConfidenceWord.EXACT,
+          isHearingImpaired: true,
+          isForced: null,
+          isMachineTranslated: false,
+          isQuotaCostly: true,
+        }),
+      ],
+      {shouldKeepAssStyling: true},
+    );
     expect(rows).toEqual([
       {
         id: `${OPENSUBTITLES_NAME} · ${CLOSEST_RELEASE_NAME} · 3fa9c2d1`,
-        url: `${BASE_URL}/addon/${USER_CONFIG_ID}/subtitle-files/${VIDEO_ID}/${URL_CODE}.ass`,
+        url: toFileUrl(SubtitleFileExtension.ASS),
         lang: 'tur',
         label: `$ · ${ConfidenceWord.label(ConfidenceWord.EXACT)} · ${OPENSUBTITLES_NAME} · HI · ${CLOSEST_RELEASE_NAME}`,
         subtitleFileName: CLOSEST_RELEASE_NAME,

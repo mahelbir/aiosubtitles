@@ -1,9 +1,15 @@
 'use client';
 
+import {
+  ADDON_FEEDBACK_URL,
+  ADDON_MANIFEST_VERSION,
+  ADDON_REPOSITORY_URL,
+} from '@repo/shared/constants/app.js';
 import {withQuery} from '@repo/shared/lib/url-query.js';
-import {LinkButton} from '@/components/common/link-button';
+import {ExternalLinkButton, LinkButton} from '@/components/common/link-button';
 import {PageLoader} from '@/components/common/page-loader';
 import {QueryBoundary} from '@/components/common/query-boundary';
+import {PageFooter} from '@/components/layout/page-footer';
 import {useUserConfig} from '../api';
 import {
   CONFIGURE_PATH,
@@ -58,8 +64,19 @@ function ConfigureContent() {
 
 export function ConfigurePage() {
   return (
-    <main className="flex min-h-svh flex-col">
-      <ConfigureContent />
-    </main>
+    <div className="flex min-h-svh flex-col">
+      <main className="flex flex-1 flex-col">
+        <ConfigureContent />
+      </main>
+      <PageFooter>
+        <ExternalLinkButton href={ADDON_REPOSITORY_URL}>
+          Source code
+        </ExternalLinkButton>
+        <ExternalLinkButton href={ADDON_FEEDBACK_URL}>
+          Feedback
+        </ExternalLinkButton>
+        <span>{`v${ADDON_MANIFEST_VERSION}`}</span>
+      </PageFooter>
+    </div>
   );
 }

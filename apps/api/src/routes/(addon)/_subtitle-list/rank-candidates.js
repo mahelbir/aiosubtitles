@@ -1,4 +1,6 @@
 import {countBy, groupBy, memoize, uniq} from 'es-toolkit';
+import {SubtitleNotePlacement} from '@repo/shared/constants/subtitle-note.js';
+import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
 import {SubtitleFileFormat} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {NEAR_DUPLICATE_TEXT_SIMILARITY_MIN} from '@repo/subtitle-core/deduplication/are-cues-near-duplicate.js';
 import {hasValidFile} from '@repo/subtitle-core/deduplication/duplicate-evidence.js';
@@ -8,6 +10,7 @@ import {
 } from '@repo/subtitle-core/deduplication/group-duplicates.js';
 import {mergeDuplicateGroup} from '@repo/subtitle-core/deduplication/merge-duplicate-group.js';
 import {parseReleaseName} from '@repo/subtitle-core/release-name/parse-release-name.js';
+import {readSubtitleNotePlacement} from '@repo/subtitle-core/scoring/subtitle-note-placement.js';
 import {orderSubtitleRows} from '../../../lib/stremio-row/order-subtitle-rows.js';
 import {hasFreeDownloadPath} from '../../../lib/subtitle-store/read-video-candidates.js';
 import {scoreVideoCandidate} from '../../../lib/subtitle-store/score-video-candidate.js';
@@ -52,6 +55,7 @@ export function rankVideoCandidates({
   videoContext,
   languageCodes,
   subtitleLanguageLimit,
+  subtitleNotePlacements,
   cuesByFileSubtitleId = new Map(),
 }) {
   const readCandidateRelease = memoize(
@@ -61,6 +65,7 @@ export function rankVideoCandidates({
         `${isSitePack}\n${releaseName}`,
     },
   );
+  const notePlacements = readSubtitleNotePlacements(subtitleNotePlacements);
   const languageRankings = uniq(languageCodes).map(languageCode =>
     rankLanguage({
       languageCandidates: candidates
@@ -68,6 +73,7 @@ export function rankVideoCandidates({
         .map(candidate => attachCues(candidate, cuesByFileSubtitleId)),
       videoContext,
       readCandidateRelease,
+      notePlacements,
     }),
   );
   return {
@@ -75,6 +81,7 @@ export function rankVideoCandidates({
       rankedRows: languageRankings.flatMap(({rankedRows}) => rankedRows),
       languageCodes,
       subtitleLanguageLimit,
+      subtitleNotePlacements: notePlacements,
     }),
     hiddenSubtitleCount: languageRankings.reduce(
       (hiddenCount, languageRanking) =>
@@ -88,6 +95,7 @@ function rankLanguage({
   languageCandidates,
   videoContext,
   readCandidateRelease,
+  notePlacements,
 }) {
   const validFileCount = languageCandidates.filter(hasValidFile).length;
   const groups = groupDuplicates({
@@ -113,7 +121,14 @@ function rankLanguage({
       continue;
     }
     if (isHidden) {
-      hiddenSubtitleCount += 1;
+      if (
+        readSubtitleNotePlacement({
+          noteFlags: rankedRow,
+          subtitleNotePlacements: notePlacements,
+        }) !== SubtitleNotePlacement.HIDE
+      ) {
+        hiddenSubtitleCount += 1;
+      }
     } else {
       rankedRows.push(rankedRow);
     }

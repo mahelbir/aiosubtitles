@@ -1109,6 +1109,91 @@ describe('the subtitle list route', () => {
   });
 });
 
+describe('the subtitle list options', () => {
+  it('shows a hearing impaired subtitle last by default, even with a hash match', async () => {
+    const {userConfig} = await createListUserConfig();
+    const hearingImpairedHit = makeHit({
+      hashMatchVideoHashes: [VIDEO_HASH],
+      isHearingImpaired: true,
+    });
+    const plainHit = makeHit({releaseNames: ['The.Matrix.1999.720p.WEB-DL']});
+    thesubtitledbClient.searchSubtitles.mockResolvedValue([
+      hearingImpairedHit,
+      plainHit,
+    ]);
+
+    const subtitles = await getSubtitleList({
+      userConfigId: userConfig.id,
+      extra: toExtra({videoHash: VIDEO_HASH}),
+    });
+
+    expect(listUrlCodes(subtitles)).toEqual([
+      toUrlCode(plainHit),
+      toUrlCode(hearingImpairedHit),
+    ]);
+    expect(subtitles[1].label).toBe(
+      `Exact · TheSubtitleDB · HI · ${MOVIE_RELEASE}`,
+    );
+  });
+
+  it('follows the placement the user saved for each note', async () => {
+    const {userConfig} = await createListUserConfig({
+      subtitleNotePlacements: {
+        forced: 'hide',
+        'machine-translated': 'first',
+        'hearing-impaired': 'normal',
+      },
+    });
+    const forcedHit = makeHit({isForced: true, siteDownloadCount: 900});
+    const machineTranslatedHit = makeHit({isMachineTranslated: true});
+    const hearingImpairedHit = makeHit({
+      isHearingImpaired: true,
+      siteDownloadCount: 50,
+    });
+    const plainHit = makeHit({siteDownloadCount: 5});
+    thesubtitledbClient.searchSubtitles.mockResolvedValue([
+      forcedHit,
+      machineTranslatedHit,
+      hearingImpairedHit,
+      plainHit,
+    ]);
+
+    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+
+    expect(listUrlCodes(subtitles)).toEqual([
+      toUrlCode(machineTranslatedHit),
+      toUrlCode(hearingImpairedHit),
+      toUrlCode(plainHit),
+    ]);
+  });
+
+  it('links an ASS subtitle to an SRT file unless the user keeps ASS styling', async () => {
+    const assHit = makeHit({fileExtension: 'ass'});
+    thesubtitledbClient.searchSubtitles.mockResolvedValue([assHit]);
+    const [
+      {userConfig: convertingUserConfig},
+      {userConfig: keepingUserConfig},
+    ] = await Promise.all([
+      createListUserConfig(),
+      createListUserConfig({shouldKeepAssStyling: true}),
+    ]);
+
+    const [convertedRow] = await getSubtitleList({
+      userConfigId: convertingUserConfig.id,
+    });
+    const [keptRow] = await getSubtitleList({
+      userConfigId: keepingUserConfig.id,
+    });
+
+    expect(convertedRow.url).toBe(
+      `${getTestAppBaseUrl()}/addon/${convertingUserConfig.id}/subtitle-files/${MOVIE_ID}/${toUrlCode(assHit)}.srt`,
+    );
+    expect(keptRow.url).toBe(
+      `${getTestAppBaseUrl()}/addon/${keepingUserConfig.id}/subtitle-files/${MOVIE_ID}/${toUrlCode(assHit)}.ass`,
+    );
+  });
+});
+
 describe('a malformed subtitle list url', () => {
   it.each([
     ['a bad percent sequence', 'videoSize=1&filename=Bad%zzName.mkv'],

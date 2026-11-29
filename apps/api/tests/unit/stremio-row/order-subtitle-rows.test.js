@@ -344,3 +344,133 @@ describe('orderSubtitleRows', () => {
     expect(urlCodesOf(rankedRows)).toEqual(inputUrlCodes);
   });
 });
+
+describe('orderSubtitleRows with subtitle note placements', () => {
+  const orderWith = (rankedRows, subtitleNotePlacements, limit = NO_LIMIT) =>
+    urlCodesOf(
+      orderSubtitleRows({
+        rankedRows,
+        languageCodes: ['tur'],
+        subtitleLanguageLimit: limit,
+        subtitleNotePlacements,
+      }),
+    );
+  const makeTurkishRow = (urlCode, totalScore, noteFlags = {}) =>
+    makeRankedRow({urlCode, languageCode: 'tur', totalScore, ...noteFlags});
+
+  it('shows a noted row after every other row when nothing is stored', () => {
+    expect(
+      orderWith([
+        makeTurkishRow('hi-exact', 1000, {isHearingImpaired: true}),
+        makeTurkishRow('plain-weak', 5),
+        makeTurkishRow('plain-close', 60),
+      ]),
+    ).toEqual(['plain-close', 'plain-weak', 'hi-exact']);
+  });
+
+  it('shows a noted row placed first before every other row', () => {
+    expect(
+      orderWith(
+        [
+          makeTurkishRow('plain-exact', 1000),
+          makeTurkishRow('forced-weak', 5, {isForced: true}),
+        ],
+        {forced: 'first'},
+      ),
+    ).toEqual(['forced-weak', 'plain-exact']);
+  });
+
+  it('ranks a noted row placed normally by its score alone', () => {
+    expect(
+      orderWith(
+        [
+          makeTurkishRow('plain-weak', 5),
+          makeTurkishRow('mt-close', 60, {isMachineTranslated: true}),
+        ],
+        {'machine-translated': 'normal'},
+      ),
+    ).toEqual(['mt-close', 'plain-weak']);
+  });
+
+  it('orders the rows inside one placement by score', () => {
+    expect(
+      orderWith([
+        makeTurkishRow('mt-weak', 5, {isMachineTranslated: true}),
+        makeTurkishRow('hi-close', 60, {isHearingImpaired: true}),
+        makeTurkishRow('plain', 1),
+      ]),
+    ).toEqual(['plain', 'hi-close', 'mt-weak']);
+  });
+
+  it('leaves out a hidden row and fills the language limit with the next ones', () => {
+    expect(
+      orderWith(
+        [
+          makeTurkishRow('hi-top', 90, {isHearingImpaired: true}),
+          makeTurkishRow('plain-1', 50),
+          makeTurkishRow('plain-2', 40),
+          makeTurkishRow('plain-3', 30),
+        ],
+        {'hearing-impaired': 'hide'},
+        2,
+      ),
+    ).toEqual(['plain-1', 'plain-2']);
+  });
+
+  it('keeps a row whose source does not say whether it carries the note', () => {
+    expect(
+      orderWith(
+        [
+          makeTurkishRow('unknown', 10, {isHearingImpaired: null}),
+          makeTurkishRow('not-hi', 5, {isHearingImpaired: false}),
+        ],
+        {'hearing-impaired': 'hide'},
+      ),
+    ).toEqual(['unknown', 'not-hi']);
+  });
+
+  it('hides a row when one of its notes is hidden and another is placed first', () => {
+    expect(
+      orderWith(
+        [
+          makeTurkishRow('hi-mt', 90, {
+            isHearingImpaired: true,
+            isMachineTranslated: true,
+          }),
+          makeTurkishRow('plain', 5),
+        ],
+        {'hearing-impaired': 'first', 'machine-translated': 'hide'},
+      ),
+    ).toEqual(['plain']);
+  });
+
+  it('shows a row last when one of its notes is placed last and another first', () => {
+    expect(
+      orderWith(
+        [
+          makeTurkishRow('hi-mt', 90, {
+            isHearingImpaired: true,
+            isMachineTranslated: true,
+          }),
+          makeTurkishRow('plain', 5),
+        ],
+        {'hearing-impaired': 'first', 'machine-translated': 'last'},
+      ),
+    ).toEqual(['plain', 'hi-mt']);
+  });
+
+  it('shows a row first when its other note is placed normally', () => {
+    expect(
+      orderWith(
+        [
+          makeTurkishRow('plain', 90),
+          makeTurkishRow('hi-forced', 5, {
+            isHearingImpaired: true,
+            isForced: true,
+          }),
+        ],
+        {'hearing-impaired': 'normal', forced: 'first'},
+      ),
+    ).toEqual(['hi-forced', 'plain']);
+  });
+});

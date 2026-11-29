@@ -7,6 +7,7 @@ import {
   LIST_IMPROVEMENT_SUBTITLE_SOURCES,
   isListImprovementOn,
 } from '@repo/shared/lib/list-improvement-switch.js';
+import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
 import {getUuidField} from '@repo/shared/schemas/common.js';
 import {config} from '../../../config/index.js';
 import {UserConfig} from '../../../db/models/user-config.js';
@@ -253,6 +254,10 @@ function toMaskedUserConfig(request, userConfig) {
         }),
       ]),
     ),
+    subtitleNotePlacements: readSubtitleNotePlacements(
+      userConfig.subtitleNotePlacements,
+    ),
+    shouldKeepAssStyling: userConfig.shouldKeepAssStyling,
     credentials: userConfig.credentials.map(credential => ({
       credentialId: credential.id,
       subtitleSource: credential.subtitleSource,

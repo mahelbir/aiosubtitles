@@ -1,8 +1,14 @@
+import {SubtitleNotePlacement} from '@repo/shared/constants/subtitle-note.js';
 import {parseReleaseName} from '@repo/subtitle-core/release-name/parse-release-name.js';
 import {
   compareScoreBreakdowns,
   scoreSubtitleCandidate,
 } from '@repo/subtitle-core/scoring/score-candidate.js';
+import {
+  mergeSubtitleNoteFlags,
+  readShownPlacementRank,
+  readSubtitleNotePlacement,
+} from '@repo/subtitle-core/scoring/subtitle-note-placement.js';
 import {getContentGroups} from '../corpus/content-groups.js';
 import {normalizeScore} from '../metrics/metric-math.js';
 import {buildEvalVideoContext} from './build-eval-candidates.js';
@@ -104,20 +110,19 @@ const pickBestBreakdown = ({members, scoreTable}) =>
       null,
     );
 
+const compareWorseFirst = (first, second) =>
+  second.placementRank - first.placementRank ||
+  compareScoreBreakdowns(second.bestBreakdown, first.bestBreakdown);
+
 const assignDenseRanks = keptEntries => {
   const rankByEntry = new Map();
   let denseRank = 0;
   keptEntries
-    .toSorted((first, second) =>
-      compareScoreBreakdowns(second.bestBreakdown, first.bestBreakdown),
-    )
+    .toSorted(compareWorseFirst)
     .forEach((entry, entryIndex, worstFirst) => {
       if (
         entryIndex > 0 &&
-        compareScoreBreakdowns(
-          worstFirst[entryIndex - 1].bestBreakdown,
-          entry.bestBreakdown,
-        ) !== 0
+        compareWorseFirst(worstFirst[entryIndex - 1], entry) !== 0
       ) {
         denseRank += 1;
       }
@@ -126,11 +131,35 @@ const assignDenseRanks = keptEntries => {
   return rankByEntry;
 };
 
-export const rankGroupsForTable = ({groups, scoreTable}) => {
-  const entries = groups.map(group => ({
-    group,
-    bestBreakdown: pickBestBreakdown({members: group.members, scoreTable}),
-  }));
+const readGroupPlacement = (members, subtitleNotePlacements) =>
+  subtitleNotePlacements === undefined
+    ? SubtitleNotePlacement.NORMAL
+    : readSubtitleNotePlacement({
+        noteFlags: mergeSubtitleNoteFlags(
+          members.map(({candidate}) => candidate),
+        ),
+        subtitleNotePlacements,
+      });
+
+export const rankGroupsForTable = ({
+  groups,
+  scoreTable,
+  subtitleNotePlacements,
+}) => {
+  const entries = groups.map(group => {
+    const groupPlacement = readGroupPlacement(
+      group.members,
+      subtitleNotePlacements,
+    );
+    return {
+      group,
+      placementRank: readShownPlacementRank(groupPlacement),
+      bestBreakdown:
+        groupPlacement === SubtitleNotePlacement.HIDE
+          ? null
+          : pickBestBreakdown({members: group.members, scoreTable}),
+    };
+  });
   const rankByEntry = assignDenseRanks(
     entries.filter(entry => entry.bestBreakdown !== null),
   );

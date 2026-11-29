@@ -34,6 +34,7 @@ export const FIXTURES = [
       '?options=grouped',
       '?options=users',
       '?options=users&delay=800',
+      '?options=required',
     ],
     load: () =>
       import('./components/form-controls-fixture').then(

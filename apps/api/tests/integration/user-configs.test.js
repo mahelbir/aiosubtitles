@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {sortBy} from 'es-toolkit';
+import {pick, sortBy} from 'es-toolkit';
 import {StatusCodes} from 'http-status-codes';
 import {
   CredentialKind,
@@ -83,6 +83,12 @@ const LIST_IMPROVEMENT_DEFAULTS = {
   [SubtitleSource.SUBDL]: false,
   [SubtitleSource.WYZIE]: true,
   [SubtitleSource.STREMIO_COMMUNITY_SUBTITLES]: true,
+};
+
+const SUBTITLE_NOTE_PLACEMENT_DEFAULTS = {
+  'hearing-impaired': 'last',
+  forced: 'last',
+  'machine-translated': 'last',
 };
 
 const apiKeyCredential = apiKey => ({
@@ -258,6 +264,8 @@ describe('reading a configuration', () => {
       subtitleLanguageLimit: userConfig.subtitleLanguageLimit,
       subtitleSourceSwitchStates: SWITCH_STATES,
       listImprovementSwitchStates: LIST_IMPROVEMENT_DEFAULTS,
+      subtitleNotePlacements: SUBTITLE_NOTE_PLACEMENT_DEFAULTS,
+      shouldKeepAssStyling: false,
       credentials: expect.any(Array),
     });
     const shown = (credential, credentialSecret) => ({
@@ -409,6 +417,128 @@ describe('list improvement switch states', () => {
       payload: {
         listImprovementSwitchStates: {[SubtitleSource.JIMAKU]: true},
       },
+      sessionToken,
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.UNPROCESSABLE_ENTITY);
+  });
+});
+
+describe('subtitle options', () => {
+  async function readSubtitleOptions(userConfigId, sessionToken) {
+    const response = await callUserConfigApi({
+      method: 'GET',
+      url: `${USER_CONFIGS_URL}/${userConfigId}`,
+      sessionToken,
+    });
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    return pick(readEnvelope(response).data, [
+      'subtitleNotePlacements',
+      'shouldKeepAssStyling',
+    ]);
+  }
+
+  it('stores the options a new configuration sends and fills a note it leaves out', async () => {
+    const response = await callUserConfigApi({
+      method: 'POST',
+      url: USER_CONFIGS_URL,
+      payload: {
+        password: PASSWORD,
+        languageCodes: ['tur'],
+        subtitleSourceSwitchStates: SWITCH_STATES,
+        subtitleNotePlacements: {forced: 'hide', 'hearing-impaired': 'first'},
+        shouldKeepAssStyling: true,
+        credentials: [],
+      },
+    });
+    expect(response.statusCode).toBe(StatusCodes.CREATED);
+    const {userConfigId, sessionToken} = readEnvelope(response).data;
+
+    await expect(
+      readSubtitleOptions(userConfigId, sessionToken),
+    ).resolves.toEqual({
+      subtitleNotePlacements: {
+        'hearing-impaired': 'first',
+        forced: 'hide',
+        'machine-translated': 'last',
+      },
+      shouldKeepAssStyling: true,
+    });
+  });
+
+  it('reads the defaults for a configuration stored without options', async () => {
+    const {userConfig} = await seedUserConfig();
+    const sessionToken = await openSession(userConfig.id);
+
+    await expect(
+      readSubtitleOptions(userConfig.id, sessionToken),
+    ).resolves.toEqual({
+      subtitleNotePlacements: SUBTITLE_NOTE_PLACEMENT_DEFAULTS,
+      shouldKeepAssStyling: false,
+    });
+  });
+
+  it('saves patched options and keeps them on the next read', async () => {
+    const {userConfig} = await seedUserConfig();
+    const sessionToken = await openSession(userConfig.id);
+    const subtitleNotePlacements = {
+      'hearing-impaired': 'normal',
+      forced: 'first',
+      'machine-translated': 'hide',
+    };
+
+    const response = await callUserConfigApi({
+      method: 'PATCH',
+      url: `${USER_CONFIGS_URL}/${userConfig.id}`,
+      payload: {subtitleNotePlacements, shouldKeepAssStyling: true},
+      sessionToken,
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    await expect(
+      readSubtitleOptions(userConfig.id, sessionToken),
+    ).resolves.toEqual({subtitleNotePlacements, shouldKeepAssStyling: true});
+  });
+
+  it('merges a patch naming one note into the stored placements', async () => {
+    const {userConfig} = await createUserConfig({
+      password: PASSWORD,
+      subtitleNotePlacements: {
+        'hearing-impaired': 'first',
+        forced: 'last',
+        'machine-translated': 'normal',
+      },
+    });
+    const sessionToken = await openSession(userConfig.id);
+
+    const response = await callUserConfigApi({
+      method: 'PATCH',
+      url: `${USER_CONFIGS_URL}/${userConfig.id}`,
+      payload: {subtitleNotePlacements: {forced: 'hide'}},
+      sessionToken,
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    await expect(
+      readSubtitleOptions(userConfig.id, sessionToken),
+    ).resolves.toEqual({
+      subtitleNotePlacements: {
+        'hearing-impaired': 'first',
+        forced: 'hide',
+        'machine-translated': 'normal',
+      },
+      shouldKeepAssStyling: false,
+    });
+  });
+
+  it('refuses a placement it does not offer', async () => {
+    const {userConfig} = await seedUserConfig();
+    const sessionToken = await openSession(userConfig.id);
+
+    const response = await callUserConfigApi({
+      method: 'PATCH',
+      url: `${USER_CONFIGS_URL}/${userConfig.id}`,
+      payload: {subtitleNotePlacements: {forced: 'bottom'}},
       sessionToken,
     });
 

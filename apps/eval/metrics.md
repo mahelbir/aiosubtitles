@@ -231,7 +231,7 @@ Spec §9.6 leaves the tolerance and threshold to the corpus. They are chosen lik
 | Vega | Same. |
 | Subliminal | Default weights. Its fps row needs the video's fps, which the player does not send, so only name-derived signals run. |
 | Bazarr | Default weights. |
-| Ours | Spec §9.2 starting table (`brainstorming.md` §5). |
+| Ours | Spec §9.2 starting table (`brainstorming.md` §5), with machine translation, SDH and forced at 0 points. It runs under the product's default note placement: a group with an SDH or forced flag sorts after every group without one, then by score. |
 | Strict priority | The "no negative scores, strict priority" approach used by the ready-made tables, run as its own entry. |
 | Orion served order | Baseline: score = −(position in the Orion list). It is Orion's real order for a request without a file name or hash, because the lists were fetched that way. It is not Orion's best case. |
 | Learned table | Not run until §0 allows it. |

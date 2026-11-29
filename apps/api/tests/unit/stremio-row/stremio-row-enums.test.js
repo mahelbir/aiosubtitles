@@ -1,7 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {
   SubtitleMessage,
-  SubtitleNote,
   SubtitleNotice,
 } from '../../../src/lib/stremio-row/stremio-row-enums.js';
 
@@ -12,11 +11,6 @@ const enumMembers = [
     'SubtitleNotice',
     SubtitleNotice,
     ['OPENSUBTITLES_ACCOUNT', 'OPENSUBTITLES_ACCOUNT_FIX'],
-  ],
-  [
-    'SubtitleNote',
-    SubtitleNote,
-    ['HEARING_IMPAIRED', 'FORCED', 'MACHINE_TRANSLATED'],
   ],
   [
     'SubtitleMessage',
@@ -52,20 +46,6 @@ describe('stremio-row enums', () => {
       ).toBe(true);
     },
   );
-
-  it('labels the subtitle notes in the order HI, Forced, MT with their row flags', () => {
-    const noteList = SubtitleNote.toList({
-      extra: note => ({noteFlagName: note.raw.noteFlagName}),
-    });
-
-    expect(
-      noteList.map(({label, noteFlagName}) => [label, noteFlagName]),
-    ).toEqual([
-      ['HI', 'isHearingImpaired'],
-      ['Forced', 'isForced'],
-      ['MT', 'isMachineTranslated'],
-    ]);
-  });
 
   it('labels the OpenSubtitles account notice with its hidden subtitle count placeholder', () => {
     expect(SubtitleNotice.label('OPENSUBTITLES_ACCOUNT')).toBe(

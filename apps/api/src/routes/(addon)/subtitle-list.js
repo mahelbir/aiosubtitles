@@ -123,7 +123,12 @@ export default async function (fastify, opts) {
         if (!cachedUserConfig) {
           return EMPTY_SUBTITLE_LIST;
         }
-        const {languageCodes, subtitleLanguageLimit} = cachedUserConfig;
+        const {
+          languageCodes,
+          subtitleLanguageLimit,
+          subtitleNotePlacements,
+          shouldKeepAssStyling,
+        } = cachedUserConfig;
         const {videoContext, searchQuery} = await resolveListVideo({
           videoId,
           videoType,
@@ -183,6 +188,7 @@ export default async function (fastify, opts) {
           videoContext,
           languageCodes,
           subtitleLanguageLimit,
+          subtitleNotePlacements,
           cuesByFileSubtitleId: await requestDeadline.raceDeadline(
             readCandidateCues(listNearDuplicateCandidates(candidates), {
               signal: requestDeadline.toSignal(),
@@ -196,6 +202,7 @@ export default async function (fastify, opts) {
           baseUrl,
           userConfigId,
           videoId,
+          shouldKeepAssStyling,
         });
         if (hiddenSubtitleCount > 0) {
           subtitles.push(

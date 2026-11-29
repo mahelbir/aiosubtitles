@@ -198,6 +198,24 @@ describe('mergeDuplicateGroup', () => {
     ]);
   });
 
+  it('marks the group with a note when any member carries it', () => {
+    const group = makeGroup(
+      makeRow('rep', {isHearingImpaired: false, isForced: null}),
+      [
+        makeRow('one', {isHearingImpaired: true, isForced: false}),
+        makeRow('two', {isHearingImpaired: null, isForced: null}),
+      ],
+    );
+
+    const merged = mergeDuplicateGroup({group, videoRelease: null});
+
+    expect(merged).toMatchObject({
+      isHearingImpaired: true,
+      isForced: false,
+      isMachineTranslated: null,
+    });
+  });
+
   it('joins hash matches without repeats', () => {
     const group = makeGroup(
       makeRow('rep', {hashMatchVideoHashes: ['hash-1']}),

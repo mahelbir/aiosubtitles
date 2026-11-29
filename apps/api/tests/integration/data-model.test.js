@@ -448,6 +448,76 @@ describe('the subtitle delete cascade migration', () => {
   });
 });
 
+describe('the subtitle options migration', () => {
+  const MIGRATION_NAME = 'add-subtitle-options';
+  const OPTION_COLUMNS = [
+    'subtitle_note_placements',
+    'should_keep_ass_styling',
+  ];
+
+  async function listOptionColumns() {
+    const columns = await sequelize
+      .getQueryInterface()
+      .describeTable('user_configs');
+    return OPTION_COLUMNS.filter(column => column in columns);
+  }
+
+  it('drops the columns on the way down and adds them again on the way up', async () => {
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      expect(await listOptionColumns()).toEqual([]);
+    });
+
+    expect(await listOptionColumns()).toEqual(OPTION_COLUMNS);
+  });
+
+  it('gives a configuration stored before it no placements and converts its ASS', async () => {
+    let userConfigId;
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      userConfigId = await insertLegacyRow('user_configs', {
+        id: crypto.randomUUID(),
+        passwordHash: 'legacy-password-hash',
+        languageCodes: ['tur'],
+        subtitleSourceSwitchStates: {},
+      });
+    });
+
+    const userConfig = await UserConfig.findByPk(userConfigId, {
+      attributes: ['subtitleNotePlacements', 'shouldKeepAssStyling'],
+    });
+    expect(userConfig.subtitleNotePlacements).toEqual({});
+    expect(userConfig.shouldKeepAssStyling).toBe(false);
+  });
+
+  it('rolls back while every configuration keeps the defaults', async () => {
+    await createUserConfig({
+      subtitleNotePlacements: {
+        'hearing-impaired': 'last',
+        forced: 'last',
+        'machine-translated': 'last',
+      },
+    });
+
+    await expect(roundTripMigration(MIGRATION_NAME)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['a placement', {subtitleNotePlacements: {forced: 'hide'}}],
+    ['kept ASS styling', {shouldKeepAssStyling: true}],
+  ])(
+    'refuses to roll back while a configuration stores %s',
+    async (_optionName, options) => {
+      await createUserConfig(options);
+
+      await expect(
+        withMigrationRolledBack(MIGRATION_NAME, async () => {}),
+      ).rejects.toThrow(
+        'Refusing to roll back: 1 row(s) hold a subtitle option.',
+      );
+      expect(await listOptionColumns()).toEqual(OPTION_COLUMNS);
+    },
+  );
+});
+
 describe('the data model migrations', () => {
   it.each(MIGRATED_TABLES)(
     'drops what %s builds on the way down and builds it again on the way up',

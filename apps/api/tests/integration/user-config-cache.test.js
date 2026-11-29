@@ -52,6 +52,8 @@ describe('the configuration cache', () => {
     const {userConfig, userConfigCredentials} = await createUserConfig({
       subtitleSourceSwitchStates: {[SubtitleSource.ALTYAZIDB]: true},
       listImprovementSwitchStates: {[SubtitleSource.ALTYAZIDB]: false},
+      subtitleNotePlacements: {forced: 'hide'},
+      shouldKeepAssStyling: true,
       credentials: [altyazidbCredential],
     });
     const [credential] = userConfigCredentials;
@@ -65,6 +67,8 @@ describe('the configuration cache', () => {
       subtitleLanguageLimit: 10,
       subtitleSourceSwitchStates: {[SubtitleSource.ALTYAZIDB]: true},
       listImprovementSwitchStates: {[SubtitleSource.ALTYAZIDB]: false},
+      subtitleNotePlacements: {forced: 'hide'},
+      shouldKeepAssStyling: true,
       credentials: [
         {
           credentialId: credential.id,

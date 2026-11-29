@@ -97,12 +97,13 @@ function makeFileFillers(count) {
   );
 }
 
-function rank(candidates) {
+function rank(candidates, subtitleNotePlacements) {
   return rankVideoCandidates({
     candidates,
     videoContext: VIDEO_CONTEXT,
     languageCodes: ['tur'],
     subtitleLanguageLimit: 1000,
+    subtitleNotePlacements,
   });
 }
 
@@ -279,5 +280,20 @@ describe('rankVideoCandidates hidden OpenSubtitles count', () => {
     ]);
 
     expect(hiddenSubtitleCount).toBe(0);
+  });
+
+  it('does not count a hidden row whose note the user hides', () => {
+    const {hiddenSubtitleCount} = rank(
+      [
+        makeHiddenCandidate({isMachineTranslated: true}),
+        makeHiddenCandidate({
+          isHearingImpaired: true,
+          releaseNames: ['The.Matrix.1999.720p.WEB-DL-BBB'],
+        }),
+      ],
+      {'machine-translated': 'hide'},
+    );
+
+    expect(hiddenSubtitleCount).toBe(1);
   });
 });

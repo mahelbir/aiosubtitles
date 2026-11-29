@@ -1,19 +1,5 @@
 import {Enum} from 'enum-plus';
 
-export const SubtitleNote = Enum({
-  HEARING_IMPAIRED: {
-    value: 'hearing-impaired',
-    label: 'HI',
-    noteFlagName: 'isHearingImpaired',
-  },
-  FORCED: {value: 'forced', label: 'Forced', noteFlagName: 'isForced'},
-  MACHINE_TRANSLATED: {
-    value: 'machine-translated',
-    label: 'MT',
-    noteFlagName: 'isMachineTranslated',
-  },
-});
-
 export const SubtitleNotice = Enum({
   OPENSUBTITLES_ACCOUNT: {
     value: 'opensubtitles-account',

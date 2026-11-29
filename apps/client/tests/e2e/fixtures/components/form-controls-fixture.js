@@ -55,6 +55,12 @@ const BRANCH_OPTIONS = [
   {value: 'buca', label: 'Buca', group: 'İzmir'},
 ];
 
+const SIZE_OPTIONS = [
+  {value: 'small', label: 'Küçük'},
+  {value: 'medium', label: 'Orta'},
+  {value: 'large', label: 'Büyük'},
+];
+
 const USER_TOTAL = 150;
 
 const CONTROLS = [
@@ -88,6 +94,7 @@ const OPTIONS_FIELDS = {
   memory: DepartmentField,
   grouped: GroupedFields,
   users: UserField,
+  required: SizeField,
 };
 
 export function FormControlsFixture() {
@@ -105,6 +112,7 @@ export function FormControlsFixture() {
       office: null,
       branch: null,
       user: null,
+      size: 'medium',
     },
   });
   const fields = useFieldStates(form);
@@ -171,6 +179,18 @@ function UserField() {
   return (
     <FormField name="user">
       <SelectInput label="Kullanıcı" source={source} />
+    </FormField>
+  );
+}
+
+function SizeField() {
+  return (
+    <FormField name="size">
+      <SelectInput
+        label="Beden"
+        source={optionSource.fixed(SIZE_OPTIONS)}
+        required
+      />
     </FormField>
   );
 }

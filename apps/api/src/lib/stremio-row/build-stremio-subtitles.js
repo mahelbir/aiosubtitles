@@ -1,5 +1,6 @@
 import {countBy} from 'es-toolkit';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
+import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {buildSubtitleId} from './build-subtitle-id.js';
 import {
   buildSubtitleLabel,
@@ -34,6 +35,7 @@ export const buildStremioSubtitles = ({
   baseUrl,
   userConfigId,
   videoId,
+  shouldKeepAssStyling,
 }) => {
   const listedRows = rankedRows
     .map(row => ({
@@ -43,7 +45,9 @@ export const buildStremioSubtitles = ({
         userConfigId,
         videoId,
         urlCode: row.urlCode,
-        fileExtension: row.fileExtension,
+        fileExtension: shouldKeepAssStyling
+          ? row.fileExtension
+          : SubtitleFileExtension.SRT,
       }),
       shortId: buildSubtitleId(getIdParts(row)),
     }))

@@ -3,6 +3,7 @@ import {
   measureNameOverlap,
   tokenizeReleaseName,
 } from '../release-name/name-tokens.js';
+import {mergeSubtitleNoteFlags} from '../scoring/subtitle-note-placement.js';
 import {hasValidFile, readSiteIdentityKey} from './duplicate-evidence.js';
 
 export const pickClosestReleaseName = ({releaseNames, videoRelease}) => {
@@ -60,6 +61,7 @@ export const mergeDuplicateGroup = ({group, videoRelease}) => {
   const fileMember = orderedMembers.find(hasValidFile) ?? representative;
   return {
     ...representative,
+    ...mergeSubtitleNoteFlags(orderedMembers),
     fileFacts: fileMember.fileFacts,
     referenceComparison: fileMember.referenceComparison,
     releaseNames,

@@ -4,6 +4,7 @@ import {
   LanguagesIcon,
   LayersIcon,
   Settings2Icon,
+  SlidersHorizontalIcon,
 } from 'lucide-react';
 
 export const ConfigureSection = Enum({
@@ -22,6 +23,12 @@ export const ConfigureSection = Enum({
     label: 'Languages',
     icon: LanguagesIcon,
     fieldNames: ['languageCodes', 'subtitleLanguageLimit'],
+  },
+  OPTIONS: {
+    value: 'options',
+    label: 'Options',
+    icon: SlidersHorizontalIcon,
+    fieldNames: ['subtitleNotePlacements', 'shouldKeepAssStyling'],
   },
   INSTALL: {
     value: 'install',

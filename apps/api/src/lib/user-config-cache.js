@@ -19,6 +19,8 @@ function toCachedUserConfig(userConfig) {
     subtitleLanguageLimit: userConfig.subtitleLanguageLimit,
     subtitleSourceSwitchStates: userConfig.subtitleSourceSwitchStates,
     listImprovementSwitchStates: userConfig.listImprovementSwitchStates,
+    subtitleNotePlacements: userConfig.subtitleNotePlacements,
+    shouldKeepAssStyling: userConfig.shouldKeepAssStyling,
     credentials: userConfig.credentials.map(credential => ({
       credentialId: credential.id,
       subtitleSource: credential.subtitleSource,

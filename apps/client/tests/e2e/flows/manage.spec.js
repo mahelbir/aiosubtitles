@@ -268,6 +268,12 @@ test.describe('manage', () => {
           subtitleLanguageLimit: 10,
           subtitleSourceSwitchStates: expect.any(Object),
           listImprovementSwitchStates: expect.any(Object),
+          subtitleNotePlacements: {
+            'hearing-impaired': 'last',
+            forced: 'last',
+            'machine-translated': 'last',
+          },
+          shouldKeepAssStyling: false,
         },
       });
       await expectToasts(page, ['Settings exported.']);

@@ -7,7 +7,13 @@ import {
 } from '../constants/subtitle-source.js';
 import {SubtitleLanguage} from '../constants/subtitle-language.js';
 import {
+  SUBTITLE_NOTE_PLACEMENT_DEFAULT,
+  SubtitleNote,
+  SubtitleNotePlacement,
+} from '../constants/subtitle-note.js';
+import {
   CREDENTIAL_SECRET_LENGTH_MAX,
+  SHOULD_KEEP_ASS_STYLING_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_MAX,
   SUBTITLE_LANGUAGE_LIMIT_MIN,
@@ -110,6 +116,25 @@ export const listImprovementSwitchStatesField = z
   .partialRecord(listImprovementSubtitleSourceField, z.boolean())
   .overwrite(omitDefaultListImprovementStates)
   .default({});
+
+const subtitleNoteField = z.enum(SubtitleNote.values);
+
+const subtitleNotePlacementField = z.enum(SubtitleNotePlacement.values);
+
+export const subtitleNotePlacementsField = z
+  .strictObject(
+    Object.fromEntries(
+      SubtitleNote.values.map(subtitleNote => [
+        subtitleNote,
+        subtitleNotePlacementField.default(SUBTITLE_NOTE_PLACEMENT_DEFAULT),
+      ]),
+    ),
+  )
+  .prefault({});
+
+export const shouldKeepAssStylingField = z
+  .boolean()
+  .default(SHOULD_KEEP_ASS_STYLING_DEFAULT);
 
 function toCredentialSecretField(credentialKind, getPartField) {
   return z.strictObject(
@@ -330,6 +355,8 @@ export const userConfigPreferenceFields = {
   subtitleLanguageLimit: subtitleLanguageLimitField,
   subtitleSourceSwitchStates: subtitleSourceSwitchStatesField,
   listImprovementSwitchStates: listImprovementSwitchStatesField,
+  subtitleNotePlacements: subtitleNotePlacementsField,
+  shouldKeepAssStyling: shouldKeepAssStylingField,
 };
 
 export const createUserConfigSchema = z.strictObject({
@@ -390,6 +417,11 @@ export const userConfigSchema = z.object({
     listImprovementSubtitleSourceField,
     z.boolean(),
   ),
+  subtitleNotePlacements: z.record(
+    subtitleNoteField,
+    subtitleNotePlacementField,
+  ),
+  shouldKeepAssStyling: z.boolean(),
   credentials: z.array(maskedCredentialSchema),
 });
 

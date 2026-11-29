@@ -1,12 +1,15 @@
+import {SubtitleNote} from '@repo/shared/constants/subtitle-note.js';
 import {ConfidenceWord} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
-import {SubtitleNote} from './stremio-row-enums.js';
 
 export const LABEL_SEPARATOR = ' · ';
 
 const QUOTA_COSTLY_MARK = '$';
 
 const subtitleNoteList = SubtitleNote.toList({
-  extra: note => ({noteFlagName: note.raw.noteFlagName}),
+  extra: note => ({
+    rowLabel: note.raw.rowLabel,
+    noteFlagName: note.raw.noteFlagName,
+  }),
 });
 
 export const getPresentReleaseName = releaseName =>
@@ -24,7 +27,7 @@ export const buildSubtitleLabel = ({
     subtitleSourceName,
     ...subtitleNoteList
       .filter(({noteFlagName}) => noteFlags[noteFlagName])
-      .map(({label}) => label),
+      .map(({rowLabel}) => rowLabel),
     getPresentReleaseName(releaseName),
   ]
     .filter(labelPart => labelPart !== null)
