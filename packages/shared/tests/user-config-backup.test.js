@@ -1,0 +1,470 @@
+import {readFileSync, readdirSync} from 'node:fs';
+import {omit, uniqBy} from 'es-toolkit';
+import {describe, expect, it} from 'vitest';
+import {z} from 'zod';
+import {ADDON_MANIFEST_VERSION} from '../src/constants/app.js';
+import {CredentialStatus} from '../src/constants/credential.js';
+import {SubtitleSource} from '../src/constants/subtitle-source.js';
+import {
+  USER_CONFIG_BACKUP_BYTES_MAX,
+  USER_CONFIG_BACKUP_FORMAT,
+} from '../src/constants/user-config.js';
+import {
+  createUserConfigBackup,
+  matchStoredCredentials,
+  readUserConfigBackup,
+} from '../src/lib/user-config-backup.js';
+import {userConfigBackupMigration} from '../src/lib/user-config-backup-migration.js';
+import {userConfigBackupSchema} from '../src/schemas/user-config-backup.js';
+
+const FIXTURE_DIR = new URL('./fixtures/user-config-backup/', import.meta.url);
+const CATALOG_PLACEHOLDER = '<catalog>';
+const SHAPE_CHANGED_MESSAGE =
+  'The backup file shape changed. Add a step to user-config-backup-migration.js, add tests/fixtures/user-config-backup/v<new version>.json, then write the new version and shape into format.lock.json. Never rewrite the lock without a new version.';
+const EXPORTED_AT = '2026-11-29T14:03:27.000Z';
+const NOT_A_BACKUP_MESSAGE = 'This is not an AIOSubtitles configuration file';
+
+const ALL_SUBTITLE_SOURCE_OPTIONS = SubtitleSource.values.map(
+  subtitleSource => ({
+    subtitleSource,
+    credentialKinds: SubtitleSource.item(subtitleSource).credentialKinds,
+  }),
+);
+
+const SAVED_USER_CONFIG = {
+  userConfigId: '018f3a2b-6c4d-4e8f-9a0b-1c2d3e4f5061',
+  manifestUrl:
+    'https://aiosubtitles.test/addon/018f3a2b-6c4d-4e8f-9a0b-1c2d3e4f5061/manifest.json',
+  languageCodes: ['tur', 'eng'],
+  subtitleLanguageLimit: 5,
+  subtitleSourceSwitchStates: {yify: false},
+  listImprovementSwitchStates: {subdl: true},
+  credentials: [
+    {
+      credentialId: '7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+      subtitleSource: 'subdl',
+      credentialKind: 'api-key',
+      credentialSecret: {apiKey: 'subdl-api-key'},
+      credentialStatus: CredentialStatus.VALID,
+      credentialCheckedAt: EXPORTED_AT,
+      quotaRemainingCount: null,
+      quotaResetAt: null,
+    },
+    {
+      credentialId: '8b2d3c4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e',
+      subtitleSource: 'opensubtitles',
+      credentialKind: 'account',
+      credentialSecret: null,
+      credentialStatus: CredentialStatus.INVALID,
+      credentialCheckedAt: EXPORTED_AT,
+      quotaRemainingCount: null,
+      quotaResetAt: null,
+    },
+  ],
+};
+
+function readFixture(fileName) {
+  return readFileSync(new URL(fileName, FIXTURE_DIR), 'utf8');
+}
+
+function toBackupText(overrides = {}, userConfigOverrides = {}) {
+  const backup = JSON.parse(readFixture('v1.json'));
+  return JSON.stringify({
+    ...backup,
+    ...overrides,
+    userConfig: {...backup.userConfig, ...userConfigOverrides},
+  });
+}
+
+function read(text, subtitleSourceOptions = ALL_SUBTITLE_SOURCE_OPTIONS) {
+  return readUserConfigBackup(text, {subtitleSourceOptions});
+}
+
+function readIssueMessage(text, subtitleSourceOptions) {
+  return read(text, subtitleSourceOptions).error?.issues[0]?.message;
+}
+
+function toJson(shape) {
+  return JSON.stringify(shape);
+}
+
+function toKindlessCredentialShape({
+  properties: {credentialKind, credentialSecret, ...properties},
+  ...credentialShape
+}) {
+  return {
+    ...credentialShape,
+    properties: {
+      ...properties,
+      credentialKind: {...credentialKind, const: CATALOG_PLACEHOLDER},
+      credentialSecret: {
+        ...omit(credentialSecret, ['properties', 'required']),
+        propertyShapes: uniqBy(
+          Object.values(credentialSecret.properties),
+          toJson,
+        ),
+      },
+    },
+  };
+}
+
+function isCredentialUnion(shapes) {
+  return (
+    Array.isArray(shapes) &&
+    shapes.every(shape => shape.properties?.credentialKind?.const)
+  );
+}
+
+function toLockedShape(schema) {
+  const jsonSchema = omit(z.toJSONSchema(schema, {io: 'input'}), ['$schema']);
+  return JSON.parse(
+    JSON.stringify(jsonSchema, (key, shape) => {
+      if (key === 'enum') {
+        return CATALOG_PLACEHOLDER;
+      }
+      if (key === 'oneOf' && isCredentialUnion(shape)) {
+        return uniqBy(shape.map(toKindlessCredentialShape), toJson);
+      }
+      if (shape?.format && shape.pattern) {
+        return omit(shape, ['pattern']);
+      }
+      return shape;
+    }),
+  );
+}
+
+describe('user config backup constants', () => {
+  it('names the format and caps a file at 1 MiB', () => {
+    expect(USER_CONFIG_BACKUP_FORMAT).toBe('aiosubtitles-user-config');
+    expect(USER_CONFIG_BACKUP_BYTES_MAX).toBe(1048576);
+  });
+});
+
+describe('createUserConfigBackup', () => {
+  it('writes the format, its latest version, the addon version and the export time', () => {
+    const backup = createUserConfigBackup(SAVED_USER_CONFIG, {
+      hasCredentials: false,
+      exportedAt: EXPORTED_AT,
+    });
+
+    expect(backup).toMatchObject({
+      format: USER_CONFIG_BACKUP_FORMAT,
+      formatVersion: userConfigBackupMigration.latestVersion,
+      addonManifestVersion: ADDON_MANIFEST_VERSION,
+      exportedAt: EXPORTED_AT,
+    });
+  });
+
+  it('keeps the settings and leaves the keys and the configuration out', () => {
+    const backup = createUserConfigBackup(SAVED_USER_CONFIG, {
+      hasCredentials: false,
+      exportedAt: EXPORTED_AT,
+    });
+
+    expect(backup.userConfig).toEqual({
+      languageCodes: ['tur', 'eng'],
+      subtitleLanguageLimit: 5,
+      subtitleSourceSwitchStates: {yify: false},
+      listImprovementSwitchStates: {subdl: true},
+    });
+  });
+
+  it('writes each readable key without its id or its status', () => {
+    const backup = createUserConfigBackup(SAVED_USER_CONFIG, {
+      hasCredentials: true,
+      exportedAt: EXPORTED_AT,
+    });
+
+    expect(backup.userConfig.credentials).toEqual([
+      {
+        subtitleSource: 'subdl',
+        credentialKind: 'api-key',
+        credentialSecret: {apiKey: 'subdl-api-key'},
+      },
+    ]);
+  });
+
+  it('writes a file it reads back', () => {
+    const backup = createUserConfigBackup(SAVED_USER_CONFIG, {
+      hasCredentials: true,
+      exportedAt: EXPORTED_AT,
+    });
+
+    expect(read(JSON.stringify(backup)).data.userConfigBackup).toEqual(backup);
+  });
+});
+
+describe('readUserConfigBackup', () => {
+  it('reads the settings and the export details', () => {
+    const {data} = read(readFixture('v1.json'));
+
+    expect(data.userConfigBackup).toMatchObject({
+      addonManifestVersion: '1.0.0',
+      exportedAt: EXPORTED_AT,
+      userConfig: {
+        languageCodes: ['tur', 'eng'],
+        subtitleLanguageLimit: 5,
+        subtitleSourceSwitchStates: {yify: false, subdl: true},
+        listImprovementSwitchStates: {subdl: true},
+      },
+    });
+    expect(data.skippedEntries).toEqual({
+      subtitleSources: [],
+      languageCodes: [],
+      credentialCount: 0,
+    });
+  });
+
+  it.each([
+    ['text that is not JSON', '{"format":'],
+    ['a JSON value that is not an object', '[1, 2]'],
+    ['an object without the format', JSON.stringify({formatVersion: 1})],
+    [
+      'another project’s file',
+      JSON.stringify({format: 'aiostreams-config', formatVersion: 1}),
+    ],
+    [
+      'a version that is not a whole number',
+      toBackupText({formatVersion: 1.5}),
+    ],
+    ['a version below 1', toBackupText({formatVersion: 0})],
+  ])('refuses %s', (_, text) => {
+    expect(readIssueMessage(text)).toBe(NOT_A_BACKUP_MESSAGE);
+  });
+
+  it('refuses a newer format and names the version that wrote it', () => {
+    const text = toBackupText({
+      formatVersion: userConfigBackupMigration.latestVersion + 1,
+      addonManifestVersion: '9.4.0',
+    });
+
+    expect(readIssueMessage(text)).toBe(
+      `This file comes from AIOSubtitles 9.4.0, newer than this server’s ${ADDON_MANIFEST_VERSION}. Update the server first`,
+    );
+  });
+
+  it('refuses a newer format that does not say which version wrote it', () => {
+    const text = toBackupText({
+      formatVersion: userConfigBackupMigration.latestVersion + 1,
+      addonManifestVersion: 9,
+    });
+
+    expect(readIssueMessage(text)).toBe(
+      'This file comes from a newer AIOSubtitles. Update the server first',
+    );
+  });
+
+  it('refuses a key the format does not have', () => {
+    expect(read(toBackupText({theme: 'dark'})).success).toBe(false);
+    expect(read(toBackupText({}, {theme: 'dark'})).success).toBe(false);
+  });
+
+  it('refuses settings a save would refuse', () => {
+    expect(
+      readIssueMessage(toBackupText({}, {subtitleLanguageLimit: 99})),
+    ).toBe('Subtitles per language must be between 1 and 30');
+  });
+
+  it.each([
+    ['settings that are not an object', {userConfig: 'tur'}, {}],
+    [
+      'switch states that are not an object',
+      {},
+      {subtitleSourceSwitchStates: []},
+    ],
+    ['languages that are not a list', {}, {languageCodes: 'tur'}],
+  ])('refuses %s', (_, overrides, userConfigOverrides) => {
+    const text = JSON.stringify({
+      ...JSON.parse(toBackupText({}, userConfigOverrides)),
+      ...overrides,
+    });
+
+    expect(read(text).success).toBe(false);
+  });
+
+  it('drops the list improvement state of a source without that switch', () => {
+    const text = toBackupText({}, {listImprovementSwitchStates: {yify: true}});
+
+    const {data} = read(text);
+
+    expect(
+      data.userConfigBackup.userConfig.listImprovementSwitchStates,
+    ).toEqual({});
+    expect(data.skippedEntries.subtitleSources).toEqual([]);
+  });
+
+  it('leaves the keys unset when the file holds none', () => {
+    const text = toBackupText({}, {credentials: undefined});
+
+    expect(read(text).data.userConfigBackup.userConfig).not.toHaveProperty(
+      'credentials',
+    );
+  });
+
+  it('keeps an empty key list as empty', () => {
+    const text = toBackupText({}, {credentials: []});
+
+    expect(read(text).data.userConfigBackup.userConfig.credentials).toEqual([]);
+  });
+
+  it('leaves out every setting of a source this server does not offer', () => {
+    const subtitleSourceOptions = ALL_SUBTITLE_SOURCE_OPTIONS.filter(
+      ({subtitleSource}) => subtitleSource !== SubtitleSource.SUBDL,
+    );
+    const text = toBackupText(
+      {},
+      {
+        subtitleSourceSwitchStates: {
+          yify: false,
+          subdl: true,
+          'new-site': true,
+        },
+      },
+    );
+
+    const {data} = read(text, subtitleSourceOptions);
+
+    expect(data.userConfigBackup.userConfig).toMatchObject({
+      subtitleSourceSwitchStates: {yify: false},
+      listImprovementSwitchStates: {},
+    });
+    expect(
+      data.userConfigBackup.userConfig.credentials.map(
+        ({subtitleSource}) => subtitleSource,
+      ),
+    ).toEqual(['opensubtitles', 'anisub']);
+    expect(data.skippedEntries).toEqual({
+      subtitleSources: ['subdl', 'new-site'],
+      languageCodes: [],
+      credentialCount: 1,
+    });
+  });
+
+  it('leaves out a key of a kind its source does not take here', () => {
+    const subtitleSourceOptions = ALL_SUBTITLE_SOURCE_OPTIONS.map(
+      subtitleSourceOption =>
+        subtitleSourceOption.subtitleSource === SubtitleSource.OPENSUBTITLES
+          ? {...subtitleSourceOption, credentialKinds: ['api-key']}
+          : subtitleSourceOption,
+    );
+
+    const {data} = read(readFixture('v1.json'), subtitleSourceOptions);
+
+    expect(
+      data.userConfigBackup.userConfig.credentials.map(
+        ({subtitleSource}) => subtitleSource,
+      ),
+    ).toEqual(['subdl', 'anisub']);
+    expect(data.skippedEntries).toEqual({
+      subtitleSources: [],
+      languageCodes: [],
+      credentialCount: 1,
+    });
+  });
+
+  it('leaves out the languages it does not know', () => {
+    const text = toBackupText({}, {languageCodes: ['tur', 'xyz', 'eng']});
+
+    const {data} = read(text);
+
+    expect(data.userConfigBackup.userConfig.languageCodes).toEqual([
+      'tur',
+      'eng',
+    ]);
+    expect(data.skippedEntries.languageCodes).toEqual(['xyz']);
+  });
+});
+
+describe('matchStoredCredentials', () => {
+  const storedSubdlKey = SAVED_USER_CONFIG.credentials[0];
+  const backupSubdlKey = {
+    subtitleSource: 'subdl',
+    credentialKind: 'api-key',
+    credentialSecret: {apiKey: 'subdl-api-key'},
+  };
+
+  it('gives an identical key the id of the stored one', () => {
+    expect(matchStoredCredentials([backupSubdlKey], [storedSubdlKey])).toEqual([
+      {...backupSubdlKey, credentialId: storedSubdlKey.credentialId},
+    ]);
+  });
+
+  it('leaves a key with another secret, source or kind new', () => {
+    const otherKeys = [
+      {...backupSubdlKey, credentialSecret: {apiKey: 'other-api-key'}},
+      {...backupSubdlKey, subtitleSource: 'subsource'},
+      {
+        ...backupSubdlKey,
+        credentialKind: 'account',
+        credentialSecret: {username: 'viewer', password: 'subdl-api-key'},
+      },
+    ];
+
+    expect(matchStoredCredentials(otherKeys, [storedSubdlKey])).toEqual(
+      otherKeys,
+    );
+  });
+
+  it('gives each stored id to one key only', () => {
+    expect(
+      matchStoredCredentials(
+        [backupSubdlKey, backupSubdlKey],
+        [storedSubdlKey],
+      ),
+    ).toEqual([
+      {...backupSubdlKey, credentialId: storedSubdlKey.credentialId},
+      backupSubdlKey,
+    ]);
+  });
+});
+
+describe('released backup formats', () => {
+  const fixtureFileNames = readdirSync(FIXTURE_DIR).filter(fileName =>
+    /^v\d+\.json$/.test(fileName),
+  );
+
+  it('keeps one sample file for every format version', () => {
+    expect(fixtureFileNames.toSorted()).toEqual(
+      Array.from(
+        {length: userConfigBackupMigration.latestVersion},
+        (_, index) => `v${index + 1}.json`,
+      ).toSorted(),
+    );
+  });
+
+  it('locks the shape of the latest version', () => {
+    const formatLock = JSON.parse(readFixture('format.lock.json'));
+
+    expect(formatLock.formatVersion, SHAPE_CHANGED_MESSAGE).toBe(
+      userConfigBackupMigration.latestVersion,
+    );
+    expect(
+      toLockedShape(userConfigBackupSchema),
+      SHAPE_CHANGED_MESSAGE,
+    ).toEqual(formatLock.shape);
+  });
+
+  it('keeps sources, languages and credential kinds out of the lock', () => {
+    const shapeWithMoreCatalog = toLockedShape(
+      userConfigBackupSchema.extend({
+        userConfig: userConfigBackupSchema.shape.userConfig.extend({
+          languageCodes: z
+            .array(z.enum(['tur', 'eng', 'new']))
+            .min(1)
+            .max(10),
+        }),
+      }),
+    );
+
+    expect(shapeWithMoreCatalog).toEqual(toLockedShape(userConfigBackupSchema));
+  });
+
+  it.each(fixtureFileNames)('still reads %s', fixtureFileName => {
+    const result = read(readFixture(fixtureFileName));
+
+    expect(result.error?.issues).toBeUndefined();
+    expect(result.data.userConfigBackup.formatVersion).toBe(
+      userConfigBackupMigration.latestVersion,
+    );
+  });
+});

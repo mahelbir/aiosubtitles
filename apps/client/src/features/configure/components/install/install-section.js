@@ -1,21 +1,12 @@
 import {PageSection} from '@/components/common/page-section';
-import {ChangePasswordCard} from './change-password-card';
-import {DeleteConfigurationCard} from './delete-configuration-card';
 import {ManifestLinkCard} from './manifest-link-card';
 
 const INSTALL_TITLE = 'Install';
 
 export function InstallSection({manifestUrl}) {
   return (
-    <PageSection
-      title={INSTALL_TITLE}
-      description="Install the addon and manage this configuration."
-    >
-      <div className="flex flex-col gap-6">
-        <ManifestLinkCard manifestUrl={manifestUrl} />
-        <ChangePasswordCard />
-        <DeleteConfigurationCard />
-      </div>
+    <PageSection title={INSTALL_TITLE} description="Install the addon.">
+      <ManifestLinkCard manifestUrl={manifestUrl} />
     </PageSection>
   );
 }

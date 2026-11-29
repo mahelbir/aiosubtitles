@@ -1,3 +1,4 @@
+import {queryOptions} from '@tanstack/react-query';
 import {env} from '@/config/env';
 import {requestApi} from '@/lib/api-request';
 import {useAppMutation, useAppQuery} from '@/lib/query';
@@ -120,15 +121,18 @@ export function useUserConfig(userConfigId, options) {
   );
 }
 
+const subtitleSourcesQuery = queryOptions({
+  queryKey: subtitleSourceKeys.lists(),
+  queryFn: listSubtitleSources,
+  staleTime: Infinity,
+});
+
 export function useSubtitleSources(options) {
-  return useAppQuery(
-    {
-      queryKey: subtitleSourceKeys.lists(),
-      queryFn: listSubtitleSources,
-      staleTime: Infinity,
-    },
-    options,
-  );
+  return useAppQuery(subtitleSourcesQuery, options);
+}
+
+export function ensureSubtitleSources(queryClient) {
+  return queryClient.ensureQueryData(subtitleSourcesQuery);
 }
 
 export function useCreateUserConfig(options) {

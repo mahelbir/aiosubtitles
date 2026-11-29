@@ -188,6 +188,17 @@ export function toDateTimeInput(value) {
   return typeof value === 'string' ? value : '';
 }
 
+/**
+ * @param {string|number|Date|null|undefined} value
+ * @returns {string}
+ */
+export function toFileNameDateTime(value) {
+  const date = toDate(value);
+  return date
+    ? `${toDateInput(date)}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`
+    : '';
+}
+
 export function fromDateTimeInput(value) {
   return toDate(value)?.toISOString() ?? value;
 }

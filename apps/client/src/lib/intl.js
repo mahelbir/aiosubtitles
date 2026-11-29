@@ -24,3 +24,8 @@ export function formatNumber(value, options) {
     ? getIntlFormatter(Intl.NumberFormat, options).format(number)
     : '';
 }
+
+export function formatCount(count, nouns) {
+  const pluralCategory = getIntlFormatter(Intl.PluralRules).select(count);
+  return `${formatNumber(count)} ${nouns[pluralCategory] ?? nouns.other}`;
+}

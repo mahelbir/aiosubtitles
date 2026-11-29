@@ -1,0 +1,72 @@
+{
+  "formatVersion": 1,
+  "shape": {
+    "type": "object",
+    "properties": {
+      "format": {"type": "string", "const": "aiosubtitles-user-config"},
+      "formatVersion": {"type": "number", "const": 1},
+      "addonManifestVersion": {"type": "string", "minLength": 1, "maxLength": 32},
+      "exportedAt": {"type": "string", "format": "date-time"},
+      "userConfig": {
+        "type": "object",
+        "properties": {
+          "languageCodes": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {"type": "string", "enum": "<catalog>"}
+          },
+          "subtitleLanguageLimit": {
+            "default": 10,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "subtitleSourceSwitchStates": {
+            "type": "object",
+            "propertyNames": {"type": "string", "enum": "<catalog>"},
+            "additionalProperties": {"type": "boolean"}
+          },
+          "listImprovementSwitchStates": {
+            "default": {},
+            "type": "object",
+            "propertyNames": {"type": "string", "enum": "<catalog>"},
+            "additionalProperties": {"type": "boolean"}
+          },
+          "credentials": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": ["subtitleSource", "credentialKind", "credentialSecret"],
+                  "properties": {
+                    "subtitleSource": {"type": "string", "enum": "<catalog>"},
+                    "credentialKind": {"type": "string", "const": "<catalog>"},
+                    "credentialSecret": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "propertyShapes": [
+                        {"type": "string", "minLength": 1, "maxLength": 512}
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "required": ["languageCodes", "subtitleSourceSwitchStates"],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "format",
+      "formatVersion",
+      "addonManifestVersion",
+      "exportedAt",
+      "userConfig"
+    ],
+    "additionalProperties": false
+  }
+}

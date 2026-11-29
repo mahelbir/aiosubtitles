@@ -14,3 +14,5 @@
   object with `CONSTANT_CASE` members. e.g. `ErrorCode.VALIDATION_ERROR`.
 - **Constant** (limit / default / magic number) → a direct
   `export const NAME = value`, not a namespace object.
+- **A released credential kind** keeps its value and its secret parts for good; another set of parts is a new kind, so
+  saved backups keep importing.

@@ -1,6 +1,5 @@
 'use client';
 
-import {useId} from 'react';
 import {useSelector} from '@tanstack/react-form';
 import {CredentialRequirement} from '@repo/shared/constants/subtitle-source.js';
 import {
@@ -9,14 +8,8 @@ import {
   isListImprovementOn,
 } from '@repo/shared/lib/list-improvement-switch.js';
 import {ExternalLinkButton} from '@/components/common/link-button';
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from '@/components/ui/field';
-import {Switch} from '@/components/ui/switch';
+import {SwitchField} from '@/components/form/switch-field';
+import {FieldGroup} from '@/components/ui/field';
 import {formatDateInput} from '@/lib/datetime';
 import {useFormContext} from '@/lib/form-context';
 import {SUBTITLE_SOURCE_DESCRIPTIONS} from '../../config/subtitle-source-descriptions';
@@ -24,31 +17,6 @@ import {isCredentialEntered} from '../../lib/credential-form-values';
 import {setSubtitleSourceSwitch} from '../../lib/subtitle-source-switch-state';
 import {CheckCredentialsButton} from './check-credentials-button';
 import {CredentialList} from './credential-list';
-
-function SwitchField({label, description, ...switchProps}) {
-  const switchId = useId();
-  const descriptionId = useId();
-
-  return (
-    <Field orientation="horizontal">
-      <Switch
-        {...switchProps}
-        id={switchId}
-        nativeButton
-        render={<button type="button" />}
-        aria-describedby={description ? descriptionId : undefined}
-      />
-      {description ? (
-        <FieldContent>
-          <FieldLabel htmlFor={switchId}>{label}</FieldLabel>
-          <FieldDescription id={descriptionId}>{description}</FieldDescription>
-        </FieldContent>
-      ) : (
-        <FieldLabel htmlFor={switchId}>{label}</FieldLabel>
-      )}
-    </Field>
-  );
-}
 
 function readSourceSwitchDescription({isOn, isSearched}) {
   if (!isOn) {

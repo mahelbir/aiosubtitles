@@ -16,6 +16,7 @@ import {UnsavedChangesGuard} from '@/components/form/unsaved-changes-guard';
 import {SettingsLayout} from '@/components/layout/settings/settings-layout';
 import {useTabQuery} from '@/hooks/use-tab-query';
 import {useAppForm} from '@/lib/form';
+import {formContext} from '@/lib/form-context';
 import {useUpdateUserConfig} from '../api';
 import {
   CONFIGURE_SECTIONS,
@@ -30,6 +31,7 @@ import {useUserConfigSessionToken} from '../hooks/use-user-config-session';
 import {toCredentialFormValues} from '../lib/credential-form-values';
 import {InstallSection, NewInstallSection} from './install/install-section';
 import {LanguagesSection} from './languages-section';
+import {ManageSection, NewManageSection} from './manage/manage-section';
 import {PasswordDialog} from './password-dialog';
 import {SetPasswordDialog} from './set-password-dialog';
 import {SourcesSection} from './sources/sources-section';
@@ -62,6 +64,7 @@ function ConfigureFormLayout({
   schema,
   savedText,
   installSection,
+  manageSection,
 }) {
   const [activeSection, setActiveSection] = useTabQuery(CONFIGURE_SECTIONS);
   const [, setSubtitleSourceTab] = useQueryState(SUBTITLE_SOURCE_TAB_URL_KEY);
@@ -103,7 +106,10 @@ function ConfigureFormLayout({
         form={form}
         id={formId}
         aria-label="Subtitle settings"
-        hidden={activeSection === ConfigureSection.INSTALL}
+        hidden={
+          CONFIGURE_SECTIONS.find(({value}) => value === activeSection)
+            ?.fieldNames.length === 0
+        }
         onBeforeSubmit={revealIssueSection}
       >
         <UnsavedChangesGuard />
@@ -111,6 +117,9 @@ function ConfigureFormLayout({
         {activeSection === ConfigureSection.LANGUAGES && <LanguagesSection />}
       </Form>
       {activeSection === ConfigureSection.INSTALL && installSection}
+      <formContext.Provider value={form}>
+        {activeSection === ConfigureSection.MANAGE && manageSection}
+      </formContext.Provider>
     </SettingsLayout>
   );
 }
@@ -140,6 +149,7 @@ export function NewConfigureForm() {
         schema={newUserConfigSchema}
         savedText="Not saved yet"
         installSection={<NewInstallSection />}
+        manageSection={<NewManageSection />}
       />
       {pendingValues && (
         <SetPasswordDialog
@@ -187,6 +197,7 @@ export function LoadedConfigureForm({userConfig}) {
     <LoadedUserConfigContext
       value={{
         userConfigId,
+        userConfig,
         requestPassword: () => setIsPasswordDialogDismissed(false),
       }}
     >
@@ -198,6 +209,7 @@ export function LoadedConfigureForm({userConfig}) {
           installSection={
             <InstallSection manifestUrl={userConfig.manifestUrl} />
           }
+          manageSection={<ManageSection />}
         />
         {!sessionToken && !isPasswordDialogDismissed && (
           <PasswordDialog

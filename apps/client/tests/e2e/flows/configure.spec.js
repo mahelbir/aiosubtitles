@@ -362,7 +362,7 @@ test.describe('configure', () => {
         .getByRole('button', {name: 'Cancel', exact: true})
         .click();
       await expect(passwordDialog).toHaveCount(0);
-      await openSection(page, 'Install');
+      await openSection(page, 'Manage');
       const main = getMain(page);
       await main.getByLabel('Current password', {exact: true}).fill(PASSWORD);
       await main.getByLabel('New password', {exact: true}).fill(NEW_PASSWORD);

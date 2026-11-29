@@ -1,18 +1,14 @@
 'use client';
 
 import {sumBy} from 'es-toolkit';
-import {formatNumber, getIntlFormatter} from '@/lib/intl';
+import {formatCount} from '@/lib/intl';
 import {timestamp, toDate} from '@/lib/datetime';
 import {useStoredCredentials} from '../../hooks/use-stored-credentials';
 
 const DOWNLOAD_NOUNS = Object.freeze({one: 'download', other: 'downloads'});
 
 function toDownloadsLeftText(quotaRemainingCount) {
-  const pluralCategory = getIntlFormatter(Intl.PluralRules).select(
-    quotaRemainingCount,
-  );
-  const noun = DOWNLOAD_NOUNS[pluralCategory] ?? DOWNLOAD_NOUNS.other;
-  return `${formatNumber(quotaRemainingCount)} ${noun} left today`;
+  return `${formatCount(quotaRemainingCount, DOWNLOAD_NOUNS)} left today`;
 }
 
 function hasQuota({quotaRemainingCount, quotaResetAt}) {

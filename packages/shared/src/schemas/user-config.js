@@ -292,18 +292,19 @@ function getCredentialListField(getCredentialOption) {
     .check(getCredentialLimitCheck());
 }
 
-const createCredentialListField = getCredentialListField(credentialKind =>
-  z
-    .object({
-      subtitleSource: subtitleSourceField,
-      credentialKind: z.literal(credentialKind),
-      credentialSecret: getCredentialSecretField(credentialKind),
-    })
-    .check(
-      getCredentialKindCheck(),
-      getAccessTokenCheck(),
-      getAccessTokenOverwrite(),
-    ),
+export const createCredentialListField = getCredentialListField(
+  credentialKind =>
+    z
+      .object({
+        subtitleSource: subtitleSourceField,
+        credentialKind: z.literal(credentialKind),
+        credentialSecret: getCredentialSecretField(credentialKind),
+      })
+      .check(
+        getCredentialKindCheck(),
+        getAccessTokenCheck(),
+        getAccessTokenOverwrite(),
+      ),
 );
 
 const updateCredentialListField = getCredentialListField(credentialKind =>
@@ -322,7 +323,7 @@ const updateCredentialListField = getCredentialListField(credentialKind =>
     ),
 );
 
-const userConfigPreferenceFields = {
+export const userConfigPreferenceFields = {
   languageCodes: languageCodesField,
   subtitleLanguageLimit: subtitleLanguageLimitField,
   subtitleSourceSwitchStates: subtitleSourceSwitchStatesField,

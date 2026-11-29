@@ -1,5 +1,10 @@
 import {Enum} from 'enum-plus';
-import {DownloadIcon, LanguagesIcon, LayersIcon} from 'lucide-react';
+import {
+  DownloadIcon,
+  LanguagesIcon,
+  LayersIcon,
+  Settings2Icon,
+} from 'lucide-react';
 
 export const ConfigureSection = Enum({
   SOURCES: {
@@ -22,6 +27,12 @@ export const ConfigureSection = Enum({
     value: 'install',
     label: 'Install',
     icon: DownloadIcon,
+    fieldNames: [],
+  },
+  MANAGE: {
+    value: 'manage',
+    label: 'Manage',
+    icon: Settings2Icon,
     fieldNames: [],
   },
 });

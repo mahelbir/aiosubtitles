@@ -1,0 +1,29 @@
+{
+  "format": "aiosubtitles-user-config",
+  "formatVersion": 1,
+  "addonManifestVersion": "1.0.0",
+  "exportedAt": "2026-11-29T14:03:27.000Z",
+  "userConfig": {
+    "languageCodes": ["tur", "eng"],
+    "subtitleLanguageLimit": 5,
+    "subtitleSourceSwitchStates": {"yify": false, "subdl": true},
+    "listImprovementSwitchStates": {"subdl": true},
+    "credentials": [
+      {
+        "subtitleSource": "subdl",
+        "credentialKind": "api-key",
+        "credentialSecret": {"apiKey": "subdl-api-key"}
+      },
+      {
+        "subtitleSource": "opensubtitles",
+        "credentialKind": "account",
+        "credentialSecret": {"username": "viewer", "password": "viewer-password"}
+      },
+      {
+        "subtitleSource": "anisub",
+        "credentialKind": "access-token",
+        "credentialSecret": {"accessToken": "anisub-access-token"}
+      }
+    ]
+  }
+}
