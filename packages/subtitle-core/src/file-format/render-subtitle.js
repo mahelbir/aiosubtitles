@@ -39,7 +39,7 @@ const formatSrtTime = timeMs => {
   return `${String(hours).padStart(2, '0')}:${minutes}:${seconds},${String(fraction).padStart(3, '0')}`;
 };
 
-const formatAssTime = timeMs => {
+export const formatAssTime = timeMs => {
   const {hours, minutes, seconds, fraction} = toClockParts(timeMs, 10);
   return `${hours}:${minutes}:${seconds}.${String(fraction).padStart(2, '0')}`;
 };

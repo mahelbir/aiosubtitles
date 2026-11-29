@@ -109,6 +109,14 @@ export const ArchiveKind = Enum({
   SEVEN_ZIP: {value: 'seven-zip', fileExtensions: ['7z']},
 });
 
+export const SubtitleSyncFitGate = Enum({
+  DIALOGUE_LENGTH: {value: 'dialogue-length'},
+  COVERAGE: {value: 'coverage'},
+  MEAN_GROUP_COST: {value: 'mean-group-cost'},
+  SLICES: {value: 'slices'},
+  RESIDUAL_P90: {value: 'residual-p90'},
+});
+
 const toFileExtensions = fileKind =>
   new Set(
     fileKind

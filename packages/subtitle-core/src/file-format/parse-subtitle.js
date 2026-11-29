@@ -106,7 +106,7 @@ const toAssCueText = assText =>
     .replace(ASS_SOFT_SPACE_PATTERN, ' ')
     .trim();
 
-const toAssTimeMs = assTime => {
+export const toAssTimeMs = assTime => {
   const timeMatch = ASS_TIME_PATTERN.exec(assTime ?? '');
   if (!timeMatch) {
     return null;
@@ -143,11 +143,10 @@ const toAssCue = (eventValue, eventFieldNames) => {
   };
 };
 
-const readAssCues = lines => {
-  const cues = [];
+export const forEachAssDialogue = (lines, onDialogue) => {
   let isEventsSection = false;
   let eventFieldNames = ASS_DEFAULT_EVENT_FIELD_NAMES;
-  lines.forEach(line => {
+  lines.forEach((line, lineIndex) => {
     const sectionMatch = ASS_SECTION_PATTERN.exec(line);
     if (sectionMatch) {
       isEventsSection =
@@ -165,6 +164,13 @@ const readAssCues = lines => {
         .map(fieldName => fieldName.trim().toLowerCase());
       return;
     }
+    onDialogue({eventValue, eventFieldNames, lineIndex});
+  });
+};
+
+const readAssCues = lines => {
+  const cues = [];
+  forEachAssDialogue(lines, ({eventValue, eventFieldNames}) => {
     const cue = toAssCue(eventValue, eventFieldNames);
     if (cue) {
       cues.push(cue);
