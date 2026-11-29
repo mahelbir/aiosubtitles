@@ -105,21 +105,21 @@ const LIMIT_PAGE_URLS = {
   [SubtitleSource.SUBDL]: 'https://subdl.com/developers',
   [SubtitleSource.ANISUB]: 'https://anisub.co/api-dokumantasyon',
   [SubtitleSource.WYZIE]: 'https://docs.wyzie.io/subs/usage/api-keys#tiers',
-  [SubtitleSource.JIMAKU]: 'https://jimaku.cc/api/docs',
+  [SubtitleSource.JIMAKU]: 'https://jimaku.cc/api/docs#description/rate-limits',
   [SubtitleSource.ALTYAZIDB]: 'https://altyazidb.com/api-docs.php#me',
 };
 
 const SOURCE_HELP = [
   {
     subtitleSource: SubtitleSource.OPENSUBTITLES,
-    keyPageUrl: 'https://www.opensubtitles.com/',
+    keyPageUrl: 'https://www.opensubtitles.com/en/users/sign_up',
     helpText:
       "Uses the server's app key. Add your OpenSubtitles account to download on your own quota: free accounts get 20 downloads a day, VIP accounts 1000. Listing results costs nothing.",
   },
   {
     subtitleSource: SubtitleSource.OPENSUBTITLES_V3,
     keyPageUrl: null,
-    helpText: 'No key needed.',
+    helpText: "No key needed. Requests share the server's limits.",
   },
   {
     subtitleSource: SubtitleSource.ALTYAZIDB,

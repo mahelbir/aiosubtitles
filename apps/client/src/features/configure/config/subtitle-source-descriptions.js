@@ -12,7 +12,7 @@ export const SUBTITLE_SOURCE_DESCRIPTIONS = Object.freeze({
   [SubtitleSource.OPENSUBTITLES]: {
     helpText:
       "Uses the server's app key. Add your OpenSubtitles account to download on your own quota: free accounts get 20 downloads a day, VIP accounts 1000. Listing results costs nothing.",
-    keyPageUrl: 'https://www.opensubtitles.com/',
+    keyPageUrl: 'https://www.opensubtitles.com/en/users/sign_up',
     limitPageUrl:
       'https://opensubtitles.stoplight.io/docs/opensubtitles-api/e3750fd63a100-getting-started',
     limitCheckedDate: LIMIT_CHECKED_DATE,
@@ -23,7 +23,7 @@ export const SUBTITLE_SOURCE_DESCRIPTIONS = Object.freeze({
     },
   },
   [SubtitleSource.OPENSUBTITLES_V3]: {
-    helpText: 'No key needed.',
+    helpText: "No key needed. Requests share the server's limits.",
   },
   [SubtitleSource.ALTYAZIDB]: {
     helpText:
@@ -96,7 +96,7 @@ export const SUBTITLE_SOURCE_DESCRIPTIONS = Object.freeze({
     helpText:
       "Optional. Add your own API key, or the server's shared key is used when the server has one. Requests share the server's limit of 25 a minute.",
     keyPageUrl: 'https://jimaku.cc/account',
-    limitPageUrl: 'https://jimaku.cc/api/docs',
+    limitPageUrl: 'https://jimaku.cc/api/docs#description/rate-limits',
     limitCheckedDate: LIMIT_CHECKED_DATE,
   },
   [SubtitleSource.ANIMETOSHO]: {
