@@ -81,7 +81,20 @@ describe('runEvalCli inspect', () => {
 describe('EVAL_COMMANDS', () => {
   it('pairs every command with its options and its runner', () => {
     for (const evalCommand of Object.values(EVAL_COMMANDS)) {
-      expect(Object.keys(evalCommand).sort()).toEqual(['options', 'run']);
+      expect(Object.keys(evalCommand)).toEqual(
+        expect.arrayContaining(['options', 'run']),
+      );
+      expect(
+        Object.keys(evalCommand).filter(
+          fieldName =>
+            ![
+              'options',
+              'optionalOptions',
+              'readRequiredOptionNames',
+              'run',
+            ].includes(fieldName),
+        ),
+      ).toEqual([]);
       expect(evalCommand.run).toBeTypeOf('function');
     }
   });

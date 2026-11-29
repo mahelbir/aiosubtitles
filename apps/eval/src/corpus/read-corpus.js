@@ -109,6 +109,7 @@ const readEvalCase = async ({
   return {
     caseCode,
     truthAuditStatus: caseJson.truthAudit.status,
+    truthKind: caseJson.truth.kind,
     truthCues: caseJson.truth.cues,
     durationMs: caseJson.durationMs,
     video: toVideo({

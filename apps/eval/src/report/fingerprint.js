@@ -19,10 +19,14 @@ const SOURCE_TREE_PATHS = [
 const readCommittedTree = (repositoryRoot, treePath) =>
   runGit(repositoryRoot, ['rev-parse', `HEAD:${treePath}`]);
 
-export const computeCorpusFingerprint = async ({atlasRoot, caseCodes}) => {
+export const computeCorpusFingerprint = async ({
+  atlasRoot,
+  caseCodes,
+  metricsPath = METRICS_PATH,
+}) => {
   const [indexBytes, metricsBytes, ...caseBytes] = await Promise.all([
     readFile(atlasPaths.corpusIndex(atlasRoot)),
-    readFile(METRICS_PATH),
+    readFile(metricsPath),
     ...caseCodes.map(caseCode =>
       readFile(atlasPaths.caseJson(atlasRoot, caseCode)),
     ),
@@ -55,12 +59,16 @@ export const getCodeFingerprint = ({repositoryRoot = EVAL_APP_ROOT} = {}) => ({
     ]) !== '',
 });
 
-export const readRunFingerprint = async atlasRoot => {
+export const readRunFingerprint = async (
+  atlasRoot,
+  {metricsPath = METRICS_PATH} = {},
+) => {
   const corpusIndex = await readJsonFile(atlasPaths.corpusIndex(atlasRoot));
   return {
     corpusFingerprint: await computeCorpusFingerprint({
       atlasRoot,
       caseCodes: corpusIndex.cases.map(({code}) => code),
+      metricsPath,
     }),
     codeFingerprint: getCodeFingerprint(),
   };

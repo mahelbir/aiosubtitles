@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
@@ -104,6 +104,46 @@ describe('assertMetricsLock', () => {
     await expect(assertion).rejects.toThrow(MISMATCH_MESSAGE);
   });
 
+  it('names the files of any metrics pair it rejects', async () => {
+    const syncMetricsPath = join(directoryPath, 'sync-metrics.md');
+    const syncLockPath = join(directoryPath, 'sync-metrics.lock');
+    await writeFile(syncMetricsPath, METRICS_TEXT, 'utf8');
+    const assertion = assertMetricsLock({
+      metricsPath: syncMetricsPath,
+      lockPath: syncLockPath,
+    });
+    await expect(assertion).rejects.toBeInstanceOf(MetricsLockError);
+    await expect(assertion).rejects.toThrow(
+      'sync-metrics.md does not match sync-metrics.lock.',
+    );
+  });
+
+  it('resolves for a matching pair of any name', async () => {
+    const syncMetricsPath = join(directoryPath, 'sync-metrics.md');
+    const syncLockPath = join(directoryPath, 'sync-metrics.lock');
+    await writeFile(syncMetricsPath, METRICS_TEXT, 'utf8');
+    await writeFile(
+      syncLockPath,
+      `${sha256Hex(METRICS_TEXT)}  sync-metrics.md\n`,
+      'utf8',
+    );
+    await expect(
+      assertMetricsLock({metricsPath: syncMetricsPath, lockPath: syncLockPath}),
+    ).resolves.toBeUndefined();
+  });
+
+  it('rejects a lock that names another metrics file', async () => {
+    await writeFile(metricsPath, METRICS_TEXT, 'utf8');
+    await writeFile(
+      lockPath,
+      `${sha256Hex(METRICS_TEXT)}  sync-metrics.md\n`,
+      'utf8',
+    );
+    await expect(assertMetricsLock({metricsPath, lockPath})).rejects.toThrow(
+      MISMATCH_MESSAGE,
+    );
+  });
+
   it('rejects when the lock file holds a malformed line', async () => {
     await writeFile(metricsPath, METRICS_TEXT, 'utf8');
     await writeFile(
@@ -117,14 +157,26 @@ describe('assertMetricsLock', () => {
   });
 });
 
-describe('committed metrics pair', () => {
-  it('keeps the frozen metrics file matching its lock', async () => {
-    const evalPath = join(import.meta.dirname, '..');
+describe('committed metrics pairs', () => {
+  const evalPath = join(import.meta.dirname, '..');
+
+  it.each([
+    ['metrics.md', 'metrics.lock'],
+    ['sync-metrics.md', 'sync-metrics.lock'],
+  ])('keeps the frozen %s matching %s', async (metricsName, lockName) => {
     await expect(
       assertMetricsLock({
-        metricsPath: join(evalPath, 'metrics.md'),
-        lockPath: join(evalPath, 'metrics.lock'),
+        metricsPath: join(evalPath, metricsName),
+        lockPath: join(evalPath, lockName),
       }),
     ).resolves.toBeUndefined();
+  });
+
+  it('holds no owner marker in the frozen sync metrics', async () => {
+    const syncMetricsText = await readFile(
+      join(evalPath, 'sync-metrics.md'),
+      'utf8',
+    );
+    expect(syncMetricsText).not.toContain('OWNER:');
   });
 });

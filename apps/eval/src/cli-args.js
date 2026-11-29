@@ -6,6 +6,9 @@ import {runInspect} from './commands/inspect.js';
 import {runMoviehashReportCommand} from './commands/moviehash-report.js';
 import {runParserTestCommand} from './commands/parser-test.js';
 import {runScoreTablesCommand} from './commands/score-tables.js';
+import {runSyncBakeoffCommand} from './commands/sync-bakeoff.js';
+import {runSyncVerdictsCommand} from './commands/sync-verdicts.js';
+import {SYNC_ENGINE_OPTIONS} from './constants/sync-engine-name.js';
 
 const GLOBAL_OPTIONS = {atlas: {type: 'string'}};
 const SENTENCE_END_PATTERN = /[.!?]?$/;
@@ -23,10 +26,34 @@ const OPTION_CHECKS = {
   'pending-output': ABSOLUTE_PATH_CHECK,
   'parser-labels': ABSOLUTE_PATH_CHECK,
   enrichment: ABSOLUTE_PATH_CHECK,
+  'alass-binary': ABSOLUTE_PATH_CHECK,
+  'lapse-binary': ABSOLUTE_PATH_CHECK,
   'report-date': {
     isValid: optionValue => REPORT_DATE_PATTERN.test(optionValue),
     problem: 'must be YYYY-MM-DD',
   },
+  engine: {
+    isValid: optionValue =>
+      SYNC_ENGINE_OPTIONS.some(({value}) => value === optionValue),
+    problem: `must be one of ${SYNC_ENGINE_OPTIONS.map(({value}) => value).join(', ')}`,
+  },
+};
+
+const SYNC_COMMAND_OPTIONS = {
+  engine: STRING_OPTION,
+  'report-date': STRING_OPTION,
+};
+
+const SYNC_BINARY_OPTIONS = {
+  'alass-binary': STRING_OPTION,
+  'lapse-binary': STRING_OPTION,
+};
+
+const readEngineBinaryOptionNames = commandOptions => {
+  const binaryOption = SYNC_ENGINE_OPTIONS.find(
+    ({value}) => value === commandOptions.engine,
+  )?.binaryOption;
+  return binaryOption ? [binaryOption] : [];
 };
 
 export const EVAL_COMMANDS = {
@@ -58,6 +85,18 @@ export const EVAL_COMMANDS = {
     options: {enrichment: STRING_OPTION, 'report-date': STRING_OPTION},
     run: runMoviehashReportCommand,
   },
+  'sync-bakeoff': {
+    options: SYNC_COMMAND_OPTIONS,
+    optionalOptions: SYNC_BINARY_OPTIONS,
+    readRequiredOptionNames: readEngineBinaryOptionNames,
+    run: runSyncBakeoffCommand,
+  },
+  'sync-verdicts': {
+    options: SYNC_COMMAND_OPTIONS,
+    optionalOptions: SYNC_BINARY_OPTIONS,
+    readRequiredOptionNames: readEngineBinaryOptionNames,
+    run: runSyncVerdictsCommand,
+  },
 };
 
 export class EvalUsageError extends Error {
@@ -82,15 +121,27 @@ const parseCommandArgs = (commandArgs, commandOptions) => {
   }
 };
 
+const assertOptionValue = (optionName, optionValue) => {
+  const {isValid, problem} = OPTION_CHECKS[optionName];
+  if (!isValid(optionValue)) {
+    throw new EvalUsageError(`--${optionName} ${problem}.`);
+  }
+};
+
 const assertCommandOptions = (optionNames, commandOptions) => {
   for (const optionName of optionNames) {
     const optionValue = commandOptions[optionName];
     if (optionValue === undefined) {
       throw new EvalUsageError(`--${optionName} is required.`);
     }
-    const {isValid, problem} = OPTION_CHECKS[optionName];
-    if (!isValid(optionValue)) {
-      throw new EvalUsageError(`--${optionName} ${problem}.`);
+    assertOptionValue(optionName, optionValue);
+  }
+};
+
+const assertOptionalOptions = (optionNames, commandOptions) => {
+  for (const optionName of optionNames) {
+    if (commandOptions[optionName] !== undefined) {
+      assertOptionValue(optionName, commandOptions[optionName]);
     }
   }
 };
@@ -102,19 +153,23 @@ export const parseEvalArgs = argv => {
       `The first argument must be a command: ${Object.keys(EVAL_COMMANDS).join(', ')}.`,
     );
   }
-  const {atlas: atlasRoot, ...commandOptions} = parseCommandArgs(
-    commandArgs,
-    EVAL_COMMANDS[command].options,
-  );
+  const {
+    options,
+    optionalOptions = {},
+    readRequiredOptionNames = () => [],
+  } = EVAL_COMMANDS[command];
+  const {atlas: atlasRoot, ...commandOptions} = parseCommandArgs(commandArgs, {
+    ...options,
+    ...optionalOptions,
+  });
   if (atlasRoot === undefined) {
     throw new EvalUsageError('--atlas is required.');
   }
   if (!isAbsolute(atlasRoot)) {
     throw new EvalUsageError('--atlas must be an absolute path.');
   }
-  assertCommandOptions(
-    Object.keys(EVAL_COMMANDS[command].options),
-    commandOptions,
-  );
+  assertCommandOptions(Object.keys(options), commandOptions);
+  assertCommandOptions(readRequiredOptionNames(commandOptions), commandOptions);
+  assertOptionalOptions(Object.keys(optionalOptions), commandOptions);
   return {command, atlasRoot, commandOptions};
 };

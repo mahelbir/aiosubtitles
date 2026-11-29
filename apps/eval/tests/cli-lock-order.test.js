@@ -51,11 +51,14 @@ describe('runEvalCli metrics lock', () => {
 
   it('reads no corpus file before the lock check settles', async () => {
     let readsBeforeSettle = null;
-    vi.mocked(assertMetricsLock).mockImplementationOnce(async () => {
+    const settleLateWithMismatch = async () => {
       await new Promise(resolve => setTimeout(resolve, 20));
       readsBeforeSettle = readPathsUnder(ATLAS_FIXTURE_ROOT);
       throw new MetricsLockError();
-    });
+    };
+    vi.mocked(assertMetricsLock)
+      .mockImplementationOnce(settleLateWithMismatch)
+      .mockImplementationOnce(settleLateWithMismatch);
     await expect(
       runEvalCli({
         argv: ['inspect', '--atlas', ATLAS_FIXTURE_ROOT],
@@ -74,6 +77,17 @@ describe('runEvalCli metrics lock', () => {
     expect(assertMetricsLock).toHaveBeenCalledWith({
       metricsPath: join(EVAL_ROOT, 'metrics.md'),
       lockPath: join(EVAL_ROOT, 'metrics.lock'),
+    });
+  });
+
+  it('checks the committed sync metrics pair of the eval app', async () => {
+    await runEvalCli({
+      argv: ['inspect', '--atlas', MISSING_ATLAS_ROOT],
+      writeLine: () => {},
+    }).catch(() => {});
+    expect(assertMetricsLock).toHaveBeenCalledWith({
+      metricsPath: join(EVAL_ROOT, 'sync-metrics.md'),
+      lockPath: join(EVAL_ROOT, 'sync-metrics.lock'),
     });
   });
 });

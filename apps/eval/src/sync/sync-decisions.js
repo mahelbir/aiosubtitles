@@ -1,0 +1,90 @@
+import {orderBy} from 'es-toolkit';
+import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-fit.js';
+import {divideOrNull, normalizeScore} from '../metrics/metric-math.js';
+
+export const CONFIDENT_WRONG_SHARE_MAX = 0.02;
+export const ENGINE_TIE_GAP_MIN = 0.02;
+
+const THRESHOLD_GRID_AXES = [
+  {fieldName: 'coverage', fieldValues: [0.8, 0.84, 0.88]},
+  {fieldName: 'meanGroupCost', fieldValues: [2.0, 2.35, 2.7]},
+  {fieldName: 'residualP90Ms', fieldValues: [350, 500, 750]},
+];
+
+const toSetName = thresholds =>
+  `coverage ${thresholds.coverage}, cost ${thresholds.meanGroupCost}, p90 ${thresholds.residualP90Ms} ms`;
+
+const expandGrid = (axes, thresholds) => {
+  if (axes.length === 0) {
+    return [thresholds];
+  }
+  const [{fieldName, fieldValues}, ...otherAxes] = axes;
+  return fieldValues.flatMap(fieldValue =>
+    expandGrid(otherAxes, {...thresholds, [fieldName]: fieldValue}),
+  );
+};
+
+export const SYNC_FIT_THRESHOLD_GRID = Object.freeze(
+  expandGrid(THRESHOLD_GRID_AXES, SUBTITLE_SYNC_FIT_THRESHOLDS).map(
+    (thresholds, gridIndex) => ({
+      setName: toSetName(thresholds),
+      gridIndex,
+      changedFieldCount: THRESHOLD_GRID_AXES.filter(
+        ({fieldName}) =>
+          thresholds[fieldName] !== SUBTITLE_SYNC_FIT_THRESHOLDS[fieldName],
+      ).length,
+      thresholds,
+    }),
+  ),
+);
+
+export const readConfidentWrongShare = ({syncedCount, confidentWrongCount}) =>
+  divideOrNull(confidentWrongCount, syncedCount);
+
+const isConfidentWrongAccepted = setResult => {
+  const confidentWrongShare = readConfidentWrongShare(setResult);
+  return (
+    confidentWrongShare !== null &&
+    normalizeScore(confidentWrongShare) <= CONFIDENT_WRONG_SHARE_MAX
+  );
+};
+
+export const pickAcceptedThresholdSet = setResults =>
+  orderBy(
+    setResults.filter(isConfidentWrongAccepted),
+    [
+      'syncedCount',
+      'confidentWrongCount',
+      'changedFieldCount',
+      setResult => setResults.indexOf(setResult),
+    ],
+    ['desc', 'asc', 'asc', 'asc'],
+  )[0] ?? null;
+
+export const isTierShipped = tierResult =>
+  isConfidentWrongAccepted(tierResult) && tierResult.addedCount > 0;
+
+const isEngineTied = (leader, challenger) =>
+  normalizeScore(leader.primaryScore - challenger.primaryScore) <
+  Math.max(ENGINE_TIE_GAP_MIN, leader.runSpread, challenger.runSpread);
+
+export const pickSyncEngine = engineSummaries => {
+  const rankedSummaries = orderBy(
+    engineSummaries,
+    ['primaryScore', 'engineName'],
+    ['desc', 'asc'],
+  );
+  const [leader] = rankedSummaries;
+  if (leader === undefined) {
+    return {winnerEngineName: null, rankedSummaries};
+  }
+  const [winner] = orderBy(
+    rankedSummaries.filter(
+      engineSummary =>
+        engineSummary === leader || isEngineTied(leader, engineSummary),
+    ),
+    ['over1sShare', 'confidentWrongCount', 'medianJobMs', 'primaryScore'],
+    ['asc', 'asc', 'asc', 'desc'],
+  );
+  return {winnerEngineName: winner.engineName, rankedSummaries};
+};
