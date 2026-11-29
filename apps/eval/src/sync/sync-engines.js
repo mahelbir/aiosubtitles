@@ -1,20 +1,12 @@
-import {alignCuesEngine} from '@repo/subtitle-core/sync/align-cues.js';
-import {SyncEngineName} from '../constants/sync-engine-name.js';
+import {getSubtitleSyncEngine} from '@repo/tooling/subtitle-sync/subtitle-sync-engines.js';
+import {SYNC_ENGINE_OPTIONS} from '../constants/sync-engine-options.js';
 
-const TOOLING_ENGINES_MODULE =
-  '@repo/tooling/subtitle-sync/subtitle-sync-engines.js';
-
-export const loadSyncEngine = async commandOptions => {
-  const engineName = commandOptions.engine;
-  if (engineName === SyncEngineName.OWN_SPLIT) {
-    return alignCuesEngine;
-  }
-  const {getSubtitleSyncEngine} = await import(TOOLING_ENGINES_MODULE);
-  return getSubtitleSyncEngine({
-    engine: engineName,
-    binaryPaths: {
-      [SyncEngineName.ALASS]: commandOptions['alass-binary'],
-      [SyncEngineName.LAPSE]: commandOptions['lapse-binary'],
-    },
+export const loadSyncEngine = commandOptions =>
+  getSubtitleSyncEngine({
+    engine: commandOptions.engine,
+    binaryPaths: Object.fromEntries(
+      SYNC_ENGINE_OPTIONS.filter(({binaryOption}) => binaryOption !== null).map(
+        ({value, binaryOption}) => [value, commandOptions[binaryOption]],
+      ),
+    ),
   });
-};

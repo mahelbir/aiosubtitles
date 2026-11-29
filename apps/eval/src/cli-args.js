@@ -8,7 +8,7 @@ import {runParserTestCommand} from './commands/parser-test.js';
 import {runScoreTablesCommand} from './commands/score-tables.js';
 import {runSyncBakeoffCommand} from './commands/sync-bakeoff.js';
 import {runSyncVerdictsCommand} from './commands/sync-verdicts.js';
-import {SYNC_ENGINE_OPTIONS} from './constants/sync-engine-name.js';
+import {SYNC_ENGINE_OPTIONS} from './constants/sync-engine-options.js';
 
 const GLOBAL_OPTIONS = {atlas: {type: 'string'}};
 const SENTENCE_END_PATTERN = /[.!?]?$/;

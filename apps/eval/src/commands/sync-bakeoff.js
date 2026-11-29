@@ -214,8 +214,8 @@ export const runSyncBakeoffCommand = async ({
 }) => {
   const reportDate = commandOptions['report-date'];
   const engineName = commandOptions.engine;
-  const [engine, videos, runFingerprint, privateValues] = await Promise.all([
-    loadSyncEngine(commandOptions),
+  const engine = loadSyncEngine(commandOptions);
+  const [videos, runFingerprint, privateValues] = await Promise.all([
     readSyncVideos({atlasRoot, codenames}),
     readRunFingerprint(atlasRoot, {metricsPath: SYNC_METRICS_PATH}),
     readReportPrivateValues({atlasRoot, codenames}),
