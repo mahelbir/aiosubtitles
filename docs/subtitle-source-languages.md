@@ -18,11 +18,11 @@ fact marked _inferred_ was read from the docs or the code but not seen in a live
 ## How the search decides
 
 Each client declares the languages it serves (a fixed list, or any language) and the video types it serves (movie,
-series, anime). One check in `apps/api/src/lib/subtitle-search/search-subtitle-source.js` runs before every search,
-including the background refresh of a stale cache entry. It sends nothing when the video type is not served or when
-none of the user's languages is served; otherwise it passes the client only the served languages. A video is anime
-when its id is a Kitsu id. A fixed list is declared only for the language-specific sites: AniSub, AltyazıDB, Jimaku,
-BetaSeries, Stremio Community Subtitles and TVsubtitles. Every other site is asked in any language.
+series, anime). One check in `apps/api/src/lib/subtitle-search/search-subtitle-source.js` runs before every search.
+It sends nothing when the video type is not served or when none of the user's languages is served; otherwise it passes
+the client only the served languages. A video is anime when its id is a Kitsu id. A fixed list is declared only for
+the language-specific sites: AniSub, AltyazıDB, Jimaku, BetaSeries, Stremio Community Subtitles and TVsubtitles. Every
+other site is asked in any language.
 
 ## Single-language and few-language sources
 

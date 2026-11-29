@@ -56,15 +56,13 @@ function getDbCredentialCheck(key) {
   );
 }
 
-function getSubtitleSearchCacheCheck() {
+function getCandidateStoreCheck() {
   return getCrossFieldCheck(
-    ['SUBTITLE_SEARCH_CACHE_FRESH_TTL', 'SUBTITLE_SEARCH_CACHE_STALE_TTL'],
-    env =>
-      env.SUBTITLE_SEARCH_CACHE_STALE_TTL >=
-      env.SUBTITLE_SEARCH_CACHE_FRESH_TTL,
+    ['SUBTITLE_SEARCH_CACHE_TTL', 'SUBTITLE_CANDIDATE_STORE_TTL'],
+    env => env.SUBTITLE_CANDIDATE_STORE_TTL >= env.SUBTITLE_SEARCH_CACHE_TTL,
     {
-      message: 'Must be at least SUBTITLE_SEARCH_CACHE_FRESH_TTL',
-      path: ['SUBTITLE_SEARCH_CACHE_STALE_TTL'],
+      message: 'Must be at least SUBTITLE_SEARCH_CACHE_TTL',
+      path: ['SUBTITLE_CANDIDATE_STORE_TTL'],
     },
   );
 }
@@ -170,11 +168,11 @@ export function getEnvSchema({appPath}) {
       .min(SUBTITLE_SEARCH_DEADLINE_MIN)
       .max(SUBTITLE_SEARCH_DEADLINE_MAX)
       .default(7000),
-    SUBTITLE_SEARCH_CACHE_FRESH_TTL: ttlField.default(21600),
-    SUBTITLE_SEARCH_CACHE_STALE_TTL: positiveIntField.default(2592000),
+    SUBTITLE_SEARCH_CACHE_TTL: positiveIntField.default(3600),
     SUBTITLE_BACKGROUND_RATE_SHARE: shareField.default(0.5),
     SUBTITLE_BACKGROUND_QUOTA_SHARE: shareField.default(0.5),
     SUBTITLE_BACKGROUND_CANDIDATE_MAX: positiveIntField.default(3),
+    SUBTITLE_CANDIDATE_STORE_TTL: positiveIntField.default(2592000),
     SUBTITLE_FILE_STORE_TTL: positiveIntField.default(2592000),
     SUBTITLE_FILE_STORE_SIZE_MAX: byteSizeField.prefault('1gb'),
     USER_CONFIG_CACHE_TTL: ttlField.default(60),
@@ -185,7 +183,7 @@ export function getEnvSchema({appPath}) {
     .check(
       getDbCredentialCheck('DB_USER'),
       getDbCredentialCheck('DB_PASS'),
-      getSubtitleSearchCacheCheck(),
+      getCandidateStoreCheck(),
     )
     .overwrite(fillBundledDbCredentials);
 }

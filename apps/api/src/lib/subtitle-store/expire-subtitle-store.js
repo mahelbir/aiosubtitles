@@ -18,20 +18,23 @@ const toSubtitleIds = subtitleFiles =>
 export async function expireSubtitleStore({
   now,
   signal,
-  subtitleSearchCacheStaleTtl,
+  subtitleCandidateStoreTtl,
   subtitleFileStoreTtl,
   subtitleFileStoreSizeMax,
 }) {
-  const staleCutoff = toCutoff(now, subtitleSearchCacheStaleTtl);
+  const candidateCutoff = toCutoff(now, subtitleCandidateStoreTtl);
   const [expiredCandidateCount, expiredFileCount] = await Promise.all([
-    expireVideoCandidates(staleCutoff, signal),
+    expireVideoCandidates(candidateCutoff, signal),
     expireSubtitleFiles(toCutoff(now, subtitleFileStoreTtl), signal),
   ]);
   const trimmedFileCount = await trimSubtitleFileStore(
     subtitleFileStoreSizeMax,
     signal,
   );
-  const deletedSubtitleCount = await deleteOrphanSubtitles(staleCutoff, signal);
+  const deletedSubtitleCount = await deleteOrphanSubtitles(
+    candidateCutoff,
+    signal,
+  );
   return {
     expiredCandidateCount,
     expiredFileCount,

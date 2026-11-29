@@ -112,50 +112,27 @@ async function runSubtitleSourceSearch({
   if (candidateCredentials.length === 0) {
     return [];
   }
+  const missingSearches = languageSearches.filter(
+    (_, languageIndex) => searchCacheEntries[languageIndex] === null,
+  );
   if (!isQueryResolved(searchQuery)) {
     return searchUnresolvedLanguages({
       client,
       searchQuery,
       candidateCredentials,
       readNowMs,
-      unsettledSearches: languageSearches.filter(
-        (_, languageIndex) =>
-          searchCacheEntries[languageIndex]?.isFresh !== true,
-      ),
+      unsettledSearches: missingSearches,
     });
   }
-  const staleSearches = languageSearches.filter(
-    (_, languageIndex) => searchCacheEntries[languageIndex]?.isFresh === false,
-  );
-  const missingSearches = languageSearches.filter(
-    (_, languageIndex) => searchCacheEntries[languageIndex] === null,
-  );
-  const [staleLocks, missingLocks] = await Promise.all([
-    acquireSearchLocks(staleSearches),
-    acquireSearchLocks(missingSearches),
-  ]);
-  const [wonStaleLocks, wonMissingLocks] = await Promise.all([
-    keepUnsettledLocks(staleLocks, nowMs),
-    keepUnsettledLocks(missingLocks, nowMs),
-  ]);
-  const liveOptions = {
-    client,
-    searchQuery,
-    candidateCredentials,
-    nowMs,
-    readNowMs,
-  };
-  if (wonStaleLocks.lockedSearches.length > 0) {
-    void trackPending(
-      runLiveSearch({
-        ...liveOptions,
-        lockedSearches: wonStaleLocks.lockedSearches,
-      }),
-    );
-  }
+  const missingLocks = await acquireSearchLocks(missingSearches);
+  const wonMissingLocks = await keepUnsettledLocks(missingLocks, nowMs);
   const [liveHits] = await Promise.all([
     runLiveSearch({
-      ...liveOptions,
+      client,
+      searchQuery,
+      candidateCredentials,
+      nowMs,
+      readNowMs,
       lockedSearches: wonMissingLocks.lockedSearches,
     }),
     waitForLockedSearches(
@@ -239,8 +216,7 @@ async function keepUnsettledLocks(searchLocks, nowMs) {
     wonSearches.map(({searchCacheParts}) => searchCacheParts),
     nowMs,
   );
-  const isSettled = languageIndex =>
-    searchCacheEntries[languageIndex]?.isFresh === true;
+  const isSettled = languageIndex => searchCacheEntries[languageIndex] !== null;
   await releaseSearchLocks(
     wonSearches.filter((_, languageIndex) => isSettled(languageIndex)),
   );

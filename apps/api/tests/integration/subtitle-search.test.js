@@ -48,7 +48,7 @@ import {readCredentialStatuses} from '../helpers/user-config-factories.js';
 
 const SUBTITLE_SOURCE = SubtitleSource.THESUBTITLEDB;
 const NOW_MS = Date.UTC(2026, 10, 18, 12, 0, 0);
-const STALE_MS = NOW_MS + config.subtitleSearchCacheFreshTtl * 1000 + 1;
+const EXPIRED_MS = NOW_MS + config.subtitleSearchCacheTtl * 1000;
 const BUDGET_WINDOW_MS = 60000;
 const BUDGET_WINDOW = Math.floor(NOW_MS / BUDGET_WINDOW_MS);
 const RETRY_AFTER_MS = 120000;
@@ -68,6 +68,15 @@ const credentialBudget = {
 
 function makeTurkishQuery(overrides = {}) {
   return makeSearchQuery({languageCodes: ['tur'], ...overrides});
+}
+
+function searchTurkishAt(client, nowMs) {
+  return searchSubtitleSource({
+    client,
+    searchQuery: makeTurkishQuery(),
+    ...WITHOUT_CREDENTIALS,
+    nowMs,
+  });
 }
 
 function makeApiKeyCredential(apiKey) {
@@ -198,57 +207,71 @@ describe('searchSubtitleSource', () => {
     ]);
   });
 
-  it('answers stale hits and refreshes once in the background', async () => {
-    const staleHit = makeSubtitleSourceHit();
-    const refreshedHit = makeSubtitleSourceHit();
+  it('searches live once the cache window closes and answers the new hits', async () => {
+    const oldHit = makeSubtitleSourceHit();
+    const newHit = makeSubtitleSourceHit();
     const client = createFixtureSubtitleSourceClient({
       searchSubtitles: vi
         .fn()
-        .mockResolvedValueOnce([staleHit])
-        .mockResolvedValue([refreshedHit]),
+        .mockResolvedValueOnce([oldHit])
+        .mockResolvedValue([newHit]),
     });
-    const searchQuery = makeTurkishQuery();
 
-    await searchSubtitleSource({
-      client,
-      searchQuery,
-      ...WITHOUT_CREDENTIALS,
-      nowMs: NOW_MS,
-    });
-    const staleAnswers = await Promise.all([
-      searchSubtitleSource({
-        client,
-        searchQuery,
-        ...WITHOUT_CREDENTIALS,
-        nowMs: STALE_MS,
-      }),
-      searchSubtitleSource({
-        client,
-        searchQuery,
-        ...WITHOUT_CREDENTIALS,
-        nowMs: STALE_MS,
-      }),
-    ]);
-    await drainPendingSearches();
+    await searchTurkishAt(client, NOW_MS);
+    const expiredHits = await searchTurkishAt(client, EXPIRED_MS);
 
-    expect(staleAnswers).toEqual([[], []]);
+    expect(expiredHits).toEqual([newHit]);
     expect(client.searchSubtitles).toHaveBeenCalledTimes(2);
-    expect(
-      await Subtitle.count({where: {siteFileId: refreshedHit.siteFileId}}),
-    ).toBe(1);
+    expect(await Subtitle.count({where: {siteFileId: newHit.siteFileId}})).toBe(
+      1,
+    );
     expect(
       JSON.parse(
         await redis.get(
           `subtitle-search-cache:v1:${SUBTITLE_SOURCE}:tt0111161:tur`,
         ),
       ),
-    ).toEqual({searchFetchedAt: STALE_MS});
-    await searchSubtitleSource({
-      client,
-      searchQuery,
-      ...WITHOUT_CREDENTIALS,
-      nowMs: STALE_MS,
+    ).toEqual({searchFetchedAt: EXPIRED_MS});
+    await searchTurkishAt(client, EXPIRED_MS);
+    expect(client.searchSubtitles).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the cache entry until its last millisecond', async () => {
+    const client = createFixtureSubtitleSourceClient({
+      searchSubtitles: vi.fn(async () => [makeSubtitleSourceHit()]),
     });
+
+    await searchTurkishAt(client, NOW_MS);
+    const cachedHits = await searchTurkishAt(client, EXPIRED_MS - 1);
+
+    expect(cachedHits).toEqual([]);
+    expect(client.searchSubtitles).toHaveBeenCalledOnce();
+  });
+
+  it('searches a source once for two concurrent requests on an expired entry', async () => {
+    const newHit = makeSubtitleSourceHit();
+    const sourceAnswer = Promise.withResolvers();
+    const client = createFixtureSubtitleSourceClient({
+      searchSubtitles: vi
+        .fn()
+        .mockResolvedValueOnce([makeSubtitleSourceHit()])
+        .mockImplementation(() => sourceAnswer.promise),
+    });
+
+    await searchTurkishAt(client, NOW_MS);
+    const expiredSearches = [
+      searchTurkishAt(client, EXPIRED_MS),
+      searchTurkishAt(client, EXPIRED_MS),
+    ];
+    await vi.waitFor(() => {
+      expect(client.searchSubtitles).toHaveBeenCalledTimes(2);
+    });
+    sourceAnswer.resolve([newHit]);
+    const answers = await Promise.all(expiredSearches);
+
+    expect(
+      answers.toSorted((left, right) => right.length - left.length),
+    ).toEqual([[newHit], []]);
     expect(client.searchSubtitles).toHaveBeenCalledTimes(2);
   });
 
@@ -267,21 +290,21 @@ describe('searchSubtitleSource', () => {
       hasConfiguredCredential: true,
       nowMs: NOW_MS,
     });
-    const staleHits = await searchSubtitleSource({
+    const expiredHits = await searchSubtitleSource({
       client,
       searchQuery: makeTurkishQuery(),
       ...WITHOUT_CREDENTIALS,
-      nowMs: STALE_MS,
+      nowMs: EXPIRED_MS,
     });
     const missingHits = await searchSubtitleSource({
       client,
       searchQuery: makeSearchQuery({languageCodes: ['eng']}),
       ...WITHOUT_CREDENTIALS,
-      nowMs: STALE_MS,
+      nowMs: EXPIRED_MS,
     });
     await drainPendingSearches();
 
-    expect(staleHits).toEqual([]);
+    expect(expiredHits).toEqual([]);
     expect(missingHits).toEqual([]);
     expect(client.searchSubtitles).toHaveBeenCalledTimes(1);
   });
@@ -1439,6 +1462,22 @@ describe('a live search and its stored hits', () => {
     await drainPendingSearches();
 
     expect(client.searchSubtitles).toHaveBeenCalledTimes(1);
+  });
+
+  it('searches an unresolved query again once its entry expires', async () => {
+    const client = createFixtureSubtitleSourceClient({
+      searchSubtitles: vi.fn(async () => [makeSubtitleSourceHit()]),
+    });
+
+    await searchTurkishAt(client, NOW_MS);
+    await searchSubtitleSource({
+      client,
+      searchQuery: makeTurkishQuery({isCatalogResolved: false}),
+      ...WITHOUT_CREDENTIALS,
+      nowMs: EXPIRED_MS,
+    });
+
+    expect(client.searchSubtitles).toHaveBeenCalledTimes(2);
   });
 });
 

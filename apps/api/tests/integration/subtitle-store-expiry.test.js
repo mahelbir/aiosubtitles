@@ -26,7 +26,7 @@ const daysAgo = dayCount => new Date(NOW.getTime() - dayCount * DAY_MS);
 function expire(options = {}) {
   return expireSubtitleStore({
     now: NOW,
-    subtitleSearchCacheStaleTtl: STORE_TTL,
+    subtitleCandidateStoreTtl: STORE_TTL,
     subtitleFileStoreTtl: STORE_TTL,
     subtitleFileStoreSizeMax: UNCAPPED_STORE_SIZE,
     ...options,

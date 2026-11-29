@@ -45,13 +45,9 @@ export async function readSearchCacheEntries(searchCachePartsList, nowMs) {
     }
     const searchCacheEntry = JSON.parse(storedEntry);
     const entryAgeMs = nowMs - searchCacheEntry.searchFetchedAt;
-    if (entryAgeMs >= config.subtitleSearchCacheStaleTtl * 1000) {
-      return null;
-    }
-    return {
-      ...searchCacheEntry,
-      isFresh: entryAgeMs < config.subtitleSearchCacheFreshTtl * 1000,
-    };
+    return entryAgeMs < config.subtitleSearchCacheTtl * 1000
+      ? searchCacheEntry
+      : null;
   });
 }
 
@@ -62,7 +58,7 @@ export async function writeSearchCacheEntries(searchCachePartsList, nowMs) {
       `${SEARCH_CACHE_PREFIX}${searchCacheParts}`,
       JSON.stringify({searchFetchedAt: nowMs}),
       'EX',
-      config.subtitleSearchCacheStaleTtl,
+      config.subtitleSearchCacheTtl,
     );
   }
   await pipeline.exec();

@@ -183,11 +183,11 @@ describe('the subtitle service keys', () => {
   it('fall back to their defaults when left unset', () => {
     expect(parseEnv({}).data).toMatchObject({
       SUBTITLE_SEARCH_DEADLINE: 7000,
-      SUBTITLE_SEARCH_CACHE_FRESH_TTL: 21600,
-      SUBTITLE_SEARCH_CACHE_STALE_TTL: 2592000,
+      SUBTITLE_SEARCH_CACHE_TTL: 3600,
       SUBTITLE_BACKGROUND_RATE_SHARE: 0.5,
       SUBTITLE_BACKGROUND_QUOTA_SHARE: 0.5,
       SUBTITLE_BACKGROUND_CANDIDATE_MAX: 3,
+      SUBTITLE_CANDIDATE_STORE_TTL: 2592000,
       SUBTITLE_FILE_STORE_TTL: 2592000,
       SUBTITLE_FILE_STORE_SIZE_MAX: 1073741824,
       USER_CONFIG_CACHE_TTL: 60,
@@ -212,6 +212,8 @@ describe('the subtitle service keys', () => {
     ['SUBTITLE_FILE_STORE_SIZE_MAX', '1.5'],
     ['SUBTITLE_FILE_STORE_SIZE_MAX', 'lots'],
     ['SUBTITLE_FILE_STORE_TTL', '0'],
+    ['SUBTITLE_CANDIDATE_STORE_TTL', '0'],
+    ['SUBTITLE_SEARCH_CACHE_TTL', '0'],
   ])('refuse %s set to %s, so the boot fails', (envKey, envValue) => {
     const {success, error} = parseEnv({[envKey]: envValue});
     expect(success).toBe(false);
@@ -238,23 +240,28 @@ describe('the subtitle service keys', () => {
     });
   });
 
-  it('refuse a stale search cache that ends before the fresh one', () => {
-    const {success, error} = parseEnv({SUBTITLE_SEARCH_CACHE_STALE_TTL: '10'});
-    expect(success).toBe(false);
-    expect(error.issues.map(issue => issue.path)).toEqual([
-      ['SUBTITLE_SEARCH_CACHE_STALE_TTL'],
-    ]);
-  });
-
-  it('refuse a stale search cache of zero seconds, even beside a zero fresh one', () => {
+  it('refuse a candidate store that ends before the search cache', () => {
     const {success, error} = parseEnv({
-      SUBTITLE_SEARCH_CACHE_FRESH_TTL: '0',
-      SUBTITLE_SEARCH_CACHE_STALE_TTL: '0',
+      SUBTITLE_SEARCH_CACHE_TTL: '7200',
+      SUBTITLE_CANDIDATE_STORE_TTL: '3600',
     });
     expect(success).toBe(false);
     expect(error.issues.map(issue => issue.path)).toEqual([
-      ['SUBTITLE_SEARCH_CACHE_STALE_TTL'],
+      ['SUBTITLE_CANDIDATE_STORE_TTL'],
     ]);
+  });
+
+  it('read no retired search cache key, keeping the default', () => {
+    const retiredEnv = {
+      SUBTITLE_SEARCH_CACHE_FRESH_TTL: '60',
+      SUBTITLE_SEARCH_CACHE_STALE_TTL: '120',
+    };
+    const {data} = parseEnv(retiredEnv);
+
+    expect(data).toMatchObject({SUBTITLE_SEARCH_CACHE_TTL: 3600});
+    for (const retiredKey of Object.keys(retiredEnv)) {
+      expect(data).not.toHaveProperty(retiredKey);
+    }
   });
 
   it.each([
@@ -304,11 +311,11 @@ describe('the subtitle service keys', () => {
     expect(Object.keys(config)).toEqual(
       expect.arrayContaining([
         'subtitleSearchDeadline',
-        'subtitleSearchCacheFreshTtl',
-        'subtitleSearchCacheStaleTtl',
+        'subtitleSearchCacheTtl',
         'subtitleBackgroundRateShare',
         'subtitleBackgroundQuotaShare',
         'subtitleBackgroundCandidateMax',
+        'subtitleCandidateStoreTtl',
         'subtitleFileStoreTtl',
         'subtitleFileStoreSizeMax',
         'userConfigCacheTtl',
@@ -320,11 +327,11 @@ describe('the subtitle service keys', () => {
   describe('when each key holds a value of its own', () => {
     const distinctEnv = {
       SUBTITLE_SEARCH_DEADLINE: '1001',
-      SUBTITLE_SEARCH_CACHE_FRESH_TTL: '1002',
-      SUBTITLE_SEARCH_CACHE_STALE_TTL: '1003',
+      SUBTITLE_SEARCH_CACHE_TTL: '1002',
       SUBTITLE_BACKGROUND_RATE_SHARE: '0.11',
       SUBTITLE_BACKGROUND_QUOTA_SHARE: '0.12',
       SUBTITLE_BACKGROUND_CANDIDATE_MAX: '1006',
+      SUBTITLE_CANDIDATE_STORE_TTL: '1009',
       SUBTITLE_FILE_STORE_TTL: '1007',
       SUBTITLE_FILE_STORE_SIZE_MAX: '1008',
       USER_CONFIG_CACHE_TTL: '1004',
@@ -347,11 +354,11 @@ describe('the subtitle service keys', () => {
 
       expect(distinctConfig).toMatchObject({
         subtitleSearchDeadline: 1001,
-        subtitleSearchCacheFreshTtl: 1002,
-        subtitleSearchCacheStaleTtl: 1003,
+        subtitleSearchCacheTtl: 1002,
         subtitleBackgroundRateShare: 0.11,
         subtitleBackgroundQuotaShare: 0.12,
         subtitleBackgroundCandidateMax: 1006,
+        subtitleCandidateStoreTtl: 1009,
         subtitleFileStoreTtl: 1007,
         subtitleFileStoreSizeMax: 1008,
         userConfigCacheTtl: 1004,

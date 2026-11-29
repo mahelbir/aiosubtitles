@@ -5,7 +5,7 @@ import {expireSubtitleStore} from '../lib/subtitle-store/expire-subtitle-store.j
 
 const SUBTITLE_STORE_EXPIRY_DELAY_MS = 3600000;
 const SUBTITLE_STORE_EXPIRY_SETTINGS = [
-  'subtitleSearchCacheStaleTtl',
+  'subtitleCandidateStoreTtl',
   'subtitleFileStoreTtl',
   'subtitleFileStoreSizeMax',
 ];

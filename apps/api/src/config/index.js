@@ -85,11 +85,11 @@ export const config = deepFreeze({
   redisDb: env.REDIS_DB,
 
   subtitleSearchDeadline: env.SUBTITLE_SEARCH_DEADLINE,
-  subtitleSearchCacheFreshTtl: env.SUBTITLE_SEARCH_CACHE_FRESH_TTL,
-  subtitleSearchCacheStaleTtl: env.SUBTITLE_SEARCH_CACHE_STALE_TTL,
+  subtitleSearchCacheTtl: env.SUBTITLE_SEARCH_CACHE_TTL,
   subtitleBackgroundRateShare: env.SUBTITLE_BACKGROUND_RATE_SHARE,
   subtitleBackgroundQuotaShare: env.SUBTITLE_BACKGROUND_QUOTA_SHARE,
   subtitleBackgroundCandidateMax: env.SUBTITLE_BACKGROUND_CANDIDATE_MAX,
+  subtitleCandidateStoreTtl: env.SUBTITLE_CANDIDATE_STORE_TTL,
   subtitleFileStoreTtl: env.SUBTITLE_FILE_STORE_TTL,
   subtitleFileStoreSizeMax: env.SUBTITLE_FILE_STORE_SIZE_MAX,
   userConfigCacheTtl: env.USER_CONFIG_CACHE_TTL,

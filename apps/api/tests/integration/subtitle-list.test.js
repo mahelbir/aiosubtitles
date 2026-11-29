@@ -1376,7 +1376,7 @@ describe('the subtitle list pack entries', () => {
     );
     await expireSubtitleStore({
       now: new Date(),
-      subtitleSearchCacheStaleTtl: STORE_TTL,
+      subtitleCandidateStoreTtl: STORE_TTL,
       subtitleFileStoreTtl: STORE_TTL,
       subtitleFileStoreSizeMax: Number.MAX_SAFE_INTEGER,
     });
