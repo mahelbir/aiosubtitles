@@ -7,6 +7,7 @@ import {
   EVAL_SOURCE_TREE_PATH,
   METRICS_PATH,
   SUBTITLE_CORE_SOURCE_TREE_PATH,
+  SYNC_ENGINE_SOURCE_TREE_PATH,
 } from '../eval-paths.js';
 import {readJsonFile} from '../json-file.js';
 import {computeMetricsDigest} from '../metrics-lock.js';
@@ -14,6 +15,7 @@ import {computeMetricsDigest} from '../metrics-lock.js';
 const SOURCE_TREE_PATHS = [
   EVAL_SOURCE_TREE_PATH,
   SUBTITLE_CORE_SOURCE_TREE_PATH,
+  SYNC_ENGINE_SOURCE_TREE_PATH,
 ];
 
 const readCommittedTree = (repositoryRoot, treePath) =>
@@ -48,6 +50,10 @@ export const getCodeFingerprint = ({repositoryRoot = EVAL_APP_ROOT} = {}) => ({
   subtitleCoreSourceTree: readCommittedTree(
     repositoryRoot,
     SUBTITLE_CORE_SOURCE_TREE_PATH,
+  ),
+  syncEngineSourceTree: readCommittedTree(
+    repositoryRoot,
+    SYNC_ENGINE_SOURCE_TREE_PATH,
   ),
   hasUncommittedChanges:
     runGit(repositoryRoot, [

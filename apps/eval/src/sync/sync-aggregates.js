@@ -6,9 +6,8 @@ import {
   summarizeDefinedMean,
 } from '../metrics/metric-math.js';
 import {readConfidentWrongShare} from './sync-decisions.js';
-import {summarizeLineErrors} from './score-retimed.js';
-
-const P90_SHARE = 0.9;
+import {readFirstEngineError} from './run-sync-job.js';
+import {P90_SHARE, summarizeLineErrors} from './score-retimed.js';
 
 export const SYNC_RUN_METRIC_FIELDS = Object.freeze([
   'within350Share',
@@ -56,6 +55,30 @@ export const summarizeSyncJobs = syncJobs => {
       divideOrNull(counts.wrongCount, counts.jobCount),
     ),
     confidentWrongShare: normalizeOrNull(readConfidentWrongShare(counts)),
+    firstEngineErrorMessage: readFirstEngineError(syncJobs),
+  };
+};
+
+const DEGRADED_FIT_DROP_MIN = 0.02;
+
+const readRetimedWithin350Share = syncJob =>
+  summarizeLineErrors(syncJob.matches).within350Share;
+
+const hasDefinedFitShares = syncJob =>
+  syncJob.originalWithin350Share !== null &&
+  readRetimedWithin350Share(syncJob) !== null;
+
+export const isDegradedFit = syncJob =>
+  hasDefinedFitShares(syncJob) &&
+  normalizeScore(
+    syncJob.originalWithin350Share - readRetimedWithin350Share(syncJob),
+  ) > DEGRADED_FIT_DROP_MIN;
+
+export const summarizeDegradedFits = fitsJobs => {
+  const definedFitsJobs = fitsJobs.filter(hasDefinedFitShares);
+  return {
+    fitsJobCount: definedFitsJobs.length,
+    degradedFitCount: countMatching(definedFitsJobs, isDegradedFit),
   };
 };
 

@@ -3,7 +3,7 @@ import {ExpectedClass} from '../constants/expected-class.js';
 import {SyncReferenceMode} from '../constants/sync-reference-mode.js';
 import {readReportPrivateValues} from '../corpus/private-values.js';
 import {REPORTS_DIR, SYNC_METRICS_PATH} from '../eval-paths.js';
-import {countMatching, divideOrNull} from '../metrics/metric-math.js';
+import {divideOrNull} from '../metrics/metric-math.js';
 import {readRunFingerprint} from '../report/fingerprint.js';
 import {
   formatScore,
@@ -12,12 +12,20 @@ import {
 } from '../report/format-cells.js';
 import {writeReport} from '../report/write-report.js';
 import {listJobCandidates, readSyncVideos} from '../sync/read-sync-videos.js';
-import {judgeSyncJob, runSyncJob} from '../sync/run-sync-job.js';
 import {
-  isTierShipped,
+  assertSyncRunScored,
+  judgeSyncJob,
+  runSyncJob,
+} from '../sync/run-sync-job.js';
+import {
+  countVerdicts,
+  isGoodSyncResult,
   pickAcceptedThresholdSet,
+  pickShippedTierThreeMin,
   readConfidentWrongShare,
+  summarizeTier,
   SYNC_FIT_THRESHOLD_GRID,
+  toSyncJobKey,
 } from '../sync/sync-decisions.js';
 import {loadSyncEngine} from '../sync/sync-engines.js';
 import {
@@ -59,13 +67,12 @@ const TIER_HEADER = [
   'Ships',
 ];
 
-const toJobKey = ({videoCode, candidateId}) => `${videoCode}|${candidateId}`;
-
 const runJobs = async ({engine, jobSpecs}) => {
   const syncJobs = [];
   for (const jobSpec of jobSpecs) {
     syncJobs.push(await runSyncJob({engine, ...jobSpec}));
   }
+  assertSyncRunScored(syncJobs);
   return syncJobs;
 };
 
@@ -93,31 +100,6 @@ const judgeJobs = (syncJobs, thresholds) =>
     ...syncJob,
     isSynced: judgeSyncJob({syncJob, thresholds}),
   }));
-
-const countVerdicts = judgedJobs => ({
-  jobCount: judgedJobs.length,
-  syncedCount: countMatching(judgedJobs, ({isSynced}) => isSynced),
-  confidentWrongCount: countMatching(
-    judgedJobs,
-    ({isSynced, isWrong}) => isSynced && isWrong,
-  ),
-});
-
-const isGoodResult = ({isSynced, isWrong}) => isSynced && !isWrong;
-
-const summarizeTier = ({tierName, judgedJobs, tierOneGoodKeys}) => {
-  const verdictCounts = countVerdicts(judgedJobs);
-  const tierResult = {
-    tierName,
-    ...verdictCounts,
-    addedCount: countMatching(
-      judgedJobs,
-      judgedJob =>
-        isGoodResult(judgedJob) && !tierOneGoodKeys.has(toJobKey(judgedJob)),
-    ),
-  };
-  return {...tierResult, isShipped: isTierShipped(tierResult)};
-};
 
 const runTierJobs = async ({engine, videos, pickReference}) =>
   runJobs({
@@ -148,12 +130,19 @@ const buildThresholdTable = ({setResults, acceptedSet}) => [
   '',
 ];
 
-const buildTierTable = tierResults => [
+const formatTierThreeDecision = tierThreeResults => {
+  const familySizeMin = pickShippedTierThreeMin(tierThreeResults);
+  return familySizeMin === null
+    ? 'Tier 3: does not ship.'
+    : `Tier 3: ships at minimum ${familySizeMin}.`;
+};
+
+const buildTierTable = ({tierTwoResult, tierThreeResults}) => [
   '## Reference tiers (sync metrics §6)',
   '',
   formatTableRow(TIER_HEADER),
   formatTableRule(TIER_HEADER.length),
-  ...tierResults.map(tierResult =>
+  ...[tierTwoResult, ...tierThreeResults].map(tierResult =>
     formatTableRow([
       tierResult.tierName,
       tierResult.jobCount,
@@ -165,6 +154,9 @@ const buildTierTable = tierResults => [
     ]),
   ),
   '',
+  `Tier 2: ${tierTwoResult.isShipped ? 'ships' : 'does not ship'}.`,
+  formatTierThreeDecision(tierThreeResults),
+  '',
 ];
 
 const buildVerdictReport = ({
@@ -175,7 +167,8 @@ const buildVerdictReport = ({
   tierOneJobs,
   setResults,
   acceptedSet,
-  tierResults,
+  tierTwoResult,
+  tierThreeResults,
 }) =>
   [
     ...buildRunHeader({
@@ -194,7 +187,7 @@ const buildVerdictReport = ({
     }),
     '',
     ...buildThresholdTable({setResults, acceptedSet}),
-    ...buildTierTable(tierResults),
+    ...buildTierTable({tierTwoResult, tierThreeResults}),
     ...buildVideoTable({videos, syncJobs: tierOneJobs}),
     ...buildCorpusLimits(),
   ].join('\n');
@@ -233,8 +226,8 @@ export const runSyncVerdictsCommand = async ({
       ),
       acceptedThresholds,
     )
-      .filter(isGoodResult)
-      .map(toJobKey),
+      .filter(isGoodSyncResult)
+      .map(toSyncJobKey),
   );
   const [tierTwoJobs, tierThreeJobs] = await Promise.all([
     runTierJobs({engine, videos, pickReference: pickTierTwoReference}),
@@ -245,30 +238,31 @@ export const runSyncVerdictsCommand = async ({
         pickTierThreeReference(video, {familySizeMin: TIER_THREE_SIZE_FLOOR}),
     }),
   ]);
-  const tierResults = [
-    summarizeTier({
-      tierName: SyncReferenceMode.TIER_2,
-      judgedJobs: judgeJobs(tierTwoJobs, acceptedThresholds),
-      tierOneGoodKeys,
-    }),
-    ...TIER_THREE_FAMILY_SIZE_MINS.map(familySizeMin => {
-      const videoCodes = new Set(
-        videos
-          .filter(
-            video => pickTierThreeReference(video, {familySizeMin}) !== null,
-          )
-          .map(video => video.videoCode),
-      );
-      return summarizeTier({
+  const tierTwoResult = summarizeTier({
+    tierName: SyncReferenceMode.TIER_2,
+    judgedJobs: judgeJobs(tierTwoJobs, acceptedThresholds),
+    tierOneGoodKeys,
+  });
+  const tierThreeResults = TIER_THREE_FAMILY_SIZE_MINS.map(familySizeMin => {
+    const videoCodes = new Set(
+      videos
+        .filter(
+          video => pickTierThreeReference(video, {familySizeMin}) !== null,
+        )
+        .map(video => video.videoCode),
+    );
+    return {
+      familySizeMin,
+      ...summarizeTier({
         tierName: `${SyncReferenceMode.TIER_3} (min ${familySizeMin})`,
         judgedJobs: judgeJobs(
           tierThreeJobs.filter(syncJob => videoCodes.has(syncJob.videoCode)),
           acceptedThresholds,
         ),
         tierOneGoodKeys,
-      });
-    }),
-  ];
+      }),
+    };
+  });
   const reportPath = await writeReport({
     reportsDir,
     reportDate,
@@ -281,7 +275,8 @@ export const runSyncVerdictsCommand = async ({
       tierOneJobs,
       setResults,
       acceptedSet,
-      tierResults,
+      tierTwoResult,
+      tierThreeResults,
     }),
     privateValues,
   });

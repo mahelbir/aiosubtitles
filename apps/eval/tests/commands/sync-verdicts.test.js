@@ -70,6 +70,11 @@ describe('runSyncVerdictsCommand', () => {
     expect(reportText).toMatch(/^\| tier-3 \(min 3\) \| 0 \|/m);
   });
 
+  it('says which tier-3 minimum ships, or that tier 3 does not ship', () => {
+    expect(reportText).toMatch(/^Tier 3: does not ship\.$/m);
+    expect(reportText).toMatch(/^Tier 2: does not ship\.$/m);
+  });
+
   it('holds no release name, file name, hash, candidate id or url', () => {
     for (const privateValue of [
       ...FIXTURE_PRIVATE_VALUES,

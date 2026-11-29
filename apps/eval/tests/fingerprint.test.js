@@ -56,7 +56,11 @@ describe('computeCorpusFingerprint', () => {
   });
 });
 
-const SOURCE_TREE_PATHS = ['apps/eval/src', 'packages/subtitle-core/src'];
+const SOURCE_TREE_PATHS = [
+  'apps/eval/src',
+  'packages/subtitle-core/src',
+  'packages/tooling/src/subtitle-sync',
+];
 
 const GIT_SAFE_ENV = omit(process.env, [
   'GIT_DIR',
@@ -105,6 +109,11 @@ const createFixtureRepository = async () => {
       'packages/subtitle-core/src/index.js',
       'export {};\n',
     ),
+    writeRepositoryFile(
+      repositoryRoot,
+      'packages/tooling/src/subtitle-sync/run-alass.js',
+      'export {};\n',
+    ),
     writeRepositoryFile(repositoryRoot, 'docs/notes.md', '# Notes\n'),
   ]);
   runGit(repositoryRoot, ['add', '--all']);
@@ -130,6 +139,7 @@ describe('getCodeFingerprint', () => {
     expect(getCodeFingerprint()).toEqual({
       evalSourceTree: gitTree('apps/eval/src'),
       subtitleCoreSourceTree: gitTree('packages/subtitle-core/src'),
+      syncEngineSourceTree: gitTree('packages/tooling/src/subtitle-sync'),
       hasUncommittedChanges: hasLiveUncommittedChanges(),
     });
   });
@@ -141,8 +151,23 @@ describe('getCodeFingerprint', () => {
         repositoryRoot,
         'packages/subtitle-core/src',
       ),
+      syncEngineSourceTree: fixtureTree(
+        repositoryRoot,
+        'packages/tooling/src/subtitle-sync',
+      ),
       hasUncommittedChanges: false,
     });
+  });
+
+  it('marks an edited sync engine adapter as an uncommitted change', async () => {
+    await writeRepositoryFile(
+      repositoryRoot,
+      'packages/tooling/src/subtitle-sync/run-alass.js',
+      'export const isEdited = true;\n',
+    );
+    expect(getCodeFingerprint({repositoryRoot}).hasUncommittedChanges).toBe(
+      true,
+    );
   });
 
   it('marks an edited eval source file as an uncommitted change', async () => {
@@ -167,7 +192,7 @@ describe('getCodeFingerprint', () => {
     );
   });
 
-  it('ignores changes outside the two source trees', async () => {
+  it('ignores changes outside the source trees', async () => {
     await writeRepositoryFile(repositoryRoot, 'docs/notes.md', '# Edited\n');
     expect(getCodeFingerprint({repositoryRoot}).hasUncommittedChanges).toBe(
       false,

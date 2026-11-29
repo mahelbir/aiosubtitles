@@ -3,8 +3,11 @@ import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-
 import {
   isTierShipped,
   pickAcceptedThresholdSet,
+  pickShippedTierThreeMin,
   pickSyncEngine,
+  summarizeTier,
   SYNC_FIT_THRESHOLD_GRID,
+  toSyncJobKey,
 } from '../../src/sync/sync-decisions.js';
 
 const toEngineSummary = (engineName, fields) => ({
@@ -97,12 +100,13 @@ describe('SYNC_FIT_THRESHOLD_GRID', () => {
 });
 
 describe('pickAcceptedThresholdSet', () => {
-  const toSetResult = (setName, fields) => ({
+  const toSetResult = (setName, fields, thresholdFields = {}) => ({
     setName,
     changedFieldCount: 1,
     jobCount: 100,
     syncedCount: 50,
     confidentWrongCount: 0,
+    thresholds: {...SUBTITLE_SYNC_FIT_THRESHOLDS, ...thresholdFields},
     ...fields,
   });
 
@@ -116,12 +120,30 @@ describe('pickAcceptedThresholdSet', () => {
     ).toBe('b');
   });
 
-  it('breaks equal synced counts by confident-wrong, then by fewer changed fields', () => {
+  it('breaks equal synced counts by the lower confident-wrong count', () => {
     expect(
       pickAcceptedThresholdSet([
-        toSetResult('a', {confidentWrongCount: 1}),
-        toSetResult('b', {changedFieldCount: 2}),
-        toSetResult('c', {changedFieldCount: 0}),
+        toSetResult('a', {confidentWrongCount: 1}, {coverage: 0.88}),
+        toSetResult('b', {}, {coverage: 0.8}),
+      ])?.setName,
+    ).toBe('b');
+  });
+
+  it('breaks a remaining tie by the higher coverage', () => {
+    expect(
+      pickAcceptedThresholdSet([
+        toSetResult('a', {changedFieldCount: 0}, {coverage: 0.84}),
+        toSetResult('b', {}, {coverage: 0.88, meanGroupCost: 2.7}),
+      ])?.setName,
+    ).toBe('b');
+  });
+
+  it('breaks equal coverage by the lower mean group cost, then the lower residual p90', () => {
+    expect(
+      pickAcceptedThresholdSet([
+        toSetResult('a', {}, {meanGroupCost: 2.35, residualP90Ms: 350}),
+        toSetResult('b', {}, {meanGroupCost: 2.0, residualP90Ms: 750}),
+        toSetResult('c', {}, {meanGroupCost: 2.0, residualP90Ms: 500}),
       ])?.setName,
     ).toBe('c');
   });
@@ -129,6 +151,66 @@ describe('pickAcceptedThresholdSet', () => {
   it('accepts no set without a synced verdict', () => {
     expect(
       pickAcceptedThresholdSet([toSetResult('a', {syncedCount: 0})]),
+    ).toBeNull();
+  });
+});
+
+describe('summarizeTier', () => {
+  const toJudgedJob = (candidateId, fields) => ({
+    videoCode: 'V90',
+    candidateId,
+    isSynced: true,
+    isWrong: false,
+    ...fields,
+  });
+
+  it('counts a good tier result that tier 1 did not give as added', () => {
+    expect(
+      summarizeTier({
+        tierName: 'tier-2',
+        judgedJobs: [
+          toJudgedJob('V90/c1'),
+          toJudgedJob('V90/c2'),
+          toJudgedJob('V90/c3', {isWrong: true}),
+          toJudgedJob('V90/c4', {isSynced: false}),
+        ],
+        tierOneGoodKeys: new Set([toSyncJobKey(toJudgedJob('V90/c1'))]),
+      }),
+    ).toEqual({
+      tierName: 'tier-2',
+      jobCount: 4,
+      syncedCount: 3,
+      confidentWrongCount: 1,
+      addedCount: 1,
+      isShipped: false,
+    });
+  });
+
+  it('ships a tier that adds results within 2 % confident-wrong', () => {
+    expect(
+      summarizeTier({
+        tierName: 'tier-2',
+        judgedJobs: [toJudgedJob('V90/c2')],
+        tierOneGoodKeys: new Set(),
+      }),
+    ).toMatchObject({addedCount: 1, isShipped: true});
+  });
+});
+
+describe('pickShippedTierThreeMin', () => {
+  it('ships tier 3 at the smallest measured minimum that passes', () => {
+    expect(
+      pickShippedTierThreeMin([
+        {familySizeMin: 2, isShipped: false},
+        {familySizeMin: 3, isShipped: true},
+        {familySizeMin: 4, isShipped: true},
+      ]),
+    ).toBe(3);
+  });
+
+  it('gives null when no minimum passes', () => {
+    expect(
+      pickShippedTierThreeMin([{familySizeMin: 2, isShipped: false}]),
     ).toBeNull();
   });
 });

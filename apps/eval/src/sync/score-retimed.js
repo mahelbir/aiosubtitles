@@ -17,7 +17,7 @@ const WRONG_RULE = Object.freeze({
   regionMedianMs: 500,
 });
 const BAND_LINES = 28;
-const P90_SHARE = 0.9;
+export const P90_SHARE = 0.9;
 
 export const toTruthCues = truthPairs =>
   truthPairs.map(([startMs, endMs]) => ({startMs, endMs, text: ''}));
@@ -49,32 +49,50 @@ const toLineErrors = matches => matches.map(({errorMs}) => Math.abs(errorMs));
 const shareOf = (lineErrors, isCounted) =>
   divideOrNull(countMatching(lineErrors, isCounted), lineErrors.length);
 
-const hasWrongRegion = matches => {
-  const orderedMatches = sortBy(matches, ['truthStartMs']);
-  let endIndex = 0;
+const insertSorted = (sortedValues, value) => {
+  const insertIndex = sortedValues.findIndex(
+    sortedValue => sortedValue > value,
+  );
+  sortedValues.splice(
+    insertIndex === -1 ? sortedValues.length : insertIndex,
+    0,
+    value,
+  );
+};
+
+const medianOfSorted = sortedValues => {
+  const middleIndex = sortedValues.length >> 1;
+  return sortedValues.length % 2 === 1
+    ? sortedValues[middleIndex]
+    : (sortedValues[middleIndex - 1] + sortedValues[middleIndex]) / 2;
+};
+
+const hasWrongRegionFrom = (orderedMatches, startIndex) => {
+  const regionEndMs =
+    orderedMatches[startIndex].truthStartMs + WRONG_RULE.regionMs;
+  const sortedErrors = [];
   for (
-    let startIndex = 0;
-    startIndex < orderedMatches.length;
-    startIndex += 1
+    let endIndex = startIndex;
+    endIndex < orderedMatches.length &&
+    orderedMatches[endIndex].truthStartMs < regionEndMs;
+    endIndex += 1
   ) {
-    endIndex = Math.max(endIndex, startIndex);
-    const regionEndMs =
-      orderedMatches[startIndex].truthStartMs + WRONG_RULE.regionMs;
-    while (
-      endIndex < orderedMatches.length &&
-      orderedMatches[endIndex].truthStartMs < regionEndMs
-    ) {
-      endIndex += 1;
-    }
-    const region = orderedMatches.slice(startIndex, endIndex);
+    insertSorted(sortedErrors, Math.abs(orderedMatches[endIndex].errorMs));
     if (
-      region.length >= WRONG_RULE.regionLineCount &&
-      median(toLineErrors(region)) > WRONG_RULE.regionMedianMs
+      sortedErrors.length >= WRONG_RULE.regionLineCount &&
+      medianOfSorted(sortedErrors) > WRONG_RULE.regionMedianMs
     ) {
       return true;
     }
   }
   return false;
+};
+
+const hasWrongRegion = matches => {
+  const orderedMatches = sortBy(matches, ['truthStartMs']);
+  return orderedMatches.some((_, startIndex) =>
+    hasWrongRegionFrom(orderedMatches, startIndex),
+  );
 };
 
 export const isRetimedWrong = matches =>

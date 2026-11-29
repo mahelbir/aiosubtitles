@@ -1,11 +1,12 @@
 import {readdir} from 'node:fs/promises';
 import {join} from 'node:path';
+import {isEqual} from 'es-toolkit';
 import {ExpectedClass} from '../constants/expected-class.js';
 import {SyncReferenceMode} from '../constants/sync-reference-mode.js';
 import {readReportPrivateValues} from '../corpus/private-values.js';
 import {REPORTS_DIR, SYNC_METRICS_PATH, SYNC_OUT_DIR} from '../eval-paths.js';
 import {readJsonFile, writeJsonFile} from '../json-file.js';
-import {countMatching, normalizeScore} from '../metrics/metric-math.js';
+import {countMatching} from '../metrics/metric-math.js';
 import {readRunFingerprint} from '../report/fingerprint.js';
 import {
   formatScore,
@@ -14,9 +15,14 @@ import {
 } from '../report/format-cells.js';
 import {writeReport} from '../report/write-report.js';
 import {listJobCandidates, readSyncVideos} from '../sync/read-sync-videos.js';
-import {readOriginalWithin350Share, runSyncJob} from '../sync/run-sync-job.js';
-import {summarizeLineErrors} from '../sync/score-retimed.js';
 import {
+  assertSyncRunScored,
+  readFirstEngineError,
+  readOriginalWithin350Share,
+  runSyncJob,
+} from '../sync/run-sync-job.js';
+import {
+  summarizeDegradedFits,
   summarizeJobTimes,
   summarizeRuns,
   summarizeSyncJobs,
@@ -34,7 +40,6 @@ import {
 } from '../sync/sync-report.js';
 
 export const SYNC_RUN_COUNT = 3;
-const DEGRADED_FIT_DROP_MIN = 0.02;
 const REPORT_NAME_PREFIX = 'sync-bakeoff';
 
 const RETIMED_CLASSES = [
@@ -85,30 +90,32 @@ const runBakeoffRound = async ({engine, jobSpecs}) => {
 const isRetimedJob = syncJob => RETIMED_CLASSES.includes(syncJob.expectedClass);
 const isFitsJob = syncJob => syncJob.expectedClass === ExpectedClass.FITS;
 
-const isDegradedFit = syncJob =>
-  syncJob.originalWithin350Share !== null &&
-  normalizeScore(
-    syncJob.originalWithin350Share -
-      (summarizeLineErrors(syncJob.matches).within350Share ?? 0),
-  ) > DEGRADED_FIT_DROP_MIN;
-
 const summarizeRound = syncJobs => ({
   ...summarizeSyncJobs(syncJobs.filter(isRetimedJob)),
   passedAuditWithin350Share: summarizeSyncJobs(
     listPassedAuditJobs(syncJobs.filter(isRetimedJob)),
   ).within350Share,
-  fitsJobCount: syncJobs.filter(isFitsJob).length,
-  degradedFitCount: countMatching(syncJobs.filter(isFitsJob), isDegradedFit),
+  ...summarizeDegradedFits(syncJobs.filter(isFitsJob)),
+  roundEngineFailureCount: countMatching(
+    syncJobs,
+    syncJob => syncJob.hasEngineFailed,
+  ),
 });
 
-const summarizeBakeoff = ({engineName, reportDate, rounds}) => {
+const summarizeBakeoff = ({engineName, reportDate, runFingerprint, rounds}) => {
   const roundSummaries = rounds.map(summarizeRound);
   const runSummary = summarizeRuns(roundSummaries);
   const allJobs = rounds.flat();
   return {
     engineName,
     reportDate,
+    corpusFingerprint: runFingerprint.corpusFingerprint,
+    codeFingerprint: runFingerprint.codeFingerprint,
     runCount: rounds.length,
+    runEngineFailureCounts: roundSummaries.map(
+      ({roundEngineFailureCount}) => roundEngineFailureCount,
+    ),
+    firstEngineErrorMessage: readFirstEngineError(allJobs),
     runPrimaryScores: roundSummaries.map(({within350Share}) => within350Share),
     ...runSummary,
     primaryScore: runSummary.within350Share,
@@ -116,19 +123,32 @@ const summarizeBakeoff = ({engineName, reportDate, rounds}) => {
   };
 };
 
-const readSameDateSummaries = async ({outDir, reportDate}) => {
+const isSameRun = (engineSummary, runFingerprint) =>
+  isEqual(engineSummary.corpusFingerprint, runFingerprint.corpusFingerprint) &&
+  isEqual(engineSummary.codeFingerprint, runFingerprint.codeFingerprint);
+
+const readSameDateSummaries = async ({outDir, reportDate, runFingerprint}) => {
   const fileNames = (await readdir(outDir)).filter(
     fileName =>
       fileName.startsWith(`${reportDate}-${REPORT_NAME_PREFIX}-`) &&
       fileName.endsWith('.json'),
   );
-  return Promise.all(
+  const engineSummaries = await Promise.all(
     fileNames.map(fileName => readJsonFile(join(outDir, fileName))),
   );
+  return {
+    comparedSummaries: engineSummaries.filter(engineSummary =>
+      isSameRun(engineSummary, runFingerprint),
+    ),
+    skippedEngineNames: engineSummaries
+      .filter(engineSummary => !isSameRun(engineSummary, runFingerprint))
+      .map(({engineName}) => engineName)
+      .toSorted(),
+  };
 };
 
-const buildComparison = engineSummaries => {
-  const {winnerEngineName, rankedSummaries} = pickSyncEngine(engineSummaries);
+const buildComparison = ({comparedSummaries, skippedEngineNames}) => {
+  const {winnerEngineName, rankedSummaries} = pickSyncEngine(comparedSummaries);
   return [
     '## Engine comparison (sync metrics §4.1)',
     '',
@@ -145,6 +165,12 @@ const buildComparison = engineSummaries => {
       ]),
     ),
     '',
+    ...(skippedEngineNames.length === 0
+      ? []
+      : [
+          `Skipped summaries (another corpus or code): ${skippedEngineNames.join(', ')}.`,
+          '',
+        ]),
     `Winner: ${winnerEngineName ?? 'none'}.`,
     '',
   ];
@@ -154,7 +180,7 @@ const buildBakeoffReport = ({
   reportDate,
   runFingerprint,
   engineSummary,
-  engineSummaries,
+  sameDateSummaries,
   videos,
   firstRound,
 }) =>
@@ -180,6 +206,7 @@ const buildBakeoffReport = ({
     `- Wrong rate: ${formatScore(engineSummary.wrongRate)}; confident-wrong ${engineSummary.confidentWrongCount} of ${engineSummary.syncedCount} synced (${formatScore(engineSummary.confidentWrongShare)}).`,
     `- Degraded fits: ${engineSummary.degradedFitCount} of ${engineSummary.fitsJobCount} fits jobs.`,
     `- Time per job: median ${formatMs(engineSummary.medianJobMs)} ms, p90 ${formatMs(engineSummary.p90JobMs)} ms (wall clock, all runs).`,
+    `- Engine failures per run: ${engineSummary.runEngineFailureCounts.join(', ')}.`,
     '',
     '## Breakdown by reference mode (run 1)',
     '',
@@ -200,7 +227,7 @@ const buildBakeoffReport = ({
     }),
     '',
     ...buildVideoTable({videos, syncJobs: firstRound}),
-    ...buildComparison(engineSummaries),
+    ...buildComparison(sameDateSummaries),
     ...buildCorpusLimits(),
   ].join('\n');
 
@@ -223,9 +250,16 @@ export const runSyncBakeoffCommand = async ({
   const jobSpecs = listJobSpecs(videos);
   const rounds = [];
   for (let runIndex = 0; runIndex < SYNC_RUN_COUNT; runIndex += 1) {
-    rounds.push(await runBakeoffRound({engine, jobSpecs}));
+    const round = await runBakeoffRound({engine, jobSpecs});
+    assertSyncRunScored(round);
+    rounds.push(round);
   }
-  const engineSummary = summarizeBakeoff({engineName, reportDate, rounds});
+  const engineSummary = summarizeBakeoff({
+    engineName,
+    reportDate,
+    runFingerprint,
+    rounds,
+  });
   await writeJsonFile(
     join(outDir, `${reportDate}-${REPORT_NAME_PREFIX}-${engineName}.json`),
     engineSummary,
@@ -238,7 +272,11 @@ export const runSyncBakeoffCommand = async ({
       reportDate,
       runFingerprint,
       engineSummary,
-      engineSummaries: await readSameDateSummaries({outDir, reportDate}),
+      sameDateSummaries: await readSameDateSummaries({
+        outDir,
+        reportDate,
+        runFingerprint,
+      }),
       videos,
       firstRound: rounds[0],
     }),

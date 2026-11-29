@@ -14,3 +14,5 @@ export const SYNC_OUT_DIR = join(EVAL_APP_ROOT, '.out', 'sync');
 export const CODENAMES_LOCAL_PATH = join(EVAL_APP_ROOT, 'codenames.local.json');
 export const EVAL_SOURCE_TREE_PATH = 'apps/eval/src';
 export const SUBTITLE_CORE_SOURCE_TREE_PATH = 'packages/subtitle-core/src';
+export const SYNC_ENGINE_SOURCE_TREE_PATH =
+  'packages/tooling/src/subtitle-sync';

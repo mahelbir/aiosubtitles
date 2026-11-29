@@ -1,6 +1,10 @@
-import {orderBy} from 'es-toolkit';
+import {minBy, orderBy} from 'es-toolkit';
 import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-fit.js';
-import {divideOrNull, normalizeScore} from '../metrics/metric-math.js';
+import {
+  countMatching,
+  divideOrNull,
+  normalizeScore,
+} from '../metrics/metric-math.js';
 
 export const CONFIDENT_WRONG_SHARE_MAX = 0.02;
 export const ENGINE_TIE_GAP_MIN = 0.02;
@@ -55,14 +59,49 @@ export const pickAcceptedThresholdSet = setResults =>
     [
       'syncedCount',
       'confidentWrongCount',
-      'changedFieldCount',
-      setResult => setResults.indexOf(setResult),
+      ({thresholds}) => thresholds.coverage,
+      ({thresholds}) => thresholds.meanGroupCost,
+      ({thresholds}) => thresholds.residualP90Ms,
     ],
-    ['desc', 'asc', 'asc', 'asc'],
+    ['desc', 'asc', 'desc', 'asc', 'asc'],
   )[0] ?? null;
 
 export const isTierShipped = tierResult =>
   isConfidentWrongAccepted(tierResult) && tierResult.addedCount > 0;
+
+export const toSyncJobKey = ({videoCode, candidateId}) =>
+  `${videoCode}|${candidateId}`;
+
+export const isGoodSyncResult = ({isSynced, isWrong}) => isSynced && !isWrong;
+
+export const countVerdicts = judgedJobs => ({
+  jobCount: judgedJobs.length,
+  syncedCount: countMatching(judgedJobs, ({isSynced}) => isSynced),
+  confidentWrongCount: countMatching(
+    judgedJobs,
+    ({isSynced, isWrong}) => isSynced && isWrong,
+  ),
+});
+
+export const summarizeTier = ({tierName, judgedJobs, tierOneGoodKeys}) => {
+  const tierResult = {
+    tierName,
+    ...countVerdicts(judgedJobs),
+    addedCount: countMatching(
+      judgedJobs,
+      judgedJob =>
+        isGoodSyncResult(judgedJob) &&
+        !tierOneGoodKeys.has(toSyncJobKey(judgedJob)),
+    ),
+  };
+  return {...tierResult, isShipped: isTierShipped(tierResult)};
+};
+
+export const pickShippedTierThreeMin = tierThreeResults =>
+  minBy(
+    tierThreeResults.filter(({isShipped}) => isShipped),
+    ({familySizeMin}) => familySizeMin,
+  )?.familySizeMin ?? null;
 
 const isEngineTied = (leader, challenger) =>
   normalizeScore(leader.primaryScore - challenger.primaryScore) <

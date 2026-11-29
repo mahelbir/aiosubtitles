@@ -90,7 +90,7 @@ export const buildRunHeader = ({
     `- Case SHA-256: ${Object.entries(corpusFingerprint.caseSha256ByCode)
       .map(([caseCode, caseSha256]) => `${caseCode} ${caseSha256}`)
       .join(', ')}`,
-    `- Code: eval source tree ${codeFingerprint.evalSourceTree}, subtitle-core source tree ${codeFingerprint.subtitleCoreSourceTree}`,
+    `- Code: eval source tree ${codeFingerprint.evalSourceTree}, subtitle-core source tree ${codeFingerprint.subtitleCoreSourceTree}, sync engine source tree ${codeFingerprint.syncEngineSourceTree}`,
     `- Uncommitted source changes: ${codeFingerprint.hasUncommittedChanges ? 'yes' : 'no'}`,
     ...runLines.map(runLine => `- ${runLine}`),
     '',

@@ -49,7 +49,9 @@ wins. The ranking metrics stay in `apps/eval/metrics.md`; nothing here changes t
 A job is one (job candidate, reference) pair: the engine gets the candidate cues, the reference cues, whether the
 reference has text and an abort signal, and returns a timing map. The map is applied to the candidate cues with
 `applyTimingMap`. An engine error, or no answer within 60 000 ms, leaves the cues unchanged and gives the verdict
-`unsynced`, the way the sync job settles a slot.
+`unsynced`, the way the sync job settles a slot. Each run counts its engine failures and keeps the first failure's
+message. A run in which every job failed writes no report and stops with that message, so a broken engine is never
+scored as unchanged cues.
 
 The verdict of a job is `checkSyncFit` on the re-timed cues against the job's reference, with the threshold set under
 test. The bake-off uses `SUBTITLE_SYNC_FIT_THRESHOLDS` (SubLock's set).
@@ -78,17 +80,17 @@ line is not matched and carries no error.
 
 Pooled values take every matched line of every job in the set at once; a job with more lines weighs more.
 
-| #   | Metric                   | Definition                                                                                                                                                                                                      |
-| --- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3.1 | Within ±350 ms (primary) | matched lines with error ≤ 350 ms / matched lines, pooled                                                                                                                                                       |
-| 3.2 | Within ±150 ms           | the same with 150 ms                                                                                                                                                                                            |
-| 3.3 | Median error             | the median of the matched lines' errors, pooled                                                                                                                                                                 |
-| 3.4 | p90 error                | the 0.9 linear quantile of the same errors                                                                                                                                                                      |
-| 3.5 | Over 1 s                 | matched lines with error > 1000 ms / matched lines, pooled                                                                                                                                                      |
-| 3.6 | Wrong rate               | wrong jobs (§3.10) / jobs                                                                                                                                                                                       |
-| 3.7 | Confident-wrong          | jobs with a `synced` verdict that are scored wrong; reported as a count and as a share of the `synced` verdicts                                                                                                 |
-| 3.8 | Degraded fits            | `fits` job candidates whose ±350 ms share (per job, §3.1) after re-timing is more than 2 points (0.02) below the share of the same cues before re-timing; reported as a count and as a share of the `fits` jobs |
-| 3.9 | Time per job             | wall-clock ms of the engine call alone; median and p90 over the jobs of all runs                                                                                                                                |
+| #   | Metric                   | Definition                                                                                                                                                                                                                                                                                                                                              |
+| --- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3.1 | Within ±350 ms (primary) | matched lines with error ≤ 350 ms / matched lines, pooled                                                                                                                                                                                                                                                                                               |
+| 3.2 | Within ±150 ms           | the same with 150 ms                                                                                                                                                                                                                                                                                                                                    |
+| 3.3 | Median error             | the median of the matched lines' errors, pooled                                                                                                                                                                                                                                                                                                         |
+| 3.4 | p90 error                | the 0.9 linear quantile of the same errors                                                                                                                                                                                                                                                                                                              |
+| 3.5 | Over 1 s                 | matched lines with error > 1000 ms / matched lines, pooled                                                                                                                                                                                                                                                                                              |
+| 3.6 | Wrong rate               | wrong jobs (§3.10) / jobs                                                                                                                                                                                                                                                                                                                               |
+| 3.7 | Confident-wrong          | jobs with a `synced` verdict that are scored wrong; reported as a count and as a share of the `synced` verdicts                                                                                                                                                                                                                                         |
+| 3.8 | Degraded fits            | `fits` job candidates whose ±350 ms share (per job, §3.1) after re-timing is more than 2 points (0.02) below the share of the same cues before re-timing; reported as a count and as a share of the `fits` jobs whose two shares are both defined. A fit with no matched line before or after re-timing has a 0/0 share (§3.11) and is left out of both |
+| 3.9 | Time per job             | wall-clock ms of the engine call alone; median and p90 over the jobs of all runs                                                                                                                                                                                                                                                                        |
 
 ### 3.10 Wrong
 
@@ -120,7 +122,9 @@ on how many jobs it is defined.
 - Two engines tie when their primary gap is below max(2 points (0.02), the larger of their two run spreads).
 - A tie is broken, in order, by the lower over-1 s share (§3.5), then the lower confident-wrong count (§3.7), then the
   lower median time per job (§3.9). An engine that ties the leader and wins the tie break leads.
-- The comparison runs over the engines whose bake-off summaries exist for the same report date.
+- The comparison runs over the engines whose bake-off summaries exist for the same report date and carry the same
+  corpus fingerprint and code fingerprint as the current run. Every other summary of that date is skipped and listed
+  in the report.
 
 ## 5. Fit thresholds (`sync-verdicts`)
 
@@ -138,11 +142,11 @@ on how many jobs it is defined.
 
 - Per set: the synced share (`synced` verdicts / jobs) and confident-wrong (§3.7, count and share of `synced`
   verdicts).
-- Accepted set: among the sets whose confident-wrong share is at most 2 % (0.02), the one with the most `synced`
-  verdicts. Equal counts go to the lower confident-wrong count, then to the set that changes the fewest fields of
-  SubLock's set, then to the earlier set in grid order (fields in table order, values ascending). A set with no
-  `synced` verdict has an undefined share and is never accepted. With no eligible set, no set is accepted and the
-  report says so.
+- Accepted set: the strictest SubLock-derived set that keeps confident-wrong at most 2 % (0.02) of its `synced`
+  verdicts while keeping the most `synced` results. Among the sets within that share, the most `synced` verdicts win;
+  equal counts go to the lower confident-wrong count, then to the stricter set: the higher `coverage`, then the lower
+  `meanGroupCost`, then the lower `residualP90Ms`. A set with no `synced` verdict has an undefined share and is never
+  accepted. With no eligible set, no set is accepted and the report says so.
 
 ## 6. Reference tiers 2 and 3 (`sync-verdicts`)
 

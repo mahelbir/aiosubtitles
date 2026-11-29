@@ -8,6 +8,7 @@ import {runEvalCli} from '../../src/cli.js';
 import {runSyncBakeoffCommand} from '../../src/commands/sync-bakeoff.js';
 import {METRICS_LOCK_PAIRS} from '../../src/eval-paths.js';
 import {MetricsLockError} from '../../src/metrics-lock.js';
+import {SyncRunError} from '../../src/sync/run-sync-job.js';
 import {FIXTURE_PRIVATE_VALUES} from '../support/atlas-fixture.js';
 import {
   copySyncAtlasFixture,
@@ -80,6 +81,63 @@ describe('runSyncBakeoffCommand', () => {
     expect(await readdir(join(workRoot, 'out'))).toEqual([
       `${REPORT_DATE}-sync-bakeoff-own-split.json`,
     ]);
+  });
+
+  it('reports the degraded fits over the fits jobs', async () => {
+    const {reportText} = await runBakeoff();
+    expect(reportText).toContain('- Degraded fits: 0 of 1 fits jobs.');
+  });
+
+  it('compares only the summaries of the same corpus and code', async () => {
+    await runBakeoff();
+    const summaryPath = join(
+      workRoot,
+      'out',
+      `${REPORT_DATE}-sync-bakeoff-own-split.json`,
+    );
+    const ownSummary = JSON.parse(await readFile(summaryPath, 'utf8'));
+    await Promise.all([
+      writeFile(
+        join(workRoot, 'out', `${REPORT_DATE}-sync-bakeoff-lapse.json`),
+        JSON.stringify({...ownSummary, engineName: 'lapse', primaryScore: 0.1}),
+      ),
+      writeFile(
+        join(workRoot, 'out', `${REPORT_DATE}-sync-bakeoff-alass.json`),
+        JSON.stringify({
+          ...ownSummary,
+          engineName: 'alass',
+          primaryScore: 1,
+          codeFingerprint: {
+            ...ownSummary.codeFingerprint,
+            evalSourceTree: 'f'.repeat(40),
+          },
+        }),
+      ),
+    ]);
+    const {reportText} = await runBakeoff();
+    expect(reportText).toMatch(/^\| lapse \| 0\.100 \|/m);
+    expect(reportText).not.toMatch(/^\| alass \|/m);
+    expect(reportText).toContain(
+      'Skipped summaries (another corpus or code): alass.',
+    );
+    expect(reportText).toContain('Winner: own-split.');
+  });
+
+  it('refuses to report a run in which every engine call failed', async () => {
+    const run = runSyncBakeoffCommand({
+      atlasRoot,
+      commandOptions: {
+        engine: 'alass',
+        'alass-binary': join(workRoot, 'no-such-alass'),
+        'report-date': REPORT_DATE,
+      },
+      writeLine: () => {},
+      reportsDir: join(workRoot, 'reports'),
+      outDir: join(workRoot, 'out'),
+    });
+    await expect(run).rejects.toBeInstanceOf(SyncRunError);
+    await expect(run).rejects.toThrow(/^Every sync job failed/);
+    await expect(readdir(join(workRoot, 'reports'))).rejects.toThrow();
   });
 
   it('holds no release name, file name, hash, candidate id or url', async () => {

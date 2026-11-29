@@ -121,6 +121,30 @@ describe('isRetimedWrong', () => {
     expect(isRetimedWrong(matches)).toBe(true);
   });
 
+  it('counts a leading cluster of 10 off lines inside a busy window as wrong', () => {
+    const matches = Array.from({length: 300}, (_, index) => ({
+      truthStartMs: index * 1000,
+      errorMs: index < 10 ? 600 : 0,
+    }));
+    expect(isRetimedWrong(matches)).toBe(true);
+  });
+
+  it('counts a cluster of 10 off lines that ends a window as wrong', () => {
+    const matches = Array.from({length: 300}, (_, index) => ({
+      truthStartMs: index * 1000,
+      errorMs: index >= 150 && index < 160 ? 600 : 0,
+    }));
+    expect(isRetimedWrong(matches)).toBe(true);
+  });
+
+  it('keeps 5 neighbouring off lines, which no 10-line region holds a majority of', () => {
+    const matches = Array.from({length: 300}, (_, index) => ({
+      truthStartMs: index * 1000,
+      errorMs: index >= 100 && index < 105 ? 600 : 0,
+    }));
+    expect(isRetimedWrong(matches)).toBe(false);
+  });
+
   it('keeps a region whose off lines spread over more than 5 minutes', () => {
     const matches = Array.from({length: 400}, (_, index) => ({
       truthStartMs: index * 10_000,

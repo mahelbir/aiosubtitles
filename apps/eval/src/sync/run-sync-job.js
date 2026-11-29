@@ -11,6 +11,13 @@ import {scoreRetimedCues, summarizeLineErrors} from './score-retimed.js';
 
 export const SYNC_JOB_TIMEOUT_MS = 60_000;
 
+export class SyncRunError extends Error {
+  constructor(message, options) {
+    super(message, options);
+    this.name = 'SyncRunError';
+  }
+}
+
 const runEngine = async ({engine, jobCandidate, reference}) => {
   const startedAt = performance.now();
   try {
@@ -23,14 +30,31 @@ const runEngine = async ({engine, jobCandidate, reference}) => {
     return {
       timingMap,
       hasEngineFailed: false,
+      engineErrorMessage: null,
       elapsedMs: performance.now() - startedAt,
     };
-  } catch {
+  } catch (error) {
     return {
       timingMap: IDENTITY_TIMING_MAP,
       hasEngineFailed: true,
+      engineErrorMessage:
+        error instanceof Error ? error.message : String(error),
       elapsedMs: performance.now() - startedAt,
     };
+  }
+};
+
+export const readFirstEngineError = syncJobs =>
+  syncJobs.find(syncJob => syncJob.hasEngineFailed)?.engineErrorMessage ?? null;
+
+export const assertSyncRunScored = syncJobs => {
+  if (
+    syncJobs.length > 0 &&
+    syncJobs.every(syncJob => syncJob.hasEngineFailed)
+  ) {
+    throw new SyncRunError(
+      `Every sync job failed, so nothing is scored (first failure: ${readFirstEngineError(syncJobs)}).`,
+    );
   }
 };
 
@@ -44,11 +68,12 @@ export const judgeSyncJob = ({syncJob, thresholds}) =>
   }).isSynced;
 
 export const runSyncJob = async ({engine, video, jobCandidate, reference}) => {
-  const {timingMap, hasEngineFailed, elapsedMs} = await runEngine({
-    engine,
-    jobCandidate,
-    reference,
-  });
+  const {timingMap, hasEngineFailed, engineErrorMessage, elapsedMs} =
+    await runEngine({
+      engine,
+      jobCandidate,
+      reference,
+    });
   const retimedCues = applyTimingMap(jobCandidate.cues, timingMap);
   const {matches, isWrong} = scoreRetimedCues({
     retimedCues,
@@ -62,6 +87,7 @@ export const runSyncJob = async ({engine, video, jobCandidate, reference}) => {
     reference,
     retimedCues,
     hasEngineFailed,
+    engineErrorMessage,
     elapsedMs,
     matches,
     isWrong,
