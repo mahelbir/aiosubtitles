@@ -54,6 +54,8 @@ describe('the configuration cache', () => {
       listImprovementSwitchStates: {[SubtitleSource.ALTYAZIDB]: false},
       subtitleNotePlacements: {forced: 'hide'},
       shouldKeepAssStyling: true,
+      isSubtitleSyncEnabled: false,
+      subtitleSyncLanguageLimit: 2,
       credentials: [altyazidbCredential],
     });
     const [credential] = userConfigCredentials;
@@ -64,11 +66,13 @@ describe('the configuration cache', () => {
     expect(cached).toEqual({
       userConfigId: userConfig.id,
       languageCodes: DEFAULT_LANGUAGE_CODES,
-      subtitleLanguageLimit: 10,
+      subtitleLanguageLimit: 15,
       subtitleSourceSwitchStates: {[SubtitleSource.ALTYAZIDB]: true},
       listImprovementSwitchStates: {[SubtitleSource.ALTYAZIDB]: false},
       subtitleNotePlacements: {forced: 'hide'},
       shouldKeepAssStyling: true,
+      isSubtitleSyncEnabled: false,
+      subtitleSyncLanguageLimit: 2,
       credentials: [
         {
           credentialId: credential.id,
@@ -91,6 +95,16 @@ describe('the configuration cache', () => {
         sealedSecret: cached.credentials[0].sealedSecret,
       }),
     ).toEqual(altyazidbCredential.credentialSecret);
+  });
+
+  it('keys a cached configuration under the shape that carries the sync settings', async () => {
+    const {userConfig} = await createUserConfig();
+
+    await primeUserConfigCache(userConfig.id);
+
+    expect(await redis.keys('user-config-cache:*')).toEqual([
+      `user-config-cache:v2:${userConfig.id}`,
+    ]);
   });
 
   it('caches an unknown id as null', async () => {

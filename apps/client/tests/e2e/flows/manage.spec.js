@@ -4,7 +4,12 @@ import {ADDON_MANIFEST_VERSION} from '@repo/shared/constants/app.js';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleLanguage} from '@repo/shared/constants/subtitle-language.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
-import {USER_CONFIG_BACKUP_FORMAT} from '@repo/shared/constants/user-config.js';
+import {
+  IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
+  SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
+  USER_CONFIG_BACKUP_FORMAT,
+} from '@repo/shared/constants/user-config.js';
 import {userConfigBackupMigration} from '@repo/shared/lib/user-config-backup-migration.js';
 import {THESUBTITLEDB_VALID_API_KEY} from '../../../../api/tests/e2e/fixture-credentials.js';
 import {getApiUrl, getFailedRequestPattern} from '../lib/api.js';
@@ -266,7 +271,7 @@ test.describe('manage', () => {
         exportedAt: expect.any(String),
         userConfig: {
           languageCodes: STORED_LANGUAGE_CODES,
-          subtitleLanguageLimit: 10,
+          subtitleLanguageLimit: SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
           subtitleSourceSwitchStates: expect.any(Object),
           listImprovementSwitchStates: expect.any(Object),
           subtitleNotePlacements: {
@@ -275,6 +280,8 @@ test.describe('manage', () => {
             'machine-translated': 'last',
           },
           shouldKeepAssStyling: false,
+          isSubtitleSyncEnabled: IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
+          subtitleSyncLanguageLimit: SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
         },
       });
       await expectToasts(page, ['Settings exported.']);

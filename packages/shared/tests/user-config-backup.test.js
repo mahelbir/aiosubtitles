@@ -45,6 +45,8 @@ const SAVED_USER_CONFIG = {
     'machine-translated': 'last',
   },
   shouldKeepAssStyling: true,
+  isSubtitleSyncEnabled: false,
+  subtitleSyncLanguageLimit: 2,
   credentials: [
     {
       credentialId: '7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
@@ -186,6 +188,8 @@ describe('createUserConfigBackup', () => {
             'machine-translated': 'last',
           },
           shouldKeepAssStyling: true,
+          isSubtitleSyncEnabled: false,
+          subtitleSyncLanguageLimit: 2,
         },
       }),
       leftOutCredentialCount: 0,
@@ -238,7 +242,7 @@ describe('readUserConfigBackup', () => {
 
   it('shows every note last and converts ASS for a version 1 file', () => {
     expect(read(readFixture('v1.json')).data.userConfigBackup).toMatchObject({
-      formatVersion: 2,
+      formatVersion: userConfigBackupMigration.latestVersion,
       userConfig: {
         subtitleNotePlacements: {
           'hearing-impaired': 'last',
@@ -261,6 +265,55 @@ describe('readUserConfigBackup', () => {
       },
       shouldKeepAssStyling: true,
     });
+  });
+
+  it('turns sync on for a version 2 file and keeps its per-language limit', () => {
+    expect(
+      read(readFixture('v2.json')).data.userConfigBackup.userConfig,
+    ).toMatchObject({
+      subtitleLanguageLimit: 5,
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit: 3,
+    });
+  });
+
+  it('keeps the old per-language default for a version 2 file without one', () => {
+    const backup = JSON.parse(readFixture('v2.json'));
+    const text = JSON.stringify({
+      ...backup,
+      userConfig: omit(backup.userConfig, ['subtitleLanguageLimit']),
+    });
+
+    expect(
+      read(text).data.userConfigBackup.userConfig.subtitleLanguageLimit,
+    ).toBe(10);
+  });
+
+  it('keeps the sync settings a version 3 file carries', () => {
+    expect(
+      read(readFixture('v3.json')).data.userConfigBackup.userConfig,
+    ).toMatchObject({
+      subtitleLanguageLimit: 5,
+      isSubtitleSyncEnabled: false,
+      subtitleSyncLanguageLimit: 2,
+    });
+  });
+
+  it('refuses more synced subtitles than subtitles per language while sync is on', () => {
+    const backup = JSON.parse(readFixture('v3.json'));
+    const text = JSON.stringify({
+      ...backup,
+      userConfig: {
+        ...backup.userConfig,
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 4,
+        subtitleLanguageLimit: 3,
+      },
+    });
+
+    expect(readIssueMessage(text)).toBe(
+      'Synced subtitles per language cannot be more than subtitles per language',
+    );
   });
 
   it.each([

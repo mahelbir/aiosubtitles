@@ -13,10 +13,14 @@ import {
 } from '../constants/subtitle-note.js';
 import {
   CREDENTIAL_SECRET_LENGTH_MAX,
+  IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
   SHOULD_KEEP_ASS_STYLING_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_MAX,
   SUBTITLE_LANGUAGE_LIMIT_MIN,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN,
   USER_CONFIG_LANGUAGE_CODES_MAX,
   USER_CONFIG_LANGUAGE_CODES_MIN,
   USER_CONFIG_PASSWORD_LENGTH_MAX,
@@ -40,6 +44,8 @@ import {
 } from './common.js';
 
 const SUBTITLE_LANGUAGE_LIMIT_MESSAGE = `Subtitles per language must be between ${SUBTITLE_LANGUAGE_LIMIT_MIN} and ${SUBTITLE_LANGUAGE_LIMIT_MAX}`;
+
+const SUBTITLE_SYNC_LANGUAGE_LIMIT_MESSAGE = `Synced subtitles per language must be between ${SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN} and ${SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX}`;
 
 const CREDENTIAL_SECRET_PART_MESSAGES = Object.freeze({
   apiKey: 'Enter the API key',
@@ -135,6 +141,36 @@ export const subtitleNotePlacementsField = z
 export const shouldKeepAssStylingField = z
   .boolean()
   .default(SHOULD_KEEP_ASS_STYLING_DEFAULT);
+
+export const isSubtitleSyncEnabledField = z
+  .boolean()
+  .default(IS_SUBTITLE_SYNC_ENABLED_DEFAULT);
+
+export const subtitleSyncLanguageLimitField = z
+  .int()
+  .min(SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN, SUBTITLE_SYNC_LANGUAGE_LIMIT_MESSAGE)
+  .max(SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX, SUBTITLE_SYNC_LANGUAGE_LIMIT_MESSAGE)
+  .default(SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT);
+
+export function getSubtitleSyncLanguageLimitCheck() {
+  return getCrossFieldCheck(
+    ['subtitleSyncLanguageLimit', 'subtitleLanguageLimit'],
+    ({
+      isSubtitleSyncEnabled,
+      subtitleSyncLanguageLimit,
+      subtitleLanguageLimit,
+    }) =>
+      isSubtitleSyncEnabled === false ||
+      subtitleSyncLanguageLimit === undefined ||
+      subtitleLanguageLimit === undefined ||
+      subtitleSyncLanguageLimit <= subtitleLanguageLimit,
+    {
+      message:
+        'Synced subtitles per language cannot be more than subtitles per language',
+      path: ['subtitleSyncLanguageLimit'],
+    },
+  );
+}
 
 function toCredentialSecretField(credentialKind, getPartField) {
   return z.strictObject(
@@ -357,20 +393,29 @@ export const userConfigPreferenceFields = {
   listImprovementSwitchStates: listImprovementSwitchStatesField,
   subtitleNotePlacements: subtitleNotePlacementsField,
   shouldKeepAssStyling: shouldKeepAssStylingField,
+  isSubtitleSyncEnabled: isSubtitleSyncEnabledField,
+  subtitleSyncLanguageLimit: subtitleSyncLanguageLimitField,
 };
 
-export const createUserConfigSchema = z.strictObject({
-  password: userConfigPasswordField,
+const newUserConfigFields = {
   ...userConfigPreferenceFields,
   credentials: createCredentialListField,
-});
+};
+
+export const newUserConfigSchema = z
+  .strictObject(newUserConfigFields)
+  .check(getSubtitleSyncLanguageLimitCheck());
+
+export const createUserConfigSchema = z
+  .strictObject({password: userConfigPasswordField, ...newUserConfigFields})
+  .check(getSubtitleSyncLanguageLimitCheck());
 
 export const updateUserConfigSchema = toPatchSchema(
   z.object({
     ...userConfigPreferenceFields,
     credentials: updateCredentialListField,
   }),
-).check(getCredentialIdCheck());
+).check(getCredentialIdCheck(), getSubtitleSyncLanguageLimitCheck());
 
 export const createUserConfigSessionSchema = z.object({
   password: enteredPasswordField,
@@ -422,6 +467,8 @@ export const userConfigSchema = z.object({
     subtitleNotePlacementField,
   ),
   shouldKeepAssStyling: z.boolean(),
+  isSubtitleSyncEnabled: z.boolean(),
+  subtitleSyncLanguageLimit: subtitleSyncLanguageLimitField.unwrap(),
   credentials: z.array(maskedCredentialSchema),
 });
 

@@ -5,9 +5,13 @@ import {CredentialKind} from '../src/constants/credential.js';
 import {SubtitleSource} from '../src/constants/subtitle-source.js';
 import {
   CREDENTIAL_SECRET_LENGTH_MAX,
+  IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_MAX,
   SUBTITLE_LANGUAGE_LIMIT_MIN,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN,
   USER_CONFIG_LANGUAGE_CODES_MAX,
   USER_CONFIG_LANGUAGE_CODES_MIN,
   USER_CONFIG_PASSWORD_LENGTH_MAX,
@@ -22,13 +26,17 @@ import {
   getCredentialKindCheck,
   getCredentialLimitCheck,
   getCredentialSecretField,
+  getSubtitleSyncLanguageLimitCheck,
+  isSubtitleSyncEnabledField,
   languageCodesField,
   listImprovementSwitchStatesField,
   maskedCredentialSchema,
+  newUserConfigSchema,
   subtitleLanguageLimitField,
   subtitleSourceOptionSchema,
   subtitleNotePlacementsField,
   subtitleSourceSwitchStatesField,
+  subtitleSyncLanguageLimitField,
   updateUserConfigSchema,
   userConfigPasswordField,
   userConfigSchema,
@@ -100,7 +108,16 @@ describe('user config constants', () => {
       SUBTITLE_LANGUAGE_LIMIT_MAX,
       SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
       CREDENTIAL_SECRET_LENGTH_MAX,
-    ]).toEqual([8, 255, 1, 10, 1, 30, 10, 512]);
+    ]).toEqual([8, 255, 1, 10, 1, 30, 15, 512]);
+  });
+
+  it('turns sync on and bounds the synced subtitles per language', () => {
+    expect([
+      IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
+      SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN,
+      SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX,
+      SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
+    ]).toEqual([true, 1, 5, 3]);
   });
 });
 
@@ -164,8 +181,8 @@ describe('languageCodesField', () => {
 });
 
 describe('subtitleLanguageLimitField', () => {
-  it('defaults to 10', () => {
-    expect(subtitleLanguageLimitField.parse(undefined)).toBe(10);
+  it('defaults to 15', () => {
+    expect(subtitleLanguageLimitField.parse(undefined)).toBe(15);
   });
 
   it('accepts 1 and 30', () => {
@@ -342,6 +359,125 @@ describe('subtitle options', () => {
   });
 });
 
+describe('subtitle sync', () => {
+  const syncLimitCheckSchema = z
+    .object({
+      isSubtitleSyncEnabled: z.boolean().optional(),
+      subtitleSyncLanguageLimit: z.int().optional(),
+      subtitleLanguageLimit: z.int().optional(),
+    })
+    .check(getSubtitleSyncLanguageLimitCheck());
+
+  it('turns sync on with three synced subtitles for a new configuration', () => {
+    expect(
+      pick(createUserConfigSchema.parse(getNewConfig()), [
+        'isSubtitleSyncEnabled',
+        'subtitleSyncLanguageLimit',
+        'subtitleLanguageLimit',
+      ]),
+    ).toEqual({
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit: 3,
+      subtitleLanguageLimit: 15,
+    });
+  });
+
+  it('defaults each field on its own', () => {
+    expect([
+      isSubtitleSyncEnabledField.parse(undefined),
+      subtitleSyncLanguageLimitField.parse(undefined),
+    ]).toEqual([true, 3]);
+  });
+
+  it.each([0, 6])('refuses %s synced subtitles', limit => {
+    expect(getIssueMessages(subtitleSyncLanguageLimitField, limit)).toEqual([
+      'Synced subtitles per language must be between 1 and 5',
+    ]);
+  });
+
+  it('refuses a sync switch that is not a boolean', () => {
+    expect(
+      getIssuePaths(updateUserConfigSchema, {isSubtitleSyncEnabled: 'yes'}),
+    ).toEqual([['isSubtitleSyncEnabled']]);
+  });
+
+  it('refuses more synced subtitles than subtitles per language while sync is on', () => {
+    const input = {
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit: 4,
+      subtitleLanguageLimit: 3,
+    };
+
+    const {password: _password, ...newConfig} = getNewConfig(input);
+    for (const [schema, schemaInput] of [
+      [syncLimitCheckSchema, input],
+      [updateUserConfigSchema, input],
+      [createUserConfigSchema, getNewConfig(input)],
+      [newUserConfigSchema, newConfig],
+    ]) {
+      expect(schema.safeParse(schemaInput).error?.issues).toMatchObject([
+        {
+          message:
+            'Synced subtitles per language cannot be more than subtitles per language',
+          path: ['subtitleSyncLanguageLimit'],
+        },
+      ]);
+    }
+  });
+
+  it('refuses a default sync limit above a lower per-language limit', () => {
+    expect(
+      getIssuePaths(
+        createUserConfigSchema,
+        getNewConfig({subtitleLanguageLimit: 2}),
+      ),
+    ).toEqual([['subtitleSyncLanguageLimit']]);
+  });
+
+  it('accepts as many synced subtitles as subtitles per language', () => {
+    expect(
+      syncLimitCheckSchema.safeParse({
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 3,
+        subtitleLanguageLimit: 3,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('stays silent while sync is off', () => {
+    expect(
+      updateUserConfigSchema.safeParse({
+        isSubtitleSyncEnabled: false,
+        subtitleSyncLanguageLimit: 4,
+        subtitleLanguageLimit: 3,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('stays silent while either limit is already invalid', () => {
+    expect(
+      getIssuePaths(updateUserConfigSchema, {
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 4,
+        subtitleLanguageLimit: 0,
+      }),
+    ).toEqual([['subtitleLanguageLimit']]);
+  });
+
+  it('takes a new configuration without its password before the password is set', () => {
+    const {password: _password, ...newConfig} = getNewConfig();
+
+    expect(newUserConfigSchema.safeParse(newConfig).success).toBe(true);
+    expect(getIssuePaths(newUserConfigSchema, getNewConfig())).toEqual([[]]);
+  });
+
+  it('leaves a patch that sends one limit alone', () => {
+    expect(
+      updateUserConfigSchema.parse({subtitleSyncLanguageLimit: 5}),
+    ).toEqual({subtitleSyncLanguageLimit: 5});
+  });
+});
+
 describe('createUserConfigSchema', () => {
   it('accepts a new configuration and defaults the per-language limit', () => {
     const parsed = createUserConfigSchema.parse({
@@ -350,7 +486,7 @@ describe('createUserConfigSchema', () => {
       subtitleSourceSwitchStates: {},
       credentials: [],
     });
-    expect(parsed.subtitleLanguageLimit).toBe(10);
+    expect(parsed.subtitleLanguageLimit).toBe(15);
   });
 
   it('refuses a 7-character password', () => {
@@ -990,6 +1126,8 @@ describe('user config edge cases', () => {
         },
         subtitleNotePlacements: FULL_SUBTITLE_NOTE_PLACEMENTS,
         shouldKeepAssStyling: false,
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 3,
         credentials: [],
       }),
     ).toEqual([['subtitleLanguageLimit']]);
@@ -1049,6 +1187,8 @@ describe('response schemas', () => {
       listImprovementSwitchStates: fullListImprovementSwitchStates,
       subtitleNotePlacements: FULL_SUBTITLE_NOTE_PLACEMENTS,
       shouldKeepAssStyling: true,
+      isSubtitleSyncEnabled: false,
+      subtitleSyncLanguageLimit: 5,
       credentials: [maskedCredential],
     };
     expect(userConfigSchema.parse(userConfig)).toEqual(userConfig);
@@ -1068,6 +1208,8 @@ describe('response schemas', () => {
           listImprovementSwitchStates: fullListImprovementSwitchStates,
           subtitleNotePlacements: partialPlacements,
           shouldKeepAssStyling: false,
+          isSubtitleSyncEnabled: true,
+          subtitleSyncLanguageLimit: 3,
           credentials: [],
         })
         .error?.issues.map(({path}) => path),

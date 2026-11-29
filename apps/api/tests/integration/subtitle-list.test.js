@@ -2174,7 +2174,7 @@ describe('the subtitle list privacy', () => {
     expect(linkedTables).toEqual([]);
     const cachedKeys = (await redis.keys('*')).filter(
       redisKey =>
-        !redisKey.startsWith('user-config-cache:v1:') &&
+        !redisKey.startsWith('user-config-cache:v2:') &&
         !redisKey.startsWith('cache-generation:'),
     );
     expect(cachedKeys.length).toBeGreaterThan(0);

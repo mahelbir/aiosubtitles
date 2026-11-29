@@ -258,6 +258,8 @@ function toMaskedUserConfig(request, userConfig) {
       userConfig.subtitleNotePlacements,
     ),
     shouldKeepAssStyling: userConfig.shouldKeepAssStyling,
+    isSubtitleSyncEnabled: userConfig.isSubtitleSyncEnabled,
+    subtitleSyncLanguageLimit: userConfig.subtitleSyncLanguageLimit,
     credentials: userConfig.credentials.map(credential => ({
       credentialId: credential.id,
       subtitleSource: credential.subtitleSource,
