@@ -91,6 +91,27 @@ test.describe('sync', () => {
     });
   });
 
+  test('lowering the subtitles per language and clicking straight to Sync takes the synced limit down', async ({
+    page,
+    userConfigs,
+  }) => {
+    const userConfig = await userConfigs.create({
+      password: PASSWORD,
+      languageCodes: [SubtitleLanguage.TUR],
+    });
+    await openSignedIn(page, userConfig, {tab: 'languages'});
+
+    await getField(getMain(page), LANGUAGE_LIMIT_LABEL).fill('2');
+    await openSection(page, 'Sync');
+
+    await expect(getSyncLimit(page)).toHaveValue('2');
+    const patch = await saveAndSettle(page, userConfig);
+    expect(patch.postDataJSON()).toMatchObject({
+      subtitleLanguageLimit: 2,
+      subtitleSyncLanguageLimit: 2,
+    });
+  });
+
   test('typing a higher subtitles per language key by key leaves the synced limit alone', async ({
     page,
   }) => {

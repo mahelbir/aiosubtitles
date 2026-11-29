@@ -32,6 +32,7 @@ export function NumberField({
   control: Control = NumberFieldInput,
   value,
   onValueChange,
+  onValueCommitted,
   min,
   max,
   step,
@@ -56,6 +57,7 @@ export function NumberField({
         locale={env.LOCALE}
         value={value ?? null}
         onValueChange={onValueChange}
+        onValueCommitted={onValueCommitted}
         min={min}
         max={max}
         allowOutOfRange
@@ -81,17 +83,20 @@ function FormNumberField({
   isNullable = false,
   format = identity,
   parse = identity,
+  onValueCommitted,
   ...props
 }) {
   const field = useFieldContext();
   const emptyValue = isNullable ? null : undefined;
+  const toFieldValue = value => (value === null ? emptyValue : parse(value));
 
   return (
     <NumberField
       {...props}
       value={format(field.state.value)}
-      onValueChange={value =>
-        field.handleChange(value === null ? emptyValue : parse(value))
+      onValueChange={value => field.handleChange(toFieldValue(value))}
+      onValueCommitted={
+        onValueCommitted && (value => onValueCommitted(toFieldValue(value)))
       }
     />
   );

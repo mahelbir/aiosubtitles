@@ -58,7 +58,7 @@ function LanguagePicker({name, index}) {
 
 export function LanguagesSection() {
   const form = useFormContext();
-  const lowerSyncLanguageLimit = ({value}) => {
+  const lowerSyncLanguageLimit = value => {
     if (
       Number.isInteger(value) &&
       value >= SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN &&
@@ -92,12 +92,12 @@ export function LanguagesSection() {
         <FormField
           name="subtitleLanguageLimit"
           className="col-span-12 @md/field-group:col-span-6"
-          listeners={{onBlur: lowerSyncLanguageLimit}}
         >
           <NumberInput
             label="Subtitles per language"
             min={SUBTITLE_LANGUAGE_LIMIT_MIN}
             max={SUBTITLE_LANGUAGE_LIMIT_MAX}
+            onValueCommitted={lowerSyncLanguageLimit}
           />
         </FormField>
       </FormGrid>
