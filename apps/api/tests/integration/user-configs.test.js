@@ -638,6 +638,93 @@ describe('subtitle sync settings', () => {
       readSyncSettings(userConfig.id, sessionToken),
     ).resolves.toMatchObject({subtitleSyncLanguageLimit: 3});
   });
+
+  describe('against the stored settings', () => {
+    async function seedLimitedUserConfig(syncSettings) {
+      const {userConfig} = await createUserConfig({
+        password: PASSWORD,
+        subtitleLanguageLimit: 3,
+        subtitleSyncLanguageLimit: 3,
+        ...syncSettings,
+      });
+      return {userConfig, sessionToken: await openSession(userConfig.id)};
+    }
+
+    function patchSyncSettings({userConfig, sessionToken}, payload) {
+      return callUserConfigApi({
+        method: 'PATCH',
+        url: `${USER_CONFIGS_URL}/${userConfig.id}`,
+        payload,
+        sessionToken,
+      });
+    }
+
+    it('refuses a synced limit above the stored per-language limit with the response a whole body gets', async () => {
+      const seeded = await seedLimitedUserConfig();
+
+      const [partialResponse, wholeResponse] = [
+        await patchSyncSettings(seeded, {subtitleSyncLanguageLimit: 5}),
+        await patchSyncSettings(seeded, {
+          isSubtitleSyncEnabled: true,
+          subtitleSyncLanguageLimit: 5,
+          subtitleLanguageLimit: 3,
+        }),
+      ];
+
+      expect(partialResponse.statusCode).toBe(StatusCodes.UNPROCESSABLE_ENTITY);
+      expect(partialResponse.json()).toEqual(wholeResponse.json());
+      await expect(
+        readSyncSettings(seeded.userConfig.id, seeded.sessionToken),
+      ).resolves.toEqual({
+        subtitleLanguageLimit: 3,
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 3,
+      });
+    });
+
+    it('refuses a per-language limit below the stored synced limit while sync is on', async () => {
+      const seeded = await seedLimitedUserConfig();
+
+      const response = await patchSyncSettings(seeded, {
+        subtitleLanguageLimit: 2,
+      });
+
+      expect(response.statusCode).toBe(StatusCodes.UNPROCESSABLE_ENTITY);
+      await expect(
+        readSyncSettings(seeded.userConfig.id, seeded.sessionToken),
+      ).resolves.toMatchObject({subtitleLanguageLimit: 3});
+    });
+
+    it('takes a synced limit above the stored per-language limit while the patch turns sync off', async () => {
+      const seeded = await seedLimitedUserConfig();
+
+      const response = await patchSyncSettings(seeded, {
+        isSubtitleSyncEnabled: false,
+        subtitleSyncLanguageLimit: 5,
+      });
+
+      expect(response.statusCode).toBe(StatusCodes.OK);
+      await expect(
+        readSyncSettings(seeded.userConfig.id, seeded.sessionToken),
+      ).resolves.toEqual({
+        subtitleLanguageLimit: 3,
+        isSubtitleSyncEnabled: false,
+        subtitleSyncLanguageLimit: 5,
+      });
+    });
+
+    it('takes a synced limit above the stored per-language limit while sync is stored off', async () => {
+      const seeded = await seedLimitedUserConfig({
+        isSubtitleSyncEnabled: false,
+      });
+
+      const response = await patchSyncSettings(seeded, {
+        subtitleSyncLanguageLimit: 5,
+      });
+
+      expect(response.statusCode).toBe(StatusCodes.OK);
+    });
+  });
 });
 
 describe('updating a configuration', () => {

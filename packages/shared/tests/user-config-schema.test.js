@@ -37,6 +37,7 @@ import {
   subtitleNotePlacementsField,
   subtitleSourceSwitchStatesField,
   subtitleSyncLanguageLimitField,
+  subtitleSyncSettingsSchema,
   updateUserConfigSchema,
   userConfigPasswordField,
   userConfigSchema,
@@ -469,6 +470,23 @@ describe('subtitle sync', () => {
 
     expect(newUserConfigSchema.safeParse(newConfig).success).toBe(true);
     expect(getIssuePaths(newUserConfigSchema, getNewConfig())).toEqual([[]]);
+  });
+
+  it('holds the stored settings a patch merges into to the same rule', () => {
+    expect(
+      getIssuePaths(subtitleSyncSettingsSchema, {
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 5,
+        subtitleLanguageLimit: 3,
+      }),
+    ).toEqual([['subtitleSyncLanguageLimit']]);
+    expect(
+      subtitleSyncSettingsSchema.safeParse({
+        isSubtitleSyncEnabled: false,
+        subtitleSyncLanguageLimit: 5,
+        subtitleLanguageLimit: 3,
+      }).success,
+    ).toBe(true);
   });
 
   it('leaves a patch that sends one limit alone', () => {

@@ -472,6 +472,14 @@ export const userConfigSchema = z.object({
   credentials: z.array(maskedCredentialSchema),
 });
 
+export const subtitleSyncSettingsSchema = userConfigSchema
+  .pick({
+    isSubtitleSyncEnabled: true,
+    subtitleSyncLanguageLimit: true,
+    subtitleLanguageLimit: true,
+  })
+  .check(getSubtitleSyncLanguageLimitCheck());
+
 export const subtitleSourceOptionSchema = z.object({
   subtitleSource: subtitleSourceField,
   label: z.string(),
