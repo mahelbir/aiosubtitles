@@ -28,6 +28,12 @@ export const up = async ({context: queryInterface}) => {
       {type: DataTypes.SMALLINT, allowNull: false, defaultValue: 3},
       {transaction},
     );
+    await queryInterface.sequelize.query(
+      `UPDATE user_configs
+        SET subtitle_sync_language_limit = LEAST(3, subtitle_language_limit)
+        WHERE subtitle_language_limit < 3`,
+      {transaction},
+    );
     await changeSubtitleLanguageLimitDefault(queryInterface, 15, transaction);
   });
 };
@@ -38,7 +44,8 @@ export const down = async ({context: queryInterface}) => {
       {
         query: `SELECT 1 FROM user_configs
           WHERE NOT is_subtitle_sync_enabled
-            OR subtitle_sync_language_limit <> 3`,
+            OR subtitle_sync_language_limit
+              <> LEAST(3, subtitle_language_limit)`,
         reason: 'hold a subtitle sync option',
         transaction,
       },

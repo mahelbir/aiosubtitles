@@ -14,6 +14,7 @@ import {UserConfigCredential} from '../../src/db/models/user-config-credential.j
 import {UserConfig} from '../../src/db/models/user-config.js';
 import {uuidV4} from '../../src/lib/common.js';
 import {sealCredentialSecret} from '../../src/lib/credential-secret.js';
+import {hashPassword} from '../../src/lib/crypto.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
 import {
@@ -25,6 +26,10 @@ import {
 import {readEnvelope} from '../helpers/assertions.js';
 import {createUserConfig} from '../helpers/factories.js';
 import {createFixtureSubtitleSourceClient} from '../helpers/fixture-subtitle-source.js';
+import {
+  insertLegacyRow,
+  withMigrationRolledBack,
+} from '../helpers/migrations.js';
 import {
   USER_CONFIGS_URL,
   callUserConfigApi,
@@ -637,6 +642,36 @@ describe('subtitle sync settings', () => {
     await expect(
       readSyncSettings(userConfig.id, sessionToken),
     ).resolves.toMatchObject({subtitleSyncLanguageLimit: 3});
+  });
+
+  it('saves a patch that leaves the sync settings alone on a configuration the sync migration lowered', async () => {
+    let userConfigId;
+    await withMigrationRolledBack('add-subtitle-sync-options', async () => {
+      userConfigId = await insertLegacyRow('user_configs', {
+        id: uuidV4(),
+        passwordHash: hashPassword(PASSWORD),
+        languageCodes: ['tur'],
+        subtitleLanguageLimit: 2,
+        subtitleSourceSwitchStates: {},
+      });
+    });
+    const sessionToken = await openSession(userConfigId);
+
+    const response = await callUserConfigApi({
+      method: 'PATCH',
+      url: `${USER_CONFIGS_URL}/${userConfigId}`,
+      payload: {shouldKeepAssStyling: true},
+      sessionToken,
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    await expect(readSyncSettings(userConfigId, sessionToken)).resolves.toEqual(
+      {
+        subtitleLanguageLimit: 2,
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 2,
+      },
+    );
   });
 
   describe('against the stored settings', () => {

@@ -289,6 +289,20 @@ describe('readUserConfigBackup', () => {
     ).toBe(10);
   });
 
+  it('lowers the synced limit to a version 2 file’s lower per-language limit', () => {
+    const backup = JSON.parse(readFixture('v2.json'));
+    const text = JSON.stringify({
+      ...backup,
+      userConfig: {...backup.userConfig, subtitleLanguageLimit: 2},
+    });
+
+    expect(read(text).data?.userConfigBackup.userConfig).toMatchObject({
+      subtitleLanguageLimit: 2,
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit: 2,
+    });
+  });
+
   it('keeps the sync settings a version 3 file carries', () => {
     expect(
       read(readFixture('v3.json')).data.userConfigBackup.userConfig,

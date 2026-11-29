@@ -19,17 +19,19 @@ function addSubtitleOptions(backup) {
 }
 
 function addSubtitleSyncOptions(backup) {
-  return isPlainObject(backup.userConfig)
-    ? {
-        ...backup,
-        userConfig: {
-          subtitleLanguageLimit: 10,
-          isSubtitleSyncEnabled: true,
-          subtitleSyncLanguageLimit: 3,
-          ...backup.userConfig,
-        },
-      }
-    : backup;
+  if (!isPlainObject(backup.userConfig)) {
+    return backup;
+  }
+  const subtitleLanguageLimit = backup.userConfig.subtitleLanguageLimit ?? 10;
+  return {
+    ...backup,
+    userConfig: {
+      subtitleLanguageLimit,
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit: Math.min(3, subtitleLanguageLimit),
+      ...backup.userConfig,
+    },
+  };
 }
 
 export const userConfigBackupMigration = createVersionMigration([

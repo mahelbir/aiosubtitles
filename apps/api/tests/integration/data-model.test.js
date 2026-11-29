@@ -534,14 +534,50 @@ describe('the subtitle sync options migration', () => {
     return SYNC_COLUMNS.filter(column => column in columns);
   }
 
-  async function insertLimitlessUserConfig() {
+  async function insertLimitlessUserConfig(values) {
     return insertLegacyRow('user_configs', {
       id: crypto.randomUUID(),
       passwordHash: 'legacy-password-hash',
       languageCodes: ['tur'],
       subtitleSourceSwitchStates: {},
+      ...values,
     });
   }
+
+  async function readSyncSettings(userConfigId) {
+    const userConfig = await UserConfig.findByPk(userConfigId, {
+      attributes: [
+        'subtitleLanguageLimit',
+        'isSubtitleSyncEnabled',
+        'subtitleSyncLanguageLimit',
+      ],
+    });
+    return userConfig.toJSON();
+  }
+
+  it('lowers the synced limit to a lower per-language limit stored before it', async () => {
+    let userConfigId;
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      userConfigId = await insertLimitlessUserConfig({
+        subtitleLanguageLimit: 2,
+      });
+    });
+
+    await expect(readSyncSettings(userConfigId)).resolves.toEqual({
+      subtitleLanguageLimit: 2,
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit: 2,
+    });
+  });
+
+  it('rolls back while a lowered synced limit follows its per-language limit', async () => {
+    await createUserConfig({
+      subtitleLanguageLimit: 2,
+      subtitleSyncLanguageLimit: 2,
+    });
+
+    await expect(roundTripMigration(MIGRATION_NAME)).resolves.toBeUndefined();
+  });
 
   it('drops the columns on the way down and adds them again on the way up', async () => {
     await withMigrationRolledBack(MIGRATION_NAME, async () => {
