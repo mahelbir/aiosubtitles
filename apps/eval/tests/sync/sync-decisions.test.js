@@ -182,7 +182,31 @@ describe('summarizeTier', () => {
       syncedCount: 3,
       confidentWrongCount: 1,
       addedCount: 1,
+      engineFailureCount: 0,
+      firstEngineErrorMessage: null,
+      isScored: true,
       isShipped: false,
+    });
+  });
+
+  it('marks a tier whose every job failed as not scored and never ships it', () => {
+    expect(
+      summarizeTier({
+        tierName: 'tier-3 (min 4)',
+        judgedJobs: [
+          toJudgedJob('V90/c2', {
+            isSynced: false,
+            hasEngineFailed: true,
+            engineErrorMessage: 'The alass sync engine timed out.',
+          }),
+        ],
+        tierOneGoodKeys: new Set(),
+      }),
+    ).toMatchObject({
+      isScored: false,
+      isShipped: false,
+      engineFailureCount: 1,
+      firstEngineErrorMessage: 'The alass sync engine timed out.',
     });
   });
 

@@ -49,9 +49,11 @@ wins. The ranking metrics stay in `apps/eval/metrics.md`; nothing here changes t
 A job is one (job candidate, reference) pair: the engine gets the candidate cues, the reference cues, whether the
 reference has text and an abort signal, and returns a timing map. The map is applied to the candidate cues with
 `applyTimingMap`. An engine error, or no answer within 60 000 ms, leaves the cues unchanged and gives the verdict
-`unsynced`, the way the sync job settles a slot. Each run counts its engine failures and keeps the first failure's
-message. A run in which every job failed writes no report and stops with that message, so a broken engine is never
-scored as unchanged cues.
+`unsynced`, the way the sync job settles a slot. Each job list (a bake-off run, the threshold run of §5, the tier-2
+jobs, the tier-3 jobs at each minimum) counts its engine failures and keeps the first failure's message, absolute paths
+replaced by `<path>`; the report prints both. A bake-off run or a threshold run in which every job failed writes no
+report and stops with that message, so a broken engine is never scored as unchanged cues. A tier whose every job
+failed is reported as not scored, with its first message, and does not ship (§6).
 
 The verdict of a job is `checkSyncFit` on the re-timed cues against the job's reference, with the threshold set under
 test. The bake-off uses `SUBTITLE_SYNC_FIT_THRESHOLDS` (SubLock's set).
@@ -168,6 +170,8 @@ on how many jobs it is defined.
   `synced`, or wrong.
 - A tier ships when its confident-wrong share is at most 2 % (0.02) of its `synced` verdicts and it adds at least one
   result over tier 1 alone. Tier 3 ships at the smallest measured minimum that passes; with none, it does not ship.
+- A tier whose every job failed in the engine is not scored: the report prints `not scored` with its first failure
+  message, and the tier does not ship. The threshold and tier-1 results still stand.
 
 ## 7. Corpus limits (printed in every sync report)
 

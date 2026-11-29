@@ -119,6 +119,23 @@ export const buildVideoTable = ({videos, syncJobs}) => {
   ];
 };
 
+export const formatTierShips = tierResult => {
+  if (!tierResult.isScored) {
+    return `not scored: ${tierResult.firstEngineErrorMessage}`;
+  }
+  return tierResult.isShipped ? 'yes' : 'no';
+};
+
+export const formatEngineFailures = ({
+  listName,
+  jobCount,
+  engineFailureCount,
+  firstEngineErrorMessage,
+}) =>
+  firstEngineErrorMessage === null
+    ? `- Engine failures, ${listName}: ${engineFailureCount} of ${jobCount} jobs.`
+    : `- Engine failures, ${listName}: ${engineFailureCount} of ${jobCount} jobs; first: ${firstEngineErrorMessage}.`;
+
 export const listPassedAuditJobs = syncJobs =>
   syncJobs.filter(syncJob => syncJob.truthAuditStatus === PASSED_AUDIT_STATUS);
 

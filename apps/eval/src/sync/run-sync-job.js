@@ -11,13 +11,6 @@ import {scoreRetimedCues, summarizeLineErrors} from './score-retimed.js';
 
 export const SYNC_JOB_TIMEOUT_MS = 60_000;
 
-export class SyncRunError extends Error {
-  constructor(message, options) {
-    super(message, options);
-    this.name = 'SyncRunError';
-  }
-}
-
 const runEngine = async ({engine, jobCandidate, reference}) => {
   const startedAt = performance.now();
   try {
@@ -41,20 +34,6 @@ const runEngine = async ({engine, jobCandidate, reference}) => {
         error instanceof Error ? error.message : String(error),
       elapsedMs: performance.now() - startedAt,
     };
-  }
-};
-
-export const readFirstEngineError = syncJobs =>
-  syncJobs.find(syncJob => syncJob.hasEngineFailed)?.engineErrorMessage ?? null;
-
-export const assertSyncRunScored = syncJobs => {
-  if (
-    syncJobs.length > 0 &&
-    syncJobs.every(syncJob => syncJob.hasEngineFailed)
-  ) {
-    throw new SyncRunError(
-      `Every sync job failed, so nothing is scored (first failure: ${readFirstEngineError(syncJobs)}).`,
-    );
   }
 };
 

@@ -6,7 +6,6 @@ import {
   summarizeDefinedMean,
 } from '../metrics/metric-math.js';
 import {readConfidentWrongShare} from './sync-decisions.js';
-import {readFirstEngineError} from './run-sync-job.js';
 import {P90_SHARE, summarizeLineErrors} from './score-retimed.js';
 
 export const SYNC_RUN_METRIC_FIELDS = Object.freeze([
@@ -55,7 +54,6 @@ export const summarizeSyncJobs = syncJobs => {
       divideOrNull(counts.wrongCount, counts.jobCount),
     ),
     confidentWrongShare: normalizeOrNull(readConfidentWrongShare(counts)),
-    firstEngineErrorMessage: readFirstEngineError(syncJobs),
   };
 };
 

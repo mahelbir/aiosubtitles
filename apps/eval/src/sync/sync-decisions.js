@@ -5,6 +5,10 @@ import {
   divideOrNull,
   normalizeScore,
 } from '../metrics/metric-math.js';
+import {
+  hasEveryJobFailed,
+  summarizeEngineFailures,
+} from './sync-run-failures.js';
 
 export const CONFIDENT_WRONG_SHARE_MAX = 0.02;
 export const ENGINE_TIE_GAP_MIN = 0.02;
@@ -93,8 +97,13 @@ export const summarizeTier = ({tierName, judgedJobs, tierOneGoodKeys}) => {
         isGoodSyncResult(judgedJob) &&
         !tierOneGoodKeys.has(toSyncJobKey(judgedJob)),
     ),
+    ...summarizeEngineFailures(judgedJobs),
+    isScored: !hasEveryJobFailed(judgedJobs),
   };
-  return {...tierResult, isShipped: isTierShipped(tierResult)};
+  return {
+    ...tierResult,
+    isShipped: tierResult.isScored && isTierShipped(tierResult),
+  };
 };
 
 export const pickShippedTierThreeMin = tierThreeResults =>

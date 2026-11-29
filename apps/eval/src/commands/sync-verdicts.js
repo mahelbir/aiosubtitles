@@ -12,11 +12,7 @@ import {
 } from '../report/format-cells.js';
 import {writeReport} from '../report/write-report.js';
 import {listJobCandidates, readSyncVideos} from '../sync/read-sync-videos.js';
-import {
-  assertSyncRunScored,
-  judgeSyncJob,
-  runSyncJob,
-} from '../sync/run-sync-job.js';
+import {judgeSyncJob, runSyncJob} from '../sync/run-sync-job.js';
 import {
   countVerdicts,
   isGoodSyncResult,
@@ -40,7 +36,13 @@ import {
   buildGroupedJobTable,
   buildRunHeader,
   buildVideoTable,
+  formatEngineFailures,
+  formatTierShips,
 } from '../sync/sync-report.js';
+import {
+  assertSyncRunScored,
+  summarizeEngineFailures,
+} from '../sync/sync-run-failures.js';
 
 const REPORT_NAME_PREFIX = 'sync-verdicts';
 const JOB_CLASSES = ExpectedClass.values;
@@ -72,7 +74,6 @@ const runJobs = async ({engine, jobSpecs}) => {
   for (const jobSpec of jobSpecs) {
     syncJobs.push(await runSyncJob({engine, ...jobSpec}));
   }
-  assertSyncRunScored(syncJobs);
   return syncJobs;
 };
 
@@ -150,12 +151,30 @@ const buildTierTable = ({tierTwoResult, tierThreeResults}) => [
       tierResult.confidentWrongCount,
       formatScore(readConfidentWrongShare(tierResult)),
       tierResult.addedCount,
-      tierResult.isShipped ? 'yes' : 'no',
+      formatTierShips(tierResult),
     ]),
   ),
   '',
   `Tier 2: ${tierTwoResult.isShipped ? 'ships' : 'does not ship'}.`,
   formatTierThreeDecision(tierThreeResults),
+  '',
+];
+
+const buildEngineFailureLines = ({
+  tierOneJobs,
+  tierTwoResult,
+  tierThreeResults,
+}) => [
+  '## Engine failures',
+  '',
+  formatEngineFailures({
+    listName: 'threshold run',
+    jobCount: tierOneJobs.length,
+    ...summarizeEngineFailures(tierOneJobs),
+  }),
+  ...[tierTwoResult, ...tierThreeResults].map(tierResult =>
+    formatEngineFailures({listName: tierResult.tierName, ...tierResult}),
+  ),
   '',
 ];
 
@@ -188,6 +207,7 @@ const buildVerdictReport = ({
     '',
     ...buildThresholdTable({setResults, acceptedSet}),
     ...buildTierTable({tierTwoResult, tierThreeResults}),
+    ...buildEngineFailureLines({tierOneJobs, tierTwoResult, tierThreeResults}),
     ...buildVideoTable({videos, syncJobs: tierOneJobs}),
     ...buildCorpusLimits(),
   ].join('\n');
@@ -211,6 +231,7 @@ export const runSyncVerdictsCommand = async ({
     engine,
     jobSpecs: listTierOneSpecs(videos),
   });
+  assertSyncRunScored(tierOneJobs);
   const setResults = SYNC_FIT_THRESHOLD_GRID.map(thresholdSet => ({
     ...thresholdSet,
     ...countVerdicts(judgeJobs(tierOneJobs, thresholdSet.thresholds)),

@@ -15,12 +15,7 @@ import {
 } from '../report/format-cells.js';
 import {writeReport} from '../report/write-report.js';
 import {listJobCandidates, readSyncVideos} from '../sync/read-sync-videos.js';
-import {
-  assertSyncRunScored,
-  readFirstEngineError,
-  readOriginalWithin350Share,
-  runSyncJob,
-} from '../sync/run-sync-job.js';
+import {readOriginalWithin350Share, runSyncJob} from '../sync/run-sync-job.js';
 import {
   summarizeDegradedFits,
   summarizeJobTimes,
@@ -38,6 +33,10 @@ import {
   formatMs,
   listPassedAuditJobs,
 } from '../sync/sync-report.js';
+import {
+  assertSyncRunScored,
+  summarizeEngineFailures,
+} from '../sync/sync-run-failures.js';
 
 export const SYNC_RUN_COUNT = 3;
 const REPORT_NAME_PREFIX = 'sync-bakeoff';
@@ -115,7 +114,8 @@ const summarizeBakeoff = ({engineName, reportDate, runFingerprint, rounds}) => {
     runEngineFailureCounts: roundSummaries.map(
       ({roundEngineFailureCount}) => roundEngineFailureCount,
     ),
-    firstEngineErrorMessage: readFirstEngineError(allJobs),
+    firstEngineErrorMessage:
+      summarizeEngineFailures(allJobs).firstEngineErrorMessage,
     runPrimaryScores: roundSummaries.map(({within350Share}) => within350Share),
     ...runSummary,
     primaryScore: runSummary.within350Share,
@@ -206,7 +206,7 @@ const buildBakeoffReport = ({
     `- Wrong rate: ${formatScore(engineSummary.wrongRate)}; confident-wrong ${engineSummary.confidentWrongCount} of ${engineSummary.syncedCount} synced (${formatScore(engineSummary.confidentWrongShare)}).`,
     `- Degraded fits: ${engineSummary.degradedFitCount} of ${engineSummary.fitsJobCount} fits jobs.`,
     `- Time per job: median ${formatMs(engineSummary.medianJobMs)} ms, p90 ${formatMs(engineSummary.p90JobMs)} ms (wall clock, all runs).`,
-    `- Engine failures per run: ${engineSummary.runEngineFailureCounts.join(', ')}.`,
+    `- Engine failures per run: ${engineSummary.runEngineFailureCounts.join(', ')}${engineSummary.firstEngineErrorMessage === null ? '' : `; first: ${engineSummary.firstEngineErrorMessage}`}.`,
     '',
     '## Breakdown by reference mode (run 1)',
     '',

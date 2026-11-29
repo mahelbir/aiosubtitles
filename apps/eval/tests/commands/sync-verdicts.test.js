@@ -70,6 +70,21 @@ describe('runSyncVerdictsCommand', () => {
     expect(reportText).toMatch(/^\| tier-3 \(min 3\) \| 0 \|/m);
   });
 
+  it('prints the engine failures of every job list', () => {
+    expect(reportText).toContain(
+      '- Engine failures, threshold run: 0 of 4 jobs.',
+    );
+    expect(reportText).toContain('- Engine failures, tier-2: 0 of 1 jobs.');
+    for (const familySizeMin of [2, 3, 4]) {
+      expect(reportText).toMatch(
+        new RegExp(
+          `^- Engine failures, tier-3 \\(min ${familySizeMin}\\): 0 of [01] jobs\\.$`,
+          'm',
+        ),
+      );
+    }
+  });
+
   it('says which tier-3 minimum ships, or that tier 3 does not ship', () => {
     expect(reportText).toMatch(/^Tier 3: does not ship\.$/m);
     expect(reportText).toMatch(/^Tier 2: does not ship\.$/m);

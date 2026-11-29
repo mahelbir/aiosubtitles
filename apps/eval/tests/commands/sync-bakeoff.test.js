@@ -8,7 +8,7 @@ import {runEvalCli} from '../../src/cli.js';
 import {runSyncBakeoffCommand} from '../../src/commands/sync-bakeoff.js';
 import {METRICS_LOCK_PAIRS} from '../../src/eval-paths.js';
 import {MetricsLockError} from '../../src/metrics-lock.js';
-import {SyncRunError} from '../../src/sync/run-sync-job.js';
+import {SyncRunError} from '../../src/sync/sync-run-failures.js';
 import {FIXTURE_PRIVATE_VALUES} from '../support/atlas-fixture.js';
 import {
   copySyncAtlasFixture,
