@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
+import {TimingMapKind} from '@repo/shared/constants/timing-map.js';
 import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {SubtitleAlias} from '../../src/db/models/subtitle-alias.js';
 import {
@@ -8,6 +9,7 @@ import {
 } from '../../src/db/models/subtitle-file.js';
 import {SubtitleHashMatch} from '../../src/db/models/subtitle-hash-match.js';
 import {SubtitleReferenceComparison} from '../../src/db/models/subtitle-reference-comparison.js';
+import {SubtitleSyncMap} from '../../src/db/models/subtitle-sync-map.js';
 import {SubtitleVideoBinding} from '../../src/db/models/subtitle-video-binding.js';
 import {SubtitleVideoCandidate} from '../../src/db/models/subtitle-video-candidate.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
@@ -16,6 +18,10 @@ import {UserConfig} from '../../src/db/models/user-config.js';
 import {sealCredentialSecret} from '../../src/lib/credential-secret.js';
 import {hashPassword} from '../../src/lib/crypto.js';
 import {SubtitleAliasSource} from '../../src/lib/subtitle-sources/subtitle-alias-source.js';
+import {
+  SUBTITLE_SYNC_METHOD_VERSION,
+  SubtitleSyncVerdict,
+} from '../../src/lib/subtitle-sync/subtitle-sync-enums.js';
 import {buildSubtitleFileRow} from '../../src/lib/subtitle-store/store-subtitle-file.js';
 import {FixtureRecord, FixtureTag} from './fixture-models.js';
 import {TURKISH_SRT} from './subtitle-files.js';
@@ -188,6 +194,28 @@ export function createSubtitleLinks(subtitle) {
       boundAt: linkedAt,
     }),
   ]);
+}
+
+export function createSubtitleSyncMap(
+  candidateSubtitle,
+  referenceSubtitle,
+  values = {},
+) {
+  return SubtitleSyncMap.create({
+    candidateSubtitleId: candidateSubtitle.id,
+    referenceSubtitleId: referenceSubtitle.id,
+    syncMethodVersion: SUBTITLE_SYNC_METHOD_VERSION,
+    syncVerdict: SubtitleSyncVerdict.SYNCED,
+    timingMap: {
+      kind: TimingMapKind.SHIFT,
+      rate: 1,
+      pieces: [{startMs: 0, shiftMs: 2000}],
+    },
+    syncCoverage: 0.95,
+    syncResidualP90Ms: 120,
+    syncedAt: new Date(),
+    ...values,
+  });
 }
 
 export function createReferenceComparison(

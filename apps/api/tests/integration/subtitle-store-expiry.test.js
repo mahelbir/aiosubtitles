@@ -1,6 +1,7 @@
 import {describe, expect, it, onTestFinished, vi} from 'vitest';
 import {SubtitleFile} from '../../src/db/models/subtitle-file.js';
 import {SubtitleReferenceComparison} from '../../src/db/models/subtitle-reference-comparison.js';
+import {SubtitleSyncMap} from '../../src/db/models/subtitle-sync-map.js';
 import {SubtitleVideoCandidate} from '../../src/db/models/subtitle-video-candidate.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
 import {expireSubtitleStore} from '../../src/lib/subtitle-store/expire-subtitle-store.js';
@@ -10,6 +11,7 @@ import {
   createSubtitleFile,
   createSubtitleFiles,
   createSubtitleLinks,
+  createSubtitleSyncMap,
   createSubtitles,
   createVideoCandidate,
 } from '../helpers/factories.js';
@@ -55,6 +57,17 @@ async function readComparisonPairs() {
     raw: true,
   });
   return comparisons.map(
+    ({candidateSubtitleId, referenceSubtitleId}) =>
+      `${candidateSubtitleId}>${referenceSubtitleId}`,
+  );
+}
+
+async function readSyncMapPairs() {
+  const syncMaps = await SubtitleSyncMap.findAll({
+    attributes: ['candidateSubtitleId', 'referenceSubtitleId'],
+    raw: true,
+  });
+  return syncMaps.map(
     ({candidateSubtitleId, referenceSubtitleId}) =>
       `${candidateSubtitleId}>${referenceSubtitleId}`,
   );
@@ -174,6 +187,35 @@ describe('the subtitle store expiry', () => {
     expect(await readComparisonPairs()).toEqual([
       `${usedSubtitle.id}>${referenceSubtitle.id}`,
     ]);
+  });
+
+  it('deletes a file unused for the file TTL with every sync map drawn from it', async () => {
+    const [{subtitle: unusedSubtitle}, {subtitle: usedSubtitle}] =
+      await createUsedFiles([31, 29]);
+    const referenceSubtitle = await createSubtitle();
+    await Promise.all([
+      createSubtitleSyncMap(unusedSubtitle, usedSubtitle),
+      createSubtitleSyncMap(usedSubtitle, unusedSubtitle),
+      createSubtitleSyncMap(usedSubtitle, referenceSubtitle),
+    ]);
+
+    await expire();
+
+    expect(await readFileSubtitleIds()).toEqual([usedSubtitle.id]);
+    expect(await readSyncMapPairs()).toEqual([
+      `${usedSubtitle.id}>${referenceSubtitle.id}`,
+    ]);
+  });
+
+  it('deletes the sync maps of a file trimmed for the size cap', async () => {
+    const [oldest, middle, newest] = await createUsedFiles([3, 2, 1]);
+    await createSubtitleSyncMap(newest.subtitle, oldest.subtitle);
+
+    await expire({
+      subtitleFileStoreSizeMax: middle.storedBytes + newest.storedBytes,
+    });
+
+    expect(await readSyncMapPairs()).toEqual([]);
   });
 
   it('deletes every expired file, past one batch', async () => {

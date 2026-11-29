@@ -48,6 +48,7 @@ const MIGRATED_TABLES = [
   ['create-subtitle-video-candidates', 'subtitle_video_candidates'],
   ['create-subtitle-hash-matches', 'subtitle_hash_matches'],
   ['create-subtitle-reference-comparisons', 'subtitle_reference_comparisons'],
+  ['create-subtitle-sync-maps', 'subtitle_sync_maps'],
 ];
 
 const hasTable = async tableName => {

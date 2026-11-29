@@ -2,6 +2,7 @@ import {Op} from 'sequelize';
 import {sequelize} from '../../db/index.js';
 import {SubtitleFile} from '../../db/models/subtitle-file.js';
 import {SubtitleReferenceComparison} from '../../db/models/subtitle-reference-comparison.js';
+import {SubtitleSyncMap} from '../../db/models/subtitle-sync-map.js';
 import {SubtitleVideoCandidate} from '../../db/models/subtitle-video-candidate.js';
 import {Subtitle} from '../../db/models/subtitle.js';
 import {dbUtils} from '../../db/utils.js';
@@ -151,15 +152,16 @@ async function deleteSubtitleFiles(fileWhere, transaction) {
   if (subtitleIds.length === 0) {
     return 0;
   }
-  await SubtitleReferenceComparison.destroy({
-    where: {
-      [Op.or]: [
-        {candidateSubtitleId: subtitleIds},
-        {referenceSubtitleId: subtitleIds},
-      ],
-    },
-    transaction,
-  });
+  const pairWhere = {
+    [Op.or]: [
+      {candidateSubtitleId: subtitleIds},
+      {referenceSubtitleId: subtitleIds},
+    ],
+  };
+  await Promise.all([
+    SubtitleReferenceComparison.destroy({where: pairWhere, transaction}),
+    SubtitleSyncMap.destroy({where: pairWhere, transaction}),
+  ]);
   return SubtitleFile.destroy({where: {subtitleId: subtitleIds}, transaction});
 }
 
