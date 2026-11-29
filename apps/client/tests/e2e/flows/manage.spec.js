@@ -23,6 +23,7 @@ import {
   expect,
   getConfigurationIdField,
   getLanguage,
+  getOpenConfigurationLink,
   getPasswordDialog,
   getPasswordField,
   getSetPasswordDialog,
@@ -824,9 +825,7 @@ test.describe('manage', () => {
         await expect(getVisibleText(page, DELETED_TEXT)).toBeVisible();
         userConfigs.forget(userConfigId);
         await expectEntryFlow(page, userConfigId);
-        await page
-          .getByRole('link', {name: 'I already have a configuration'})
-          .click();
+        await getOpenConfigurationLink(page).click();
         await getConfigurationIdField(page).fill(userConfigId);
         await submitPassword(page, PASSWORD);
         await expect(getMain(page).getByText(LOGIN_REFUSAL)).toBeVisible();

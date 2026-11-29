@@ -180,7 +180,13 @@ export const FIXTURES = [
   {
     slug: 'settings-layout',
     title: 'Settings layout',
-    variants: ['?dirty=1', '?unsaved=1', '?saving=1', '?dirty=1&saving=1'],
+    variants: [
+      '?dirty=1',
+      '?unsaved=1',
+      '?saving=1',
+      '?dirty=1&saving=1',
+      '?actions=1',
+    ],
     load: () =>
       import('./components/settings-layout-fixture').then(
         ({SettingsLayoutFixture}) => SettingsLayoutFixture,

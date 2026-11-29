@@ -228,6 +228,10 @@ export async function openSection(page, label) {
   await expect(picker).toHaveText(label);
 }
 
+export function getOpenConfigurationLink(scope) {
+  return scope.getByRole('link', {name: 'Open configuration', exact: true});
+}
+
 export function getVisibleSaveButton(page) {
   return page.getByRole('button', {name: 'Save', exact: true}).filter({
     visible: true,

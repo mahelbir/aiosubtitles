@@ -28,6 +28,7 @@ import {
   getAllSourcesCheckbox,
   getConfigurationIdField,
   getLanguage,
+  getOpenConfigurationLink,
   getPasswordDialog,
   getPasswordField,
   getSetPasswordDialog,
@@ -168,7 +169,7 @@ test.describe('configure', () => {
       await expect(getSetPasswordDialog(page)).toHaveCount(0);
     });
 
-    test('"I already have a configuration" opens the card for an id and a password', async ({
+    test('"Open configuration" in the header opens the card for an id and a password', async ({
       page,
       userConfigs,
     }) => {
@@ -178,9 +179,7 @@ test.describe('configure', () => {
       });
       await openConfigure(page);
 
-      await page
-        .getByRole('link', {name: 'I already have a configuration'})
-        .click();
+      await getOpenConfigurationLink(page).click();
       const idField = getConfigurationIdField(page);
       await expect(idField).toBeEditable();
       await idField.fill(userConfig.userConfigId);

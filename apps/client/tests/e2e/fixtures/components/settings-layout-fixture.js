@@ -4,6 +4,7 @@ import {useId, useState} from 'react';
 import {DownloadIcon, LanguagesIcon, LayersIcon} from 'lucide-react';
 import {useSearchParams} from 'next/navigation';
 import {SettingsLayout} from '@/components/layout/settings/settings-layout';
+import {Button} from '@/components/ui/button';
 import {FixtureState} from './fixture-state';
 
 const SECTIONS = [
@@ -22,6 +23,11 @@ export function SettingsLayoutFixture() {
     <SettingsLayout
       title="Subtitle settings"
       description="Choose where subtitles come from."
+      headerActions={
+        searchParams.has('actions') && (
+          <Button variant="outline">Open settings</Button>
+        )
+      }
       sections={SECTIONS}
       activeSection={activeSection}
       onSectionChange={setActiveSection}

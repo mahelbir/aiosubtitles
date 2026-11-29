@@ -13,6 +13,7 @@ import {SettingsSaveButton} from './settings-save-button';
 export function SettingsLayout({
   title,
   description,
+  headerActions,
   sections,
   activeSection,
   onSectionChange,
@@ -38,7 +39,11 @@ export function SettingsLayout({
       }}
     >
       <div className="mx-auto flex w-full max-w-6xl flex-col px-4 pb-8 md:px-6">
-        <SettingsHeader title={title} description={description} />
+        <SettingsHeader
+          title={title}
+          description={description}
+          actions={headerActions}
+        />
         <div className="mb-4 flex flex-col gap-2 md:hidden">
           <SettingsSectionPicker />
           <SettingsMobileSavedStatus />

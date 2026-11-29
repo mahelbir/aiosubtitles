@@ -25,6 +25,10 @@ function getNav(page) {
   return page.getByRole('navigation', {name: 'Settings sections'});
 }
 
+function getHeaderAction(page) {
+  return page.getByRole('button', {name: 'Open settings', exact: true});
+}
+
 function getNavItem(page, label) {
   return getNav(page).getByRole('button', {name: label, exact: true});
 }
@@ -96,6 +100,25 @@ test.describe('settings layout', () => {
           name: new RegExp(`^(${SECTION_LABELS.join('|')})$`),
         }),
       ).toHaveText(SECTION_LABELS);
+    });
+
+    test('the header actions sit at the end of the heading row', async ({
+      page,
+    }) => {
+      await openFixture(page, FIXTURE, {actions: 1});
+      const heading = await page
+        .getByRole('heading', {name: 'Subtitle settings', exact: true})
+        .boundingBox();
+      const action = await getHeaderAction(page).boundingBox();
+
+      expect(action.x).toBeGreaterThan(heading.x + heading.width);
+      expect(action.y).toBeLessThan(heading.y + heading.height);
+    });
+
+    test('a header without actions shows none', async ({page}) => {
+      await openFixture(page, FIXTURE);
+
+      await expect(getHeaderAction(page)).toHaveCount(0);
     });
 
     test('the first section is the current page', async ({page}) => {
@@ -224,6 +247,18 @@ test.describe('settings layout', () => {
 
       await expect(getSectionPicker(page)).toHaveText('Sources');
       await expect(getNav(page)).toBeHidden();
+    });
+
+    test('the header actions sit under the heading', async ({page}) => {
+      await openFixture(page, FIXTURE, {actions: 1});
+      const description = await page
+        .getByText('Choose where subtitles come from.')
+        .boundingBox();
+      const action = await getHeaderAction(page).boundingBox();
+
+      expect(action.y).toBeGreaterThanOrEqual(
+        description.y + description.height,
+      );
     });
 
     test('previous is disabled on the first section and next moves on', async ({

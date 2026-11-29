@@ -4,6 +4,7 @@ import {useId, useState} from 'react';
 import {flushSync} from 'react-dom';
 import {useSelector} from '@tanstack/react-form';
 import {pick} from 'es-toolkit';
+import {LogInIcon} from 'lucide-react';
 import {useQueryState} from 'nuqs';
 import {ADDON_DESCRIPTION, ADDON_NAME} from '@repo/shared/constants/app.js';
 import {
@@ -11,10 +12,12 @@ import {
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
 } from '@repo/shared/constants/user-config.js';
 import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
+import {withQuery} from '@repo/shared/lib/url-query.js';
 import {
   createUserConfigSchema,
   updateUserConfigSchema,
 } from '@repo/shared/schemas/user-config.js';
+import {LinkButton} from '@/components/common/link-button';
 import {Form} from '@/components/form/form';
 import {UnsavedChangesGuard} from '@/components/form/unsaved-changes-guard';
 import {SettingsLayout} from '@/components/layout/settings/settings-layout';
@@ -28,7 +31,11 @@ import {
   SUBTITLE_SOURCE_TAB_URL_KEY,
   findFieldSection,
 } from '../config/configure-sections';
-import {useConfigureQuery} from '../hooks/use-configure-query';
+import {
+  CONFIGURE_PATH,
+  SIGN_IN_VIEW,
+  useConfigureQuery,
+} from '../hooks/use-configure-query';
 import {LoadedUserConfigContext} from '../hooks/use-loaded-user-config';
 import {StoredCredentialsContext} from '../hooks/use-stored-credentials';
 import {useUserConfigSessionToken} from '../hooks/use-user-config-session';
@@ -72,6 +79,7 @@ function ConfigureFormLayout({
   formId,
   schema,
   savedText,
+  headerActions,
   installSection,
   manageSection,
 }) {
@@ -103,6 +111,7 @@ function ConfigureFormLayout({
     <SettingsLayout
       title={ADDON_NAME}
       description={ADDON_DESCRIPTION}
+      headerActions={headerActions}
       sections={CONFIGURE_SECTIONS}
       activeSection={activeSection}
       onSectionChange={setActiveSection}
@@ -158,6 +167,15 @@ export function NewConfigureForm() {
         formId={formId}
         schema={newUserConfigSchema}
         savedText="Not saved yet"
+        headerActions={
+          <LinkButton
+            variant="outline"
+            href={withQuery(CONFIGURE_PATH, {view: SIGN_IN_VIEW})}
+          >
+            <LogInIcon data-icon="inline-start" />
+            Open configuration
+          </LinkButton>
+        }
         installSection={<NewInstallSection />}
         manageSection={<NewManageSection />}
       />
