@@ -91,6 +91,22 @@ test.describe('sync', () => {
     });
   });
 
+  test('typing a higher subtitles per language key by key leaves the synced limit alone', async ({
+    page,
+  }) => {
+    await openConfigure(page, {tab: 'languages'});
+
+    const languageLimit = getField(getMain(page), LANGUAGE_LIMIT_LABEL);
+    await languageLimit.clear();
+    await languageLimit.pressSequentially('12');
+    await languageLimit.press('Tab');
+    await openSection(page, 'Sync');
+
+    await expect(getSyncLimit(page)).toHaveValue(
+      String(SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT),
+    );
+  });
+
   test('turning sync off keeps the number but disables it', async ({page}) => {
     await openConfigure(page, {tab: 'sync'});
 

@@ -303,6 +303,18 @@ describe('readUserConfigBackup', () => {
     });
   });
 
+  it('reports only the per-language limit of a version 2 file whose limit is not a number', () => {
+    const backup = JSON.parse(readFixture('v2.json'));
+    const text = JSON.stringify({
+      ...backup,
+      userConfig: {...backup.userConfig, subtitleLanguageLimit: 'many'},
+    });
+
+    expect(read(text).error?.issues.map(({path}) => path)).toEqual([
+      ['userConfig', 'subtitleLanguageLimit'],
+    ]);
+  });
+
   it('keeps the sync settings a version 3 file carries', () => {
     expect(
       read(readFixture('v3.json')).data.userConfigBackup.userConfig,

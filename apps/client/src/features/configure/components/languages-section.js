@@ -92,7 +92,7 @@ export function LanguagesSection() {
         <FormField
           name="subtitleLanguageLimit"
           className="col-span-12 @md/field-group:col-span-6"
-          listeners={{onChange: lowerSyncLanguageLimit}}
+          listeners={{onBlur: lowerSyncLanguageLimit}}
         >
           <NumberInput
             label="Subtitles per language"

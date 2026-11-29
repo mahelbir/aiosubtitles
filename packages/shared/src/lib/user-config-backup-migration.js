@@ -28,7 +28,10 @@ function addSubtitleSyncOptions(backup) {
     userConfig: {
       subtitleLanguageLimit,
       isSubtitleSyncEnabled: true,
-      subtitleSyncLanguageLimit: Math.min(3, subtitleLanguageLimit),
+      subtitleSyncLanguageLimit:
+        typeof subtitleLanguageLimit === 'number'
+          ? Math.min(3, subtitleLanguageLimit)
+          : 3,
       ...backup.userConfig,
     },
   };
