@@ -95,8 +95,10 @@ Pooled values take every matched line of every job in the set at once; a job wit
 ### 3.10 Wrong
 
 A job is wrong when it has no matched line, or when more than 5 % of its matched lines have an error over 1000 ms, or
-when it holds a region of at least 10 matched lines whose truth starts lie within 5 minutes (300 000 ms) of the
-region's first line and whose median error exceeds 500 ms.
+when one of its windows is wrong. A window starts at the truth start of a matched line and holds every matched line
+whose truth start lies from that start up to, but not including, 5 minutes (300 000 ms) later. A window is wrong when it
+holds at least 10 lines and the median error of all its lines is over 500 ms. There is one window per matched line;
+no smaller part of a window is checked on its own.
 
 ### 3.11 Ratios that are 0/0
 

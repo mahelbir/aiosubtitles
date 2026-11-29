@@ -121,28 +121,31 @@ describe('isRetimedWrong', () => {
     expect(isRetimedWrong(matches)).toBe(true);
   });
 
-  it('counts a leading cluster of 10 off lines inside a busy window as wrong', () => {
+  const toIsolatedCluster = offLineCount => [
+    ...Array.from({length: offLineCount}, (_, index) => ({
+      truthStartMs: index * 1000,
+      errorMs: 600,
+    })),
+    ...Array.from({length: 290}, (_, index) => ({
+      truthStartMs: 400_000 + index * 10_000,
+      errorMs: 0,
+    })),
+  ];
+
+  it('keeps 10 off lines whose 5-minute window holds 290 good lines too', () => {
     const matches = Array.from({length: 300}, (_, index) => ({
       truthStartMs: index * 1000,
       errorMs: index < 10 ? 600 : 0,
     }));
-    expect(isRetimedWrong(matches)).toBe(true);
-  });
-
-  it('counts a cluster of 10 off lines that ends a window as wrong', () => {
-    const matches = Array.from({length: 300}, (_, index) => ({
-      truthStartMs: index * 1000,
-      errorMs: index >= 150 && index < 160 ? 600 : 0,
-    }));
-    expect(isRetimedWrong(matches)).toBe(true);
-  });
-
-  it('keeps 5 neighbouring off lines, which no 10-line region holds a majority of', () => {
-    const matches = Array.from({length: 300}, (_, index) => ({
-      truthStartMs: index * 1000,
-      errorMs: index >= 100 && index < 105 ? 600 : 0,
-    }));
     expect(isRetimedWrong(matches)).toBe(false);
+  });
+
+  it('counts 10 off lines alone in their 5-minute window as wrong', () => {
+    expect(isRetimedWrong(toIsolatedCluster(10))).toBe(true);
+  });
+
+  it('keeps 9 off lines alone in their 5-minute window', () => {
+    expect(isRetimedWrong(toIsolatedCluster(9))).toBe(false);
   });
 
   it('keeps a region whose off lines spread over more than 5 minutes', () => {
