@@ -111,6 +111,8 @@ export const ArchiveKind = Enum({
 
 export const SubtitleSyncFitGate = Enum({
   DIALOGUE_LENGTH: {value: 'dialogue-length'},
+  ACTIVITY_FINAL: {value: 'activity-final'},
+  PEAK_MARGIN: {value: 'peak-margin'},
   COVERAGE: {value: 'coverage'},
   MEAN_GROUP_COST: {value: 'mean-group-cost'},
   SLICES: {value: 'slices'},

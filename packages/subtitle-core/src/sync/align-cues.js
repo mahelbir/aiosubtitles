@@ -1,8 +1,11 @@
 import {median, range, sortBy, sumBy} from 'es-toolkit';
 import {sortedIndex, sortedLastIndex} from 'es-toolkit/compat';
-import {TimingMapKind} from '@repo/shared/constants/timing-map.js';
 import {selectDialogueCues} from './dialogue-cues.js';
-import {IDENTITY_TIMING_MAP, SUBTITLE_SYNC_RATES} from './timing-map.js';
+import {
+  IDENTITY_TIMING_MAP,
+  SUBTITLE_SYNC_RATES,
+  toTimingMap,
+} from './timing-map.js';
 
 const ACTIVITY_STEP_MS = 100;
 const GLOBAL_SEARCH_STEPS = 600_000 / ACTIVITY_STEP_MS;
@@ -35,11 +38,13 @@ const HALF_WORD_BIT_COUNTS = Uint8Array.from(
   },
 );
 
+const countWordBits = word =>
+  HALF_WORD_BIT_COUNTS[word & 0xffff] + HALF_WORD_BIT_COUNTS[word >>> 16];
+
 const countBits = words => {
   let bitCount = 0;
   for (const word of words) {
-    bitCount +=
-      HALF_WORD_BIT_COUNTS[word & 0xffff] + HALF_WORD_BIT_COUNTS[word >>> 16];
+    bitCount += countWordBits(word);
   }
   return bitCount;
 };
@@ -81,10 +86,9 @@ const countSharedBits = (referenceWords, shiftedWords, wordShift) => {
   );
   let sharedBits = 0;
   for (let word = firstWord; word < lastWord; word += 1) {
-    const sharedWord = referenceWords[word] & shiftedWords[word - wordShift];
-    sharedBits +=
-      HALF_WORD_BIT_COUNTS[sharedWord & 0xffff] +
-      HALF_WORD_BIT_COUNTS[sharedWord >>> 16];
+    sharedBits += countWordBits(
+      referenceWords[word] & shiftedWords[word - wordShift],
+    );
   }
   return sharedBits;
 };
@@ -323,34 +327,6 @@ const toSegments = path =>
     return segments;
   }, []);
 
-const toTimingMapPieces = (segments, candidateSpans) =>
-  segments.reduce((pieces, segment, segmentIndex) => {
-    const piece = {
-      startMs:
-        segmentIndex === 0 ? 0 : candidateSpans[segment.fromIndex].startMs,
-      shiftMs: Math.round(segment.shiftMs) || 0,
-    };
-    const lastPiece = pieces.at(-1);
-    if (lastPiece && piece.startMs <= lastPiece.startMs) {
-      lastPiece.shiftMs = piece.shiftMs;
-    } else if (lastPiece?.shiftMs !== piece.shiftMs) {
-      pieces.push(piece);
-    }
-    return pieces;
-  }, []);
-
-const toTimingMap = (rate, pieces) => {
-  if (pieces.length > 1) {
-    return {kind: TimingMapKind.PIECES, rate, pieces};
-  }
-  if (rate !== 1) {
-    return {kind: TimingMapKind.RATIO, rate, pieces};
-  }
-  return pieces[0].shiftMs === 0
-    ? IDENTITY_TIMING_MAP
-    : {kind: TimingMapKind.SHIFT, rate, pieces};
-};
-
 const toSpans = cues =>
   cues
     .filter(({startMs, endMs}) => endMs > startMs)
@@ -409,7 +385,13 @@ export const alignCues = ({candidateCues, referenceCues, hasReferenceText}) => {
     ),
   );
   return {
-    timingMap: toTimingMap(rate, toTimingMapPieces(segments, candidateSpans)),
+    timingMap: toTimingMap({
+      rate,
+      pieces: segments.map(({fromIndex, shiftMs}) => ({
+        startMs: candidateSpans[fromIndex].startMs,
+        shiftMs,
+      })),
+    }),
     fitScore:
       fitTotal /
       Math.max(1, Math.min(referenceSpans.length, candidateSpans.length)),

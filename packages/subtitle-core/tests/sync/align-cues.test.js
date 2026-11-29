@@ -1,16 +1,28 @@
 import {describe, expect, it} from 'vitest';
 import {TimingMapKind} from '@repo/shared/constants/timing-map.js';
-import {alignCues, alignCuesEngine} from '../../src/sync/align-cues.js';
+import {timingMapSchema} from '@repo/shared/schemas/timing-map.js';
+import {
+  alignCues as alignCuesUnchecked,
+  alignCuesEngine,
+} from '../../src/sync/align-cues.js';
 import {
   IDENTITY_TIMING_MAP,
   applyTimingMap,
 } from '../../src/sync/timing-map.js';
-import {delayed, dialogueTrackOf} from '../helpers/sync-cues.js';
+import {cueOf, delayed, dialogueTrackOf} from '../helpers/sync-cues.js';
 
 const MINUTE_MS = 60_000;
 const JUMP_AT_MS = 30 * MINUTE_MS;
 
 const referenceCues = dialogueTrackOf({seed: 11, cueCount: 900});
+
+const alignCues = alignInput => {
+  const cueAlignment = alignCuesUnchecked(alignInput);
+  expect(timingMapSchema.safeParse(cueAlignment.timingMap).error).toBe(
+    undefined,
+  );
+  return cueAlignment;
+};
 
 const alignToReference = candidateCues =>
   alignCues({candidateCues, referenceCues, hasReferenceText: true});
@@ -93,7 +105,20 @@ describe('alignCues', () => {
     );
   });
 
-  it('maps a file that overlaps the reference at no shift to the identity map', () => {
+  it('finds the delay of a single cue from its one shift hypothesis', () => {
+    const {timingMap} = alignCues({
+      candidateCues: [cueOf(5700, 6700)],
+      referenceCues: [cueOf(5000, 6000)],
+      hasReferenceText: true,
+    });
+    expect(timingMap).toEqual({
+      kind: TimingMapKind.SHIFT,
+      rate: 1,
+      pieces: [{startMs: 0, shiftMs: -700}],
+    });
+  });
+
+  it('maps a file delayed 4 hours, beyond the shift search, to the identity map', () => {
     expect(
       alignToReference(delayed(referenceCues, 4 * 60 * MINUTE_MS)),
     ).toEqual({timingMap: IDENTITY_TIMING_MAP, fitScore: 0});

@@ -18,11 +18,23 @@ const timingMapPiecesField = z
           index === 0 || piece.startMs > pieces[index - 1].startMs,
       ),
     {message: 'Pieces must be sorted by start'},
+  )
+  .refine(
+    pieces =>
+      pieces.every(
+        (piece, index) =>
+          index === 0 || piece.shiftMs !== pieces[index - 1].shiftMs,
+      ),
+    {message: 'Adjacent pieces must shift differently'},
   );
 
 const unitRateField = z.literal(1);
 
 const frameRateField = z.number().positive();
+
+const ratioRateField = frameRateField.refine(rate => rate !== 1, {
+  message: 'A ratio rate must differ from 1',
+});
 
 export const timingMapSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -37,7 +49,7 @@ export const timingMapSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     kind: z.literal(TimingMapKind.RATIO),
-    rate: frameRateField,
+    rate: ratioRateField,
     pieces: timingMapPiecesField.length(1),
   }),
   z.strictObject({

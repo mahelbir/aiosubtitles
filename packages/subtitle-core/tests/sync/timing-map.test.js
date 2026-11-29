@@ -5,6 +5,7 @@ import {
   SUBTITLE_SYNC_RATES,
   applyTimingMap,
   applyTimingMapToAssText,
+  toTimingMap,
 } from '../../src/sync/timing-map.js';
 
 const shiftMap = shiftMs => ({
@@ -99,6 +100,67 @@ describe('applyTimingMap', () => {
   });
 });
 
+describe('toTimingMap', () => {
+  it('rounds the shifts and starts the first piece at 0', () => {
+    expect(
+      toTimingMap({rate: 1, pieces: [{startMs: 1200, shiftMs: 499.6}]}),
+    ).toEqual(shiftMap(500));
+  });
+
+  it('merges adjacent pieces whose rounded shifts match', () => {
+    expect(
+      toTimingMap({
+        rate: 1,
+        pieces: [
+          {startMs: 0, shiftMs: 300.4},
+          {startMs: 60_000, shiftMs: 299.8},
+        ],
+      }),
+    ).toEqual(shiftMap(300));
+  });
+
+  it('lets the later of two pieces sharing a start win, then merges again', () => {
+    expect(
+      toTimingMap({
+        rate: 1,
+        pieces: [
+          {startMs: 0, shiftMs: 0},
+          {startMs: 5000, shiftMs: -4000},
+          {startMs: 5000, shiftMs: 0},
+        ],
+      }),
+    ).toEqual(IDENTITY_TIMING_MAP);
+    expect(
+      toTimingMap({
+        rate: 1,
+        pieces: [
+          {startMs: 0, shiftMs: 0},
+          {startMs: 5000, shiftMs: -4000},
+          {startMs: 5000, shiftMs: -3000},
+          {startMs: 9000, shiftMs: -3000},
+        ],
+      }),
+    ).toEqual({
+      kind: TimingMapKind.PIECES,
+      rate: 1,
+      pieces: [
+        {startMs: 0, shiftMs: 0},
+        {startMs: 5000, shiftMs: -3000},
+      ],
+    });
+  });
+
+  it('names one piece with another rate a ratio', () => {
+    expect(
+      toTimingMap({rate: 25 / 24, pieces: [{startMs: 0, shiftMs: 0}]}),
+    ).toEqual({
+      kind: TimingMapKind.RATIO,
+      rate: 25 / 24,
+      pieces: [{startMs: 0, shiftMs: 0}],
+    });
+  });
+});
+
 describe('applyTimingMapToAssText', () => {
   const assText = [
     '[Script Info]',
@@ -157,6 +219,15 @@ describe('applyTimingMapToAssText', () => {
       'Dialogue: 0,soon,later,Default,,0,0,0,,Hello',
     ].join('\n');
     expect(applyTimingMapToAssText(unreadable, shiftMap(500))).toBe(unreadable);
+  });
+
+  it('keeps a dialogue line the parser refuses', () => {
+    const malformed = [
+      '[Events]',
+      'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+      'Dialogue: 0,0:00:01.00,0:00:02.00,Default',
+    ].join('\n');
+    expect(applyTimingMapToAssText(malformed, shiftMap(500))).toBe(malformed);
   });
 
   it('keeps the text of the identity map', () => {

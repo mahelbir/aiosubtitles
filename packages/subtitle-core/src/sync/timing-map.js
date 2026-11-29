@@ -2,7 +2,7 @@ import {sortBy} from 'es-toolkit';
 import {TimingMapKind} from '@repo/shared/constants/timing-map.js';
 import {
   forEachAssDialogue,
-  toAssTimeMs,
+  readAssEventTimes,
 } from '../file-format/parse-subtitle.js';
 import {formatAssTime} from '../file-format/render-subtitle.js';
 
@@ -23,8 +23,37 @@ export const IDENTITY_TIMING_MAP = {
 };
 
 const LINE_TERMINATOR_PATTERN = /(\r\n|\r|\n)/;
-const ASS_START_FIELD_NAME = 'start';
-const ASS_END_FIELD_NAME = 'end';
+
+const toTimingMapPieces = pieces => {
+  const timingMapPieces = [];
+  for (const [pieceIndex, {startMs, shiftMs}] of pieces.entries()) {
+    const piece = {
+      startMs: pieceIndex === 0 ? 0 : startMs,
+      shiftMs: Math.round(shiftMs) || 0,
+    };
+    while (timingMapPieces.at(-1)?.startMs >= piece.startMs) {
+      timingMapPieces.pop();
+    }
+    if (timingMapPieces.at(-1)?.shiftMs !== piece.shiftMs) {
+      timingMapPieces.push(piece);
+    }
+  }
+  return timingMapPieces;
+};
+
+export const toTimingMap = ({rate, pieces}) => {
+  const timingMapPieces = toTimingMapPieces(pieces);
+  if (timingMapPieces.length > 1) {
+    return {kind: TimingMapKind.PIECES, rate, pieces: timingMapPieces};
+  }
+  const [{shiftMs} = {shiftMs: 0}] = timingMapPieces;
+  if (rate !== 1) {
+    return {kind: TimingMapKind.RATIO, rate, pieces: [{startMs: 0, shiftMs}]};
+  }
+  return shiftMs === 0
+    ? IDENTITY_TIMING_MAP
+    : {kind: TimingMapKind.SHIFT, rate, pieces: timingMapPieces};
+};
 
 const shiftMsAt = (pieces, startMs) =>
   (pieces.findLast(piece => piece.startMs <= startMs) ?? pieces[0])?.shiftMs ??
@@ -52,14 +81,12 @@ export const applyTimingMap = (cues, timingMap) =>
   );
 
 const moveAssDialogue = ({eventValue, eventFieldNames}, timingMap) => {
-  const fieldValues = eventValue.split(',');
-  const startFieldIndex = eventFieldNames.indexOf(ASS_START_FIELD_NAME);
-  const endFieldIndex = eventFieldNames.indexOf(ASS_END_FIELD_NAME);
-  const startMs = toAssTimeMs(fieldValues[startFieldIndex]);
-  const endMs = toAssTimeMs(fieldValues[endFieldIndex]);
-  if (startMs === null || endMs === null) {
+  const assEventTimes = readAssEventTimes(eventValue, eventFieldNames);
+  if (!assEventTimes) {
     return eventValue;
   }
+  const {fieldValues, startFieldIndex, endFieldIndex, startMs, endMs} =
+    assEventTimes;
   const movedTimes = moveCueTimes({startMs, endMs}, timingMap);
   if (!movedTimes) {
     return null;

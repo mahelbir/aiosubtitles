@@ -4,7 +4,7 @@ import {
   SUBTITLE_SYNC_FIT_THRESHOLDS,
   checkSyncFit,
 } from '../../src/sync/check-sync-fit.js';
-import {delayed, dialogueTrackOf} from '../helpers/sync-cues.js';
+import {cuesOf, delayed, dialogueTrackOf} from '../helpers/sync-cues.js';
 
 const referenceCues = dialogueTrackOf({seed: 7, cueCount: 400});
 
@@ -55,6 +55,28 @@ describe('checkSyncFit', () => {
     ]);
     expect(syncFit.isSynced).toBe(false);
     expect(syncFit.failedGates).toContain(SubtitleSyncFitGate.SLICES);
+  });
+
+  it('fails a periodic file whose second offset scores as well on peak margin', () => {
+    const periodicCues = cuesOf(
+      Array.from({length: 100}, (_, cueIndex) => [
+        10_000 + cueIndex * 4000,
+        11_500 + cueIndex * 4000,
+      ]),
+    );
+    const syncFit = checkSyncFit({
+      correctedCues: periodicCues,
+      referenceCues: periodicCues,
+      hasReferenceText: true,
+      thresholds: SUBTITLE_SYNC_FIT_THRESHOLDS,
+    });
+    expect(syncFit.isSynced).toBe(false);
+    expect(syncFit.failedGates).toEqual([SubtitleSyncFitGate.PEAK_MARGIN]);
+  });
+
+  it('fails cues shifted by 700 ms on the final activity score', () => {
+    const syncFit = checkAgainstReference(delayed(referenceCues, 700));
+    expect(syncFit.failedGates).toContain(SubtitleSyncFitGate.ACTIVITY_FINAL);
   });
 
   it('fails fewer than 20 dialogue lines on dialogue length', () => {

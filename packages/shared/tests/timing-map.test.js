@@ -98,6 +98,30 @@ describe('timingMapSchema', () => {
     ).toBe(false);
   });
 
+  it('refuses a ratio map at rate 1', () => {
+    expect(
+      isValid({
+        kind: TimingMapKind.RATIO,
+        rate: 1,
+        pieces: [{startMs: 0, shiftMs: 100}],
+      }),
+    ).toBe(false);
+  });
+
+  it('refuses adjacent pieces with the same shift', () => {
+    expect(
+      isValid({
+        kind: TimingMapKind.PIECES,
+        rate: 1,
+        pieces: [
+          {startMs: 0, shiftMs: 0},
+          {startMs: 1000, shiftMs: 200},
+          {startMs: 2000, shiftMs: 200},
+        ],
+      }),
+    ).toBe(false);
+  });
+
   it('refuses an unknown kind', () => {
     expect(isValid({kind: 'stretch', rate: 1, pieces: []})).toBe(false);
   });

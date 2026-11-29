@@ -106,7 +106,7 @@ const toAssCueText = assText =>
     .replace(ASS_SOFT_SPACE_PATTERN, ' ')
     .trim();
 
-export const toAssTimeMs = assTime => {
+const toAssTimeMs = assTime => {
   const timeMatch = ASS_TIME_PATTERN.exec(assTime ?? '');
   if (!timeMatch) {
     return null;
@@ -120,26 +120,34 @@ export const toAssTimeMs = assTime => {
   });
 };
 
-const toAssCue = (eventValue, eventFieldNames) => {
-  const textFieldIndex = eventFieldNames.length - 1;
+export const readAssEventTimes = (eventValue, eventFieldNames) => {
   const fieldValues = eventValue.split(',');
   if (
-    eventFieldNames[textFieldIndex] !== ASS_TEXT_FIELD_NAME ||
+    eventFieldNames.at(-1) !== ASS_TEXT_FIELD_NAME ||
     fieldValues.length < eventFieldNames.length
   ) {
     return null;
   }
-  const readField = fieldName =>
-    fieldValues[eventFieldNames.indexOf(fieldName)];
-  const startMs = toAssTimeMs(readField('start'));
-  const endMs = toAssTimeMs(readField('end'));
+  const startFieldIndex = eventFieldNames.indexOf('start');
+  const endFieldIndex = eventFieldNames.indexOf('end');
+  const startMs = toAssTimeMs(fieldValues[startFieldIndex]);
+  const endMs = toAssTimeMs(fieldValues[endFieldIndex]);
   if (startMs === null || endMs === null) {
     return null;
   }
+  return {fieldValues, startFieldIndex, endFieldIndex, startMs, endMs};
+};
+
+const toAssCue = (eventValue, eventFieldNames) => {
+  const assEventTimes = readAssEventTimes(eventValue, eventFieldNames);
+  if (!assEventTimes) {
+    return null;
+  }
+  const {fieldValues, startMs, endMs} = assEventTimes;
   return {
     startMs,
     endMs,
-    text: toAssCueText(fieldValues.slice(textFieldIndex).join(',')),
+    text: toAssCueText(fieldValues.slice(eventFieldNames.length - 1).join(',')),
   };
 };
 
