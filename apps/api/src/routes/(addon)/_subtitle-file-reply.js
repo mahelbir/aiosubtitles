@@ -3,7 +3,7 @@ import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core
 import {buildMessageSrt} from '@repo/subtitle-core/file-format/message-srt.js';
 import {renderSubtitleFile} from '@repo/subtitle-core/file-format/render-subtitle.js';
 import {config} from '../../config/index.js';
-import {RateLimitKey} from '../../lib/rate-limit.js';
+import {RATE_LIMIT_HEADER_VALUE, RateLimitKey} from '../../lib/rate-limit.js';
 import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
 import {readCachedUserConfig} from './_cached-user-config.js';
 
@@ -14,7 +14,9 @@ const SUBTITLE_CONTENT_TYPES = Object.freeze({
 
 const FILE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
-const MESSAGE_CACHE_CONTROL = 'no-store';
+const UNCACHED_CACHE_CONTROL = 'no-store';
+
+const RETRY_AFTER_HEADER = 'retry-after';
 
 const SUBTITLE_FILE_RATE_LIMITS = [
   {max: config.rateLimitSubtitleFileIpMax, timeWindow: config.rateLimitWindow},
@@ -26,37 +28,47 @@ const SUBTITLE_FILE_RATE_LIMITS = [
   },
 ];
 
-export function toSubtitleFileRouteConfig(fallbackMessage) {
+export function toSubtitleFileRouteConfig() {
   return {
     isAddonRoute: true,
     rateLimits: SUBTITLE_FILE_RATE_LIMITS,
     replyAddonFallback: (request, reply) =>
-      sendSubtitleMessage(reply, fallbackMessage),
+      sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED),
     onRateLimited: (request, result, reply) =>
-      sendSubtitleMessage(reply, SubtitleMessage.RATE_LIMITED),
+      sendSubtitleFailure(
+        reply.header(
+          RETRY_AFTER_HEADER,
+          RATE_LIMIT_HEADER_VALUE[RETRY_AFTER_HEADER](result),
+        ),
+        SubtitleMessage.RATE_LIMITED,
+      ),
   };
 }
 
 export function writeSubtitleFile(reply, {parsedSubtitle, fileExtension}) {
-  reply
-    .type(SUBTITLE_CONTENT_TYPES[fileExtension])
-    .header('cache-control', FILE_CACHE_CONTROL);
+  writeFileHeaders(reply, {fileExtension, cacheControl: FILE_CACHE_CONTROL});
   return renderSubtitleFile({parsedSubtitle, fileExtension});
 }
 
 export function writeMessageText(reply, messageText) {
-  reply
-    .type(SUBTITLE_CONTENT_TYPES[SubtitleFileExtension.SRT])
-    .header('cache-control', MESSAGE_CACHE_CONTROL);
+  writeFileHeaders(reply, {
+    fileExtension: SubtitleFileExtension.SRT,
+    cacheControl: UNCACHED_CACHE_CONTROL,
+  });
   return buildMessageSrt(messageText);
 }
 
-export function writeSubtitleMessage(reply, subtitleMessage) {
-  return writeMessageText(reply, SubtitleMessage.label(subtitleMessage));
+export function sendSubtitleFailure(reply, subtitleMessage) {
+  return reply
+    .code(SubtitleMessage.item(subtitleMessage).statusCode)
+    .header('cache-control', UNCACHED_CACHE_CONTROL)
+    .send();
 }
 
-function sendSubtitleMessage(reply, subtitleMessage) {
-  return reply.send(writeSubtitleMessage(reply, subtitleMessage));
+function writeFileHeaders(reply, {fileExtension, cacheControl}) {
+  return reply
+    .type(SUBTITLE_CONTENT_TYPES[fileExtension])
+    .header('cache-control', cacheControl);
 }
 
 async function identifyStoredUserConfig(request) {

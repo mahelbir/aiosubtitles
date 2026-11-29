@@ -4,10 +4,7 @@ import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {buildMessageSrt} from '@repo/subtitle-core/file-format/message-srt.js';
 import {uuidV4} from '../../src/lib/common.js';
 import {RateLimitKey} from '../../src/lib/rate-limit.js';
-import {
-  SubtitleMessage,
-  SubtitleNotice,
-} from '../../src/lib/stremio-row/stremio-row-enums.js';
+import {SubtitleNotice} from '../../src/lib/stremio-row/stremio-row-enums.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
 import {redis} from '../../src/redis/index.js';
@@ -36,7 +33,7 @@ const MANIFEST_IP_MAX = 30;
 const GLOBAL_IP_MAX = 50;
 const RATE_LIMIT_NAMESPACE = 'rate:';
 const MESSAGE_CACHE_CONTROL = 'no-store';
-const RATE_LIMITED_TEXT = 'Too many requests, try again in a minute.';
+const FAILURE_CACHE_CONTROL = 'no-store';
 const UNKNOWN_URL_CODE = 'a'.repeat(64);
 
 const thesubtitledbClient = createFixtureSubtitleSourceClient({
@@ -81,19 +78,15 @@ function readSubtitleCount(response) {
   return response.json().subtitles.length;
 }
 
-function expectRateLimitedSrt(response) {
-  expect(response.statusCode).toBe(StatusCodes.OK);
-  expect(response.body).toBe(
-    buildMessageSrt(SubtitleMessage.label(SubtitleMessage.RATE_LIMITED)),
-  );
-  expect(response.body).toContain(RATE_LIMITED_TEXT);
-  expect(response.headers['cache-control']).toBe(MESSAGE_CACHE_CONTROL);
+function expectRateLimitedFile(response) {
+  expect(response.statusCode).toBe(StatusCodes.TOO_MANY_REQUESTS);
+  expect(response.body).toBe('');
+  expect(response.headers['cache-control']).toBe(FAILURE_CACHE_CONTROL);
+  expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
 }
 
-function toNotFoundSrt() {
-  return buildMessageSrt(
-    SubtitleMessage.label(SubtitleMessage.SUBTITLE_NOT_FOUND),
-  );
+function readStatusCodes(responses) {
+  return responses.map(response => response.statusCode);
 }
 
 async function listRateLimitKeys() {
@@ -179,10 +172,10 @@ describe('the subtitle file rate limits', () => {
       headers: asClientIp(0),
     }));
 
-    expect(responses.slice(0, -1).map(response => response.body)).toEqual(
-      Array(FILE_IP_MAX).fill(toNotFoundSrt()),
+    expect(readStatusCodes(responses.slice(0, -1))).toEqual(
+      Array(FILE_IP_MAX).fill(StatusCodes.NOT_FOUND),
     );
-    expectRateLimitedSrt(responses.at(-1));
+    expectRateLimitedFile(responses.at(-1));
   });
 
   it('counts an unknown user config by address only', async () => {
@@ -197,8 +190,8 @@ describe('the subtitle file rate limits', () => {
       requestIndex => ({addonPath, headers: asClientIp(requestIndex)}),
     );
 
-    expect(responses.map(response => response.body)).toEqual(
-      Array(FILE_USER_CONFIG_MAX + 1).fill(toNotFoundSrt()),
+    expect(readStatusCodes(responses)).toEqual(
+      Array(FILE_USER_CONFIG_MAX + 1).fill(StatusCodes.NOT_FOUND),
     );
   });
 
@@ -215,10 +208,10 @@ describe('the subtitle file rate limits', () => {
       requestIndex => ({addonPath, headers: asClientIp(requestIndex)}),
     );
 
-    expect(responses.slice(0, -1).map(response => response.body)).toEqual(
-      Array(FILE_USER_CONFIG_MAX).fill(toNotFoundSrt()),
+    expect(readStatusCodes(responses.slice(0, -1))).toEqual(
+      Array(FILE_USER_CONFIG_MAX).fill(StatusCodes.NOT_FOUND),
     );
-    expectRateLimitedSrt(responses.at(-1));
+    expectRateLimitedFile(responses.at(-1));
   });
 });
 
@@ -242,7 +235,7 @@ describe('the subtitle notice rate limits', () => {
         ),
       ),
     );
-    expectRateLimitedSrt(responses.at(-1));
+    expectRateLimitedFile(responses.at(-1));
   });
 });
 
@@ -273,7 +266,7 @@ describe('the global rate limit on addon routes', () => {
           .noticeFileText,
       ),
     );
-    expectRateLimitedSrt(responses.at(-1));
+    expectRateLimitedFile(responses.at(-1));
   });
 });
 

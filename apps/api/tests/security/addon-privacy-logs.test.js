@@ -145,9 +145,13 @@ describe('the addon route logs', () => {
     responses.push(await failSubtitleList(userConfig.id));
     await drainPendingSearches();
 
-    expect(responses.map(response => response.statusCode)).toEqual(
-      Array(responses.length).fill(StatusCodes.OK),
-    );
+    expect(responses.map(response => response.statusCode)).toEqual([
+      StatusCodes.OK,
+      StatusCodes.OK,
+      StatusCodes.FAILED_DEPENDENCY,
+      StatusCodes.OK,
+      StatusCodes.OK,
+    ]);
     expect(logLines.length).toBeGreaterThan(0);
     expect(logLines.filter(logLine => logLine.includes(userConfig.id))).toEqual(
       [],
