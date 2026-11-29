@@ -39,6 +39,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'tooling',
+          root: './packages/tooling',
+          include: ['tests/**/*.test.js'],
+        },
+      },
+      {
+        test: {
           name: 'eval',
           root: './apps/eval',
           include: ['tests/**/*.test.js'],
