@@ -1,3 +1,4 @@
+import {dirname} from 'node:path';
 import {describe, expect, it, vi} from 'vitest';
 import {TimingMapKind} from '@repo/shared/constants/timing-map.js';
 import {timingMapSchema} from '@repo/shared/schemas/timing-map.js';
@@ -58,14 +59,23 @@ describe('createAlassEngine', () => {
   });
 
   it('passes the reference, the candidate, the output and the split penalty', async () => {
+    vi.stubEnv('SUBTITLE_SYNC_FIXTURE_BEHAVIOUR', 'shift');
     await createAlassEngine({binaryPath: FAKE_ALASS_PATH, splitPenalty: 12})({
       candidateCues,
       referenceCues,
       hasReferenceText: true,
-    }).catch(() => null);
+    });
     const [runArguments] = fakeBinary.readRuns();
-    expect(runArguments.slice(3)).toEqual(['--split-penalty', '12']);
-    expect(runArguments.slice(0, 3)).toHaveLength(3);
+    const filePaths = runArguments.slice(0, 3);
+    expect(runArguments).toEqual([
+      expect.any(String),
+      expect.any(String),
+      expect.any(String),
+      '--split-penalty',
+      '12',
+    ]);
+    expect(new Set(filePaths).size).toBe(3);
+    expect(new Set(filePaths.map(filePath => dirname(filePath))).size).toBe(1);
   });
 
   it('uses a split penalty of 7 by default', async () => {

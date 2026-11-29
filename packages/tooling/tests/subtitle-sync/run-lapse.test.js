@@ -27,11 +27,17 @@ const lapseReportOf = fields => ({
   ...fields,
 });
 
-const runLapse = ({report, exitCode = 0, mode, signal}) => {
+const runLapse = ({
+  report,
+  exitCode = 0,
+  mode,
+  signal,
+  cues = candidateCues,
+}) => {
   vi.stubEnv('SUBTITLE_SYNC_FIXTURE_REPORT', JSON.stringify(report));
   vi.stubEnv('SUBTITLE_SYNC_FIXTURE_EXIT_CODE', String(exitCode));
   return createLapseEngine({binaryPath: FAKE_LAPSE_PATH, mode})({
-    candidateCues,
+    candidateCues: cues,
     referenceCues,
     hasReferenceText: true,
     signal,
@@ -128,6 +134,40 @@ describe('createLapseEngine', () => {
     ).rejects.toMatchObject({name: 'ZodError'});
   });
 
+  it('rejects a report that counts other cues than were written', async () => {
+    await expect(
+      runLapse({report: lapseReportOf({cues: candidateCues.length + 1})}),
+    ).rejects.toMatchObject({name: 'ZodError'});
+  });
+
+  it('keeps split indexes on their cues when a cue holds a blank line', async () => {
+    const cues = candidateCues.map((cue, cueIndex) =>
+      cueIndex === 3 ? {...cue, text: 'First line\n\nSecond line'} : cue,
+    );
+    const timingMap = await runLapse({
+      cues,
+      report: lapseReportOf({splits: [10], offsets: [500, 2000]}),
+    });
+    expect(timingMap.pieces).toEqual([
+      {startMs: 0, shiftMs: 500},
+      {startMs: candidateCues[10].startMs, shiftMs: 2000},
+    ]);
+  });
+
+  it('counts split indexes past a blank cue it does not write', async () => {
+    const cues = candidateCues.map((cue, cueIndex) =>
+      cueIndex === 2 ? {...cue, text: ' \n '} : cue,
+    );
+    const timingMap = await runLapse({
+      cues,
+      report: lapseReportOf({splits: [10], offsets: [500, 2000]}),
+    });
+    expect(timingMap.pieces).toEqual([
+      {startMs: 0, shiftMs: 500},
+      {startMs: candidateCues[11].startMs, shiftMs: 2000},
+    ]);
+  });
+
   it('rejects when the signal times out and removes its files', async () => {
     vi.stubEnv('SUBTITLE_SYNC_FIXTURE_SLEEP', 'true');
     await expect(
@@ -146,7 +186,9 @@ describe('createLapseEngine', () => {
       '--output',
       expect.any(String),
       '--no-backup',
+      '--no-sidecar',
       '--no-cache',
+      '--quiet',
       '--json',
     ]);
   });

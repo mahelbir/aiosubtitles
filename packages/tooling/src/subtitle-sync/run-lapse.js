@@ -20,6 +20,7 @@ const PRINTED_RATIO_TOLERANCE = 1e-5;
 const getLapseReportSchema = cueCount =>
   z
     .object({
+      cues: z.literal(cueCount),
       ratio: z.number().positive(),
       splits: z.array(z.int().positive().lt(cueCount)),
       offsets: z.array(z.int()).min(1),
@@ -84,7 +85,9 @@ export const createLapseEngine =
               '--output',
               join(folderPath, 'output.srt'),
               '--no-backup',
+              '--no-sidecar',
               '--no-cache',
+              '--quiet',
               '--json',
             ],
             signal,

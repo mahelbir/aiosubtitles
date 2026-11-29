@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {sortBy} from 'es-toolkit';
+import {dropBlankCueLines} from '@repo/subtitle-core/file-format/parse-subtitle.js';
 import {renderSrtText} from '@repo/subtitle-core/file-format/render-subtitle.js';
 import {IDENTITY_TIMING_MAP} from '@repo/subtitle-core/sync/timing-map.js';
 
@@ -14,9 +15,13 @@ const CUE_LABEL_PATTERN = /^Cue (\d+)$/;
 
 const execFileAsync = promisify(execFile);
 
+export const SUBTITLE_SYNC_BINARY_TIMEOUT_MS = 60_000;
+
 export const toSyncCues = cues =>
   sortBy(
-    cues.filter(({startMs, endMs}) => endMs > startMs),
+    cues
+      .filter(({startMs, endMs}) => endMs > startMs)
+      .map(cue => ({...cue, text: dropBlankCueLines(cue.text)})),
     ['startMs', 'endMs'],
   );
 
@@ -31,11 +36,19 @@ export const readSyncCueLabel = ({text}) => {
   return labelMatch ? Number(labelMatch[1]) : null;
 };
 
-export const runSyncBinary = ({binaryPath, binaryArguments, signal}) =>
+export const runSyncBinary = ({
+  binaryPath,
+  binaryArguments,
+  signal,
+  timeoutMs = SUBTITLE_SYNC_BINARY_TIMEOUT_MS,
+}) =>
   execFileAsync(binaryPath, binaryArguments, {
     encoding: 'utf8',
     maxBuffer: BINARY_OUTPUT_LIMIT_BYTES,
-    signal,
+    signal: AbortSignal.any([
+      AbortSignal.timeout(timeoutMs),
+      ...(signal ? [signal] : []),
+    ]),
   });
 
 export const runInSyncFolder = async (

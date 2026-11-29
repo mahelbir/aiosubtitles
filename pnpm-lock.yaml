@@ -558,9 +558,6 @@ importers:
 
   packages/tooling:
     dependencies:
-      '@repo/shared':
-        specifier: workspace:*
-        version: link:../shared
       '@repo/subtitle-core':
         specifier: workspace:*
         version: link:../subtitle-core
@@ -576,6 +573,10 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@repo/shared':
+        specifier: workspace:*
+        version: link:../shared
 
 packages:
 
