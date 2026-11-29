@@ -59,6 +59,14 @@ export const dbUtils = {
     return {level: transaction.LOCK.UPDATE, of: model};
   },
 
+  async takeAdvisoryLock(lockName, transaction) {
+    await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:lockName))', {
+      replacements: {lockName},
+      transaction,
+      type: QueryTypes.SELECT,
+    });
+  },
+
   getIds(rows) {
     return rows.map(row => row.id);
   },

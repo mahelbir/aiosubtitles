@@ -6,13 +6,11 @@ export const up = async ({context: queryInterface}) => {
     await queryInterface.addColumn(
       'subtitle_files',
       'file_last_used_at',
-      {type: DataTypes.DATE, allowNull: true},
-      {transaction},
-    );
-    await queryInterface.bulkUpdate(
-      'subtitle_files',
-      {file_last_used_at: queryInterface.sequelize.col('file_fetched_at')},
-      {},
+      {
+        type: DataTypes.DATE,
+        allowNull: false,
+        defaultValue: queryInterface.sequelize.fn('NOW'),
+      },
       {transaction},
     );
     await queryInterface.changeColumn(

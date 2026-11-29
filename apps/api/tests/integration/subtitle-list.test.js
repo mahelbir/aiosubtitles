@@ -36,6 +36,7 @@ import {drainPendingSearches} from '../../src/lib/subtitle-search/search-subtitl
 import {SubtitleAliasSource} from '../../src/lib/subtitle-sources/subtitle-alias-source.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
+import {expireSubtitleStore} from '../../src/lib/subtitle-store/expire-subtitle-store.js';
 import {expandArchive} from '../../src/lib/subtitle-store/pack-binding.js';
 import {persistSearchHits} from '../../src/lib/subtitle-store/persist-search-hits.js';
 import {storeSubtitleFile} from '../../src/lib/subtitle-store/store-subtitle-file.js';
@@ -64,6 +65,8 @@ import {makeSwitchStatesOnly} from '../helpers/user-config-factories.js';
 
 const MOVIE_ID = 'tt0133093';
 const STALE_FILE_USE_AGE_MS = 2 * 86400000;
+const STORE_TTL = 30 * 86400;
+const EXPIRED_STORE_AGE_MS = 40 * 86400000;
 const SERIES_IMDB_ID = 'tt0944947';
 const ANIME_IMDB_ID = 'tt2560140';
 const KITSU_ID = '7442';
@@ -1231,6 +1234,77 @@ describe('the subtitle list pack entries', () => {
       sdhUrlCode: toEntryUrlCode('Show.S01E03.1080p.WEB-AAA.SDH.srt'),
     };
   }
+
+  async function readEntryUses(staleUseMs) {
+    const innerSubtitles = await Subtitle.findAll({
+      attributes: ['archiveEntryPath'],
+      include: [{association: 'subtitleFile', attributes: ['fileLastUsedAt']}],
+      where: {isSitePack: false},
+    });
+    return Object.fromEntries(
+      innerSubtitles.map(({archiveEntryPath, subtitleFile}) => [
+        archiveEntryPath,
+        subtitleFile.fileLastUsedAt > staleUseMs,
+      ]),
+    );
+  }
+
+  it('records the use of every entry file of a pack it lists', async () => {
+    const {userConfig} = await createListUserConfig();
+    const {episodeId} = await storeOpenedPack();
+    const staleUseMs = Date.now() - STALE_FILE_USE_AGE_MS;
+    await SubtitleFile.update(
+      {fileLastUsedAt: new Date(staleUseMs)},
+      {where: {}},
+    );
+
+    await getSubtitleList({
+      userConfigId: userConfig.id,
+      videoType: 'series',
+      videoId: episodeId,
+    });
+
+    await vi.waitFor(async () => {
+      expect(await readEntryUses(staleUseMs)).toEqual({
+        'Show.S01E01.1080p.WEB-AAA.srt': true,
+        'Show.S01E03.1080p.WEB-AAA.srt': true,
+        'Show.S01E03.1080p.WEB-AAA.SDH.srt': true,
+      });
+    });
+  });
+
+  it('keeps listing a pack for an episode whose entry files expired while another entry stays', async () => {
+    const {userConfig} = await createListUserConfig();
+    const {episodeId, packUrlCode, plainUrlCode, sdhUrlCode} =
+      await storeOpenedPack();
+    const expiredAt = new Date(Date.now() - EXPIRED_STORE_AGE_MS);
+    const episodeEntries = await Promise.all(
+      [plainUrlCode, sdhUrlCode].map(findSubtitle),
+    );
+    await SubtitleFile.update(
+      {fileLastUsedAt: expiredAt},
+      {where: {subtitleId: episodeEntries.map(({id}) => id)}},
+    );
+    await Subtitle.update(
+      {siteMetadataUpdatedAt: expiredAt},
+      {where: {isSitePack: false}},
+    );
+    await expireSubtitleStore({
+      now: new Date(),
+      subtitleSearchCacheStaleTtl: STORE_TTL,
+      subtitleFileStoreTtl: STORE_TTL,
+      subtitleFileStoreSizeMax: Number.MAX_SAFE_INTEGER,
+    });
+
+    const subtitles = await getSubtitleList({
+      userConfigId: userConfig.id,
+      videoType: 'series',
+      videoId: episodeId,
+    });
+
+    expect(await SubtitleFile.count()).toBe(1);
+    expect(listUrlCodes(subtitles)).toContain(packUrlCode);
+  });
 
   it('lets the pack row stand for the entry it would bind and lists the second version of the episode', async () => {
     const {userConfig} = await createListUserConfig();

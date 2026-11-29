@@ -1,25 +1,34 @@
 import {BackgroundJob, BackgroundJobRunner} from 'background-job';
+import {pick} from 'es-toolkit';
 import {config} from '../config/index.js';
 import {expireSubtitleStore} from '../lib/subtitle-store/expire-subtitle-store.js';
 
 const SUBTITLE_STORE_EXPIRY_DELAY_MS = 3600000;
+const SUBTITLE_STORE_EXPIRY_SETTINGS = [
+  'subtitleSearchCacheStaleTtl',
+  'subtitleFileStoreTtl',
+  'subtitleFileStoreSizeMax',
+];
 
 export default async function (fastify) {
+  const signal = fastify.workerShutdownSignal;
+
   class SubtitleStoreExpiryJob extends BackgroundJob {
     async execute() {
       try {
         const expiredCounts = await expireSubtitleStore({
           now: new Date(),
-          videoCandidateTtl: config.subtitleSearchCacheStaleTtl,
-          subtitleFileTtl: config.subtitleFileStoreTtl,
-          subtitleFileStoreSizeMax: config.subtitleFileStoreSizeMax,
+          signal,
+          ...pick(config, SUBTITLE_STORE_EXPIRY_SETTINGS),
         });
         fastify.log.info(expiredCounts, 'Subtitle store expired.');
       } catch (error) {
-        fastify.log.error(
-          {errorName: error.name},
-          'Subtitle store expiry failed.',
-        );
+        if (!signal.aborted) {
+          fastify.log.error(
+            {errorName: error.name},
+            'Subtitle store expiry failed.',
+          );
+        }
       }
     }
   }

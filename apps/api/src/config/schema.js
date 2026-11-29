@@ -14,7 +14,7 @@ const BUNDLED_DB_HOST = 'network-alias-postgres';
 const SUBTITLE_SEARCH_DEADLINE_MIN = 1000;
 const SUBTITLE_SEARCH_DEADLINE_MAX = 9000;
 
-const BYTE_SIZE_PATTERN = /^\d+(?:\.\d+)?\s*(?:b|kb|mb|gb|tb|pb)?$/i;
+const BYTE_SIZE_PATTERN = /^\d+(?:(?:\.\d+)?\s*(?:b|kb|mb|gb|tb|pb))?$/i;
 
 const ttlField = z.coerce.number().int().nonnegative();
 const positiveIntField = z.coerce.number().int().positive();

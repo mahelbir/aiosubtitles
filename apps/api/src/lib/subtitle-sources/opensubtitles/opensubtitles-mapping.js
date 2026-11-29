@@ -37,7 +37,10 @@ import {
 
 export const OPENSUBTITLES_API_URL = 'https://api.opensubtitles.com/api/v1';
 const API_PATH = '/api/v1';
-const API_KEY_CHECK_URL = `${OPENSUBTITLES_API_URL}/subtitles?imdb_id=133093&languages=en`;
+const API_KEY_CHECK_SEARCH_PARAMETERS = Object.freeze({
+  imdb_id: '133093',
+  languages: 'en',
+});
 const IMDB_ID_PATTERN = /^tt(\d+)$/i;
 const INVALID_TOKEN_PATTERN = /invalid token/i;
 const INVALID_PATTERN = /invalid/i;
@@ -175,6 +178,10 @@ function buildTitleParameters({
   };
 }
 
+function toSearchUrl(searchParameters) {
+  return `${OPENSUBTITLES_API_URL}/subtitles?${toQueryText(searchParameters)}`;
+}
+
 function toQueryText(searchParameters) {
   return Object.entries(searchParameters)
     .toSorted(([leftName], [rightName]) => leftName.localeCompare(rightName))
@@ -199,13 +206,12 @@ function buildSearchRequest(searchQuery, searchCredential) {
   ) {
     return null;
   }
-  const queryText = toQueryText({
-    ...titleParameters,
-    languages: siteLanguageCodes.join(','),
-    ...(searchQuery.videoHash ? {moviehash: searchQuery.videoHash} : {}),
-  });
   return buildRequest(
-    `${OPENSUBTITLES_API_URL}/subtitles?${queryText}`,
+    toSearchUrl({
+      ...titleParameters,
+      languages: siteLanguageCodes.join(','),
+      ...(searchQuery.videoHash ? {moviehash: searchQuery.videoHash} : {}),
+    }),
     searchCredential,
   );
 }
@@ -490,7 +496,7 @@ function toAccountCheck(quota) {
 
 function buildApiKeyCheckRequest(credential) {
   return {
-    ...buildRequest(API_KEY_CHECK_URL, {
+    ...buildRequest(toSearchUrl(API_KEY_CHECK_SEARCH_PARAMETERS), {
       apiKey: credential.apiKey,
       credentialId: credential.credentialId,
     }),

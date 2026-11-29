@@ -7,6 +7,7 @@ import {Subtitle} from '../../db/models/subtitle.js';
 import {dbUtils} from '../../db/utils.js';
 
 const SUBTITLE_STORE_EXPIRY_BATCH_SIZE = 1000;
+const SUBTITLE_FILE_STORE_TRIM_LOCK = 'subtitle-file-store-trim';
 
 const storedBytesColumn = () =>
   sequelize.fn('octet_length', sequelize.col('file_content'));
@@ -16,19 +17,21 @@ const toSubtitleIds = subtitleFiles =>
 
 export async function expireSubtitleStore({
   now,
-  videoCandidateTtl,
-  subtitleFileTtl,
+  signal,
+  subtitleSearchCacheStaleTtl,
+  subtitleFileStoreTtl,
   subtitleFileStoreSizeMax,
 }) {
-  const candidateCutoff = toCutoff(now, videoCandidateTtl);
+  const staleCutoff = toCutoff(now, subtitleSearchCacheStaleTtl);
   const [expiredCandidateCount, expiredFileCount] = await Promise.all([
-    expireVideoCandidates(candidateCutoff),
-    expireSubtitleFiles(toCutoff(now, subtitleFileTtl)),
+    expireVideoCandidates(staleCutoff, signal),
+    expireSubtitleFiles(toCutoff(now, subtitleFileStoreTtl), signal),
   ]);
   const trimmedFileCount = await trimSubtitleFileStore(
     subtitleFileStoreSizeMax,
+    signal,
   );
-  const deletedSubtitleCount = await deleteOrphanSubtitles(candidateCutoff);
+  const deletedSubtitleCount = await deleteOrphanSubtitles(staleCutoff, signal);
   return {
     expiredCandidateCount,
     expiredFileCount,
@@ -41,114 +44,123 @@ function toCutoff(now, ttl) {
   return new Date(now.getTime() - ttl * 1000);
 }
 
-async function deleteInBatches(deleteBatch) {
+async function deleteInBatches(signal, deleteBatch) {
   let deletedCount = 0;
   for (;;) {
-    const {matchedCount, batchDeletedCount} = await deleteBatch();
-    deletedCount += batchDeletedCount;
-    if (matchedCount < SUBTITLE_STORE_EXPIRY_BATCH_SIZE) {
+    signal?.throwIfAborted();
+    const batchDeletedCount = await deleteBatch();
+    if (batchDeletedCount === 0) {
       return deletedCount;
     }
+    deletedCount += batchDeletedCount;
   }
 }
 
-function expireVideoCandidates(lastSeenCutoff) {
-  return deleteInBatches(async () => {
-    const batchDeletedCount = await SubtitleVideoCandidate.destroy({
-      where: {candidateLastSeenAt: {[Op.lt]: lastSeenCutoff}},
+function expireVideoCandidates(lastSeenCutoff, signal) {
+  const expiryWhere = {candidateLastSeenAt: {[Op.lt]: lastSeenCutoff}};
+  return deleteInBatches(signal, async () => {
+    const candidates = await SubtitleVideoCandidate.findAll({
+      attributes: ['videoId', 'subtitleId'],
+      where: expiryWhere,
       limit: SUBTITLE_STORE_EXPIRY_BATCH_SIZE,
+      raw: true,
     });
-    return {matchedCount: batchDeletedCount, batchDeletedCount};
+    if (candidates.length === 0) {
+      return 0;
+    }
+    return SubtitleVideoCandidate.destroy({
+      where: {...expiryWhere, [Op.or]: candidates},
+    });
   });
 }
 
-function expireSubtitleFiles(lastUseCutoff) {
+function expireSubtitleFiles(lastUseCutoff, signal) {
   const expiryWhere = {fileLastUsedAt: {[Op.lt]: lastUseCutoff}};
-  return deleteInBatches(async () => {
+  return deleteInBatches(signal, async () => {
     const subtitleFiles = await SubtitleFile.findAll({
       attributes: ['subtitleId'],
       where: expiryWhere,
       limit: SUBTITLE_STORE_EXPIRY_BATCH_SIZE,
       raw: true,
     });
-    return {
-      matchedCount: subtitleFiles.length,
-      batchDeletedCount: await deleteSubtitleFiles({
-        ...expiryWhere,
-        subtitleId: toSubtitleIds(subtitleFiles),
-      }),
-    };
+    return sequelize.transaction(transaction =>
+      deleteSubtitleFiles(
+        {...expiryWhere, subtitleId: toSubtitleIds(subtitleFiles)},
+        transaction,
+      ),
+    );
   });
 }
 
-async function trimSubtitleFileStore(storeSizeMax) {
-  let excessBytes = (await readStoredFileBytes()) - storeSizeMax;
-  let trimmedCount = 0;
-  while (excessBytes > 0) {
-    const subtitleFiles = await SubtitleFile.findAll({
-      attributes: ['subtitleId', [storedBytesColumn(), 'storedBytes']],
-      order: [
-        ['fileLastUsedAt', 'ASC'],
-        ['subtitleId', 'ASC'],
-      ],
-      limit: SUBTITLE_STORE_EXPIRY_BATCH_SIZE,
-      raw: true,
-    });
-    if (subtitleFiles.length === 0) {
-      return trimmedCount;
-    }
-    const trimmedSubtitleIds = [];
-    for (const {subtitleId, storedBytes} of subtitleFiles) {
+function trimSubtitleFileStore(storeSizeMax, signal) {
+  return deleteInBatches(signal, () =>
+    sequelize.transaction(async transaction => {
+      await dbUtils.takeAdvisoryLock(
+        SUBTITLE_FILE_STORE_TRIM_LOCK,
+        transaction,
+      );
+      let excessBytes = (await readStoredFileBytes(transaction)) - storeSizeMax;
       if (excessBytes <= 0) {
-        break;
+        return 0;
       }
-      trimmedSubtitleIds.push(subtitleId);
-      excessBytes -= storedBytes;
-    }
-    trimmedCount += await deleteSubtitleFiles({subtitleId: trimmedSubtitleIds});
-  }
-  return trimmedCount;
+      const subtitleFiles = await SubtitleFile.findAll({
+        attributes: ['subtitleId', [storedBytesColumn(), 'storedBytes']],
+        order: [
+          ['fileLastUsedAt', 'ASC'],
+          ['subtitleId', 'ASC'],
+        ],
+        limit: SUBTITLE_STORE_EXPIRY_BATCH_SIZE,
+        raw: true,
+        transaction,
+      });
+      const trimmedSubtitleIds = [];
+      for (const {subtitleId, storedBytes} of subtitleFiles) {
+        if (excessBytes <= 0) {
+          break;
+        }
+        trimmedSubtitleIds.push(subtitleId);
+        excessBytes -= storedBytes;
+      }
+      return deleteSubtitleFiles({subtitleId: trimmedSubtitleIds}, transaction);
+    }),
+  );
 }
 
-async function readStoredFileBytes() {
+async function readStoredFileBytes(transaction) {
   const [{storedBytes}] = await SubtitleFile.findAll({
     attributes: [[sequelize.fn('SUM', storedBytesColumn()), 'storedBytes']],
     raw: true,
+    transaction,
   });
   return Number(storedBytes ?? 0);
 }
 
-async function deleteSubtitleFiles(fileWhere) {
+async function deleteSubtitleFiles(fileWhere, transaction) {
   if (fileWhere.subtitleId.length === 0) {
     return 0;
   }
-  return sequelize.transaction(async transaction => {
-    const subtitleIds = toSubtitleIds(
-      await SubtitleFile.findAllLocked(
-        {attributes: ['subtitleId'], where: fileWhere, raw: true},
-        transaction,
-      ),
-    );
-    if (subtitleIds.length === 0) {
-      return 0;
-    }
-    await SubtitleReferenceComparison.destroy({
-      where: {
-        [Op.or]: [
-          {candidateSubtitleId: subtitleIds},
-          {referenceSubtitleId: subtitleIds},
-        ],
-      },
+  const subtitleIds = toSubtitleIds(
+    await SubtitleFile.findAllLocked(
+      {attributes: ['subtitleId'], where: fileWhere, raw: true},
       transaction,
-    });
-    return SubtitleFile.destroy({
-      where: {subtitleId: subtitleIds},
-      transaction,
-    });
+    ),
+  );
+  if (subtitleIds.length === 0) {
+    return 0;
+  }
+  await SubtitleReferenceComparison.destroy({
+    where: {
+      [Op.or]: [
+        {candidateSubtitleId: subtitleIds},
+        {referenceSubtitleId: subtitleIds},
+      ],
+    },
+    transaction,
   });
+  return SubtitleFile.destroy({where: {subtitleId: subtitleIds}, transaction});
 }
 
-function deleteOrphanSubtitles(metadataCutoff) {
+function deleteOrphanSubtitles(metadataCutoff, signal) {
   const orphanWhere = {
     [Op.and]: [
       {siteMetadataUpdatedAt: {[Op.lt]: metadataCutoff}},
@@ -160,39 +172,44 @@ function deleteOrphanSubtitles(metadataCutoff) {
         {target: SubtitleFile, foreignKey: 'subtitleId'},
         Subtitle,
       ),
+      noLivingPackCondition(),
     ],
   };
-  return deleteInBatches(async () => {
+  return deleteInBatches(signal, async () => {
     const subtitles = await Subtitle.findAll({
       attributes: ['id'],
       where: orphanWhere,
       limit: SUBTITLE_STORE_EXPIRY_BATCH_SIZE,
       raw: true,
     });
-    return {
-      matchedCount: subtitles.length,
-      batchDeletedCount: await deleteSubtitles({
-        ...orphanWhere,
-        id: dbUtils.getIds(subtitles),
-      }),
-    };
+    if (subtitles.length === 0) {
+      return 0;
+    }
+    return sequelize.transaction(async transaction => {
+      const subtitleIds = dbUtils.getIds(
+        await Subtitle.findAllLocked(
+          {
+            attributes: ['id'],
+            where: {...orphanWhere, id: dbUtils.getIds(subtitles)},
+            raw: true,
+          },
+          transaction,
+        ),
+      );
+      return subtitleIds.length === 0
+        ? 0
+        : Subtitle.destroy({where: {id: subtitleIds}, transaction});
+    });
   });
 }
 
-async function deleteSubtitles(subtitleWhere) {
-  if (subtitleWhere.id.length === 0) {
-    return 0;
-  }
-  return sequelize.transaction(async transaction => {
-    const subtitleIds = dbUtils.getIds(
-      await Subtitle.findAllLocked(
-        {attributes: ['id'], where: subtitleWhere, raw: true},
-        transaction,
-      ),
-    );
-    if (subtitleIds.length === 0) {
-      return 0;
-    }
-    return Subtitle.destroy({where: {id: subtitleIds}, transaction});
-  });
+function noLivingPackCondition() {
+  const entry = dbUtils.quoteIdentifier(Subtitle.name);
+  return sequelize.literal(
+    `NOT EXISTS (SELECT 1 FROM ${dbUtils.quoteIdentifier(Subtitle.tableName)} pack` +
+      ` WHERE ${entry}.archive_entry_path <> ''` +
+      ` AND pack.subtitle_source = ${entry}.subtitle_source` +
+      ` AND pack.site_file_id = ${entry}.site_file_id` +
+      ` AND pack.archive_entry_path = '')`,
+  );
 }

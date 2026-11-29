@@ -1,5 +1,13 @@
 import {strToU8} from 'fflate';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import {StatusCodes} from 'http-status-codes';
 import {
   CredentialKind,
@@ -1554,6 +1562,43 @@ describe('reference comparisons', () => {
     ]);
     expect(comparisonRows).toHaveLength(4);
     expect(comparisonRows).toEqual(expect.arrayContaining(expectedRows));
+  });
+
+  it('stores no comparison drawn from a file deleted while its cues were compared', async () => {
+    const referenceSrt = toTimedSrt(REFERENCE_CUE_STARTS_MS);
+    const referenceHit = makeYifyHit({
+      releaseNames: [STRONG_NAME],
+      hashMatchVideoHashes: [VIDEO_HASH],
+    });
+    const [candidateHit] = makeHits(1, {releaseNames: [STRONG_NAME]});
+    const candidates = await storeCandidates([referenceHit, candidateHit]);
+    const referenceId = findCandidate(candidates, referenceHit).subtitleId;
+    const candidateId = findCandidate(candidates, candidateHit).subtitleId;
+    await storeFile(referenceId, referenceSrt);
+    await storeFile(candidateId, referenceSrt);
+    const scopeFiles = SubtitleFile.withScope.bind(SubtitleFile);
+    const withScopeSpy = vi.spyOn(SubtitleFile, 'withScope');
+    onTestFinished(() => withScopeSpy.mockRestore());
+    withScopeSpy.mockImplementation(scopeName => {
+      const scopedFiles = scopeFiles(scopeName);
+      if (scopeName !== 'cueSource') {
+        return scopedFiles;
+      }
+      const readCueFiles = scopedFiles.findAll.bind(scopedFiles);
+      scopedFiles.findAll = async options => {
+        const cueFiles = await readCueFiles(options);
+        await SubtitleFile.destroy({where: {subtitleId: candidateId}});
+        return cueFiles;
+      };
+      return scopedFiles;
+    });
+
+    await compareWithReferences({
+      videoContext: makeVideoContext(),
+      candidateSubtitleIds: [candidateId],
+    });
+
+    expect(await SubtitleReferenceComparison.count()).toBe(0);
   });
 });
 

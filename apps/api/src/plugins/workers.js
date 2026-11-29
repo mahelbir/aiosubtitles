@@ -8,7 +8,9 @@ export default fp(
     }
 
     const runners = [];
+    const shutdownController = new AbortController();
 
+    fastify.decorate('workerShutdownSignal', shutdownController.signal);
     fastify.decorate('startRunner', runner => {
       runner
         .executeJobs()
@@ -36,6 +38,7 @@ export default fp(
     });
 
     fastify.addHook('preClose', async () => {
+      shutdownController.abort();
       for (const runner of runners) {
         for (const id of Object.keys(runner.runningJobs)) {
           runner.disableJob(id);

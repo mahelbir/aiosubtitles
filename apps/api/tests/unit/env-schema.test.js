@@ -209,6 +209,7 @@ describe('the subtitle service keys', () => {
   it.each([
     ['SUBTITLE_FILE_STORE_SIZE_MAX', '0'],
     ['SUBTITLE_FILE_STORE_SIZE_MAX', '1k'],
+    ['SUBTITLE_FILE_STORE_SIZE_MAX', '1.5'],
     ['SUBTITLE_FILE_STORE_SIZE_MAX', 'lots'],
     ['SUBTITLE_FILE_STORE_TTL', '0'],
   ])('refuse %s set to %s, so the boot fails', (envKey, envValue) => {

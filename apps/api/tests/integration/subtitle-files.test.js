@@ -1449,6 +1449,45 @@ describe('an archive download', () => {
     }
   });
 
+  it('records the use of the entry file it serves from a pack', async () => {
+    const {userConfig} = await createUserConfig();
+    const episodeId = toEpisodeId(1, 1);
+    const {urlCode} = await storeHit(episodeId, {
+      siteFileId: 'pack-used',
+      isSitePack: true,
+    });
+    yifyClient.downloadSubtitle.mockResolvedValue(
+      toDownload(
+        zipSync({'Show.S01E01.720p.WEB.srt': strToU8(FIRST_EPISODE_SRT)}),
+      ),
+    );
+    await getSubtitleFile({
+      userConfigId: userConfig.id,
+      videoId: episodeId,
+      urlCode,
+    });
+    const staleUseMs = Date.now() - 2 * DAY_MS;
+    await SubtitleFile.update(
+      {fileLastUsedAt: new Date(staleUseMs)},
+      {where: {}},
+    );
+
+    const storedResponse = await getSubtitleFile({
+      userConfigId: userConfig.id,
+      videoId: episodeId,
+      urlCode,
+    });
+
+    expectFile(storedResponse, {body: FIRST_EPISODE_SRT});
+    expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
+    await vi.waitFor(async () => {
+      const [{fileLastUsedAt}] = await SubtitleFile.findAll({
+        attributes: ['fileLastUsedAt'],
+      });
+      expect(fileLastUsedAt.getTime()).toBeGreaterThan(staleUseMs);
+    });
+  });
+
   it('keeps serving the bound entry after a new entry appears', async () => {
     const {userConfig} = await createUserConfig();
     const episodeId = toEpisodeId(1, 1);

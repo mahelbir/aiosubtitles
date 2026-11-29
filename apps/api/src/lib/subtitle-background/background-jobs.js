@@ -10,6 +10,8 @@ import {
   COMPARISON_METHOD_VERSION,
   compareCueTimings,
 } from '@repo/subtitle-core/timing/compare-cue-timings.js';
+import {sequelize} from '../../db/index.js';
+import {SubtitleFile} from '../../db/models/subtitle-file.js';
 import {SubtitleHashMatch} from '../../db/models/subtitle-hash-match.js';
 import {SubtitleReferenceComparison} from '../../db/models/subtitle-reference-comparison.js';
 import {Subtitle} from '../../db/models/subtitle.js';
@@ -389,8 +391,38 @@ export async function compareWithReferences({
       },
     ];
   });
-  await SubtitleReferenceComparison.bulkCreate(comparisonRows, {
-    updateOnDuplicate: COMPARISON_UPDATED_FIELDS,
+  if (comparisonRows.length === 0) {
+    return;
+  }
+  await sequelize.transaction(async transaction => {
+    const storedFiles = await SubtitleFile.findAllLocked(
+      {
+        attributes: ['subtitleId'],
+        where: {
+          subtitleId: uniq(
+            comparisonRows.flatMap(
+              ({candidateSubtitleId, referenceSubtitleId}) => [
+                candidateSubtitleId,
+                referenceSubtitleId,
+              ],
+            ),
+          ),
+        },
+        raw: true,
+      },
+      transaction,
+    );
+    const storedSubtitleIds = new Set(
+      storedFiles.map(({subtitleId}) => subtitleId),
+    );
+    await SubtitleReferenceComparison.bulkCreate(
+      comparisonRows.filter(
+        ({candidateSubtitleId, referenceSubtitleId}) =>
+          storedSubtitleIds.has(candidateSubtitleId) &&
+          storedSubtitleIds.has(referenceSubtitleId),
+      ),
+      {updateOnDuplicate: COMPARISON_UPDATED_FIELDS, transaction},
+    );
   });
 }
 

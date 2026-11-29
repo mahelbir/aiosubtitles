@@ -35,6 +35,7 @@ import {
 
 const VIDEO_SIZE_ABOVE_INT32 = 5368709120;
 const HOUR_IN_MS = 3600000;
+const DAY_IN_MS = 24 * HOUR_IN_MS;
 
 const MIGRATED_TABLES = [
   ['create-user-configs', 'user_configs'],
@@ -332,7 +333,7 @@ describe('the subtitle file last use migration', () => {
     expect(await hasLastUsedColumn()).toBe(true);
   });
 
-  it('dates the last use of a file stored before it at its fetch', async () => {
+  it('gives a file stored before it a last use at the migration, not at its fetch', async () => {
     const fileFetchedAt = new Date('2026-10-01T08:00:00.000Z');
     const subtitle = await createSubtitle();
     await withMigrationRolledBack(MIGRATION_NAME, async () => {
@@ -354,7 +355,9 @@ describe('the subtitle file last use migration', () => {
     const subtitleFile = await SubtitleFile.findByPk(subtitle.id, {
       attributes: ['fileLastUsedAt'],
     });
-    expect(subtitleFile.fileLastUsedAt).toEqual(fileFetchedAt);
+    expect(subtitleFile.fileLastUsedAt.getTime()).toBeGreaterThan(
+      fileFetchedAt.getTime() + DAY_IN_MS,
+    );
   });
 
   it('refuses to roll back while a file records a use after its fetch', async () => {
@@ -370,6 +373,33 @@ describe('the subtitle file last use migration', () => {
       'Refusing to roll back: 1 row(s) record a use after their fetch.',
     );
     expect(await hasLastUsedColumn()).toBe(true);
+  });
+});
+
+describe('the subtitle store expiry index migration', () => {
+  const MIGRATION_NAME = 'add-subtitle-store-expiry-indexes';
+
+  async function readExpiryIndexNames() {
+    const indexes = await sequelize.query(
+      `SELECT indexname FROM pg_indexes
+        WHERE (tablename = 'subtitle_video_candidates'
+               AND indexdef LIKE '%(candidate_last_seen_at)%')
+           OR (tablename = 'subtitles'
+               AND indexdef LIKE '%(site_metadata_updated_at)%')`,
+      {type: QueryTypes.SELECT},
+    );
+    return indexes.map(({indexname}) => indexname).toSorted();
+  }
+
+  it('drops the indexes on the way down and builds them again on the way up', async () => {
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      expect(await readExpiryIndexNames()).toEqual([]);
+    });
+
+    expect(await readExpiryIndexNames()).toEqual([
+      'subtitle_video_candidates_candidate_last_seen_at',
+      'subtitles_site_metadata_updated_at',
+    ]);
   });
 });
 

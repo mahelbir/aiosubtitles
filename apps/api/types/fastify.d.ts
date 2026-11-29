@@ -29,6 +29,8 @@ declare module 'fastify' {
       guards: ((request: FastifyRequest, reply: FastifyReply) => unknown)[],
     ): void;
 
+    workerShutdownSignal: AbortSignal;
+
     startRunner(runner: {
       name: string;
       runningJobs: Record<string | number, unknown>;

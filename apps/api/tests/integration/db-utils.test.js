@@ -1,9 +1,12 @@
+import {setTimeout as delay} from 'node:timers/promises';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import {DataTypes} from 'sequelize';
 import {sequelize} from '../../src/db/index.js';
 import {dbUtils} from '../../src/db/utils.js';
 import {createFixtureRecord} from '../helpers/factories.js';
 import {FixtureRecord} from '../helpers/fixture-models.js';
+
+const LOCK_HOLD_MS = 100;
 
 const Charge = sequelize.define(
   'Charge',
@@ -54,6 +57,50 @@ describe('relatedSum', () => {
     const user = await createFixtureRecord();
 
     expect(await totalDue(user)).toBe(0);
+  });
+});
+
+describe('takeAdvisoryLock', () => {
+  it('holds a second transaction on the same lock until the first ends', async () => {
+    const lockEvents = [];
+    const {promise: firstLocked, resolve: markFirstLocked} =
+      Promise.withResolvers();
+    const firstTransaction = sequelize.transaction(async transaction => {
+      await dbUtils.takeAdvisoryLock('fixture-lock', transaction);
+      markFirstLocked();
+      await delay(LOCK_HOLD_MS);
+      lockEvents.push('first-ends');
+    });
+    await firstLocked;
+
+    await sequelize.transaction(async transaction => {
+      await dbUtils.takeAdvisoryLock('fixture-lock', transaction);
+      lockEvents.push('second-locks');
+    });
+    await firstTransaction;
+
+    expect(lockEvents).toEqual(['first-ends', 'second-locks']);
+  });
+
+  it('lets transactions on other locks run at once', async () => {
+    const lockEvents = [];
+    const {promise: firstLocked, resolve: markFirstLocked} =
+      Promise.withResolvers();
+    const firstTransaction = sequelize.transaction(async transaction => {
+      await dbUtils.takeAdvisoryLock('fixture-lock', transaction);
+      markFirstLocked();
+      await delay(LOCK_HOLD_MS);
+      lockEvents.push('first-ends');
+    });
+    await firstLocked;
+
+    await sequelize.transaction(async transaction => {
+      await dbUtils.takeAdvisoryLock('other-fixture-lock', transaction);
+      lockEvents.push('second-locks');
+    });
+    await firstTransaction;
+
+    expect(lockEvents).toEqual(['second-locks', 'first-ends']);
   });
 });
 

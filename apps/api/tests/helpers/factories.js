@@ -87,9 +87,9 @@ export function toUrlCode(name) {
   return crypto.createHash('sha256').update(name).digest('hex');
 }
 
-export async function createSubtitle(values = {}) {
+function toSubtitleValues(values) {
   const seenAt = new Date();
-  return Subtitle.create({
+  return {
     urlCode: toUrlCode(nextName('subtitle')),
     subtitleSource: SubtitleSource.OPENSUBTITLES,
     siteFileId: nextName('site-file'),
@@ -99,22 +99,50 @@ export async function createSubtitle(values = {}) {
     siteMetadataUpdatedAt: seenAt,
     firstSeenAt: seenAt,
     ...values,
-  });
+  };
 }
 
-export async function createSubtitleFile(
-  subtitle,
-  {fileText = TURKISH_SRT, ...values} = {},
-) {
+export async function createSubtitle(values = {}) {
+  return Subtitle.create(toSubtitleValues(values));
+}
+
+export async function createSubtitles(subtitleCount, values = {}) {
+  return Subtitle.bulkCreate(
+    Array.from({length: subtitleCount}, () => toSubtitleValues(values)),
+  );
+}
+
+async function buildFixtureFileRow(fileText) {
   const {subtitleFileRow} = await buildSubtitleFileRow({
-    subtitleId: subtitle.id,
+    subtitleId: null,
     fileBytes: Buffer.from(fileText),
     fileNameHint: 'subtitle.srt',
     fileOrigin: SubtitleFileOrigin.DIRECT,
     expectedLanguageCode: 'tur',
     fallbackFrameRate: null,
   });
-  return SubtitleFile.create({...subtitleFileRow, ...values});
+  return subtitleFileRow;
+}
+
+export async function createSubtitleFile(
+  subtitle,
+  {fileText = TURKISH_SRT, ...values} = {},
+) {
+  return SubtitleFile.create({
+    ...(await buildFixtureFileRow(fileText)),
+    subtitleId: subtitle.id,
+    ...values,
+  });
+}
+
+export async function createSubtitleFiles(
+  subtitles,
+  {fileText = TURKISH_SRT, ...values} = {},
+) {
+  const subtitleFileRow = await buildFixtureFileRow(fileText);
+  return SubtitleFile.bulkCreate(
+    subtitles.map(({id}) => ({...subtitleFileRow, subtitleId: id, ...values})),
+  );
 }
 
 export function createVideoCandidate(subtitle, values = {}) {
