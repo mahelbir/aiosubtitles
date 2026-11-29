@@ -1,6 +1,6 @@
 import {countMatching} from '../metrics/metric-math.js';
 
-const ABSOLUTE_PATH_PATTERN = /(?:\/[^\s/:'"]+)+/g;
+const ABSOLUTE_PATH_PATTERN = /(?<![\w.:/])(?:\/[^\s/:'"]+)+/g;
 const PATH_PLACEHOLDER = '<path>';
 
 export class SyncRunError extends Error {

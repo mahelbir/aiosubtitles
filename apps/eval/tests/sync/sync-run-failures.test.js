@@ -76,6 +76,26 @@ describe('summarizeEngineFailures', () => {
     });
   });
 
+  it.each(['and/or', '24000/1001', 'bin/alass', 'http://h/x'])(
+    'leaves the non-absolute path text %s unchanged',
+    message => {
+      expect(
+        summarizeEngineFailures([toSyncJob(`failed at ${message} here`)])
+          .firstEngineErrorMessage,
+      ).toBe(`failed at ${message} here`);
+    },
+  );
+
+  it.each([
+    ['/opt/alass', 'spawn <path> ENOENT'],
+    ["'/tmp/sync-x/out.srt'", "spawn '<path>' ENOENT"],
+  ])('masks the absolute path %s', (absolutePath, maskedMessage) => {
+    expect(
+      summarizeEngineFailures([toSyncJob(`spawn ${absolutePath} ENOENT`)])
+        .firstEngineErrorMessage,
+    ).toBe(maskedMessage);
+  });
+
   it('gives no message without a failure', () => {
     expect(summarizeEngineFailures([toSyncJob(null)])).toEqual({
       engineFailureCount: 0,
