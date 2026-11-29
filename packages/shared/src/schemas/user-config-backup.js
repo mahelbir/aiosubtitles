@@ -4,6 +4,7 @@ import {USER_CONFIG_BACKUP_FORMAT} from '../constants/user-config.js';
 import {userConfigBackupMigration} from '../lib/user-config-backup-migration.js';
 import {getCrossFieldIssueCheck, isoDateTimeField} from './common.js';
 import {
+  getSubtitleSyncLanguageLimitCheck,
   strictCredentialListField,
   userConfigPreferenceFields,
 } from './user-config.js';
@@ -88,8 +89,10 @@ export const userConfigBackupSchema = z.strictObject({
   formatVersion: z.literal(userConfigBackupMigration.latestVersion),
   addonManifestVersion: addonManifestVersionField,
   exportedAt: isoDateTimeField,
-  userConfig: z.strictObject({
-    ...userConfigPreferenceFields,
-    credentials: strictCredentialListField.optional(),
-  }),
+  userConfig: z
+    .strictObject({
+      ...userConfigPreferenceFields,
+      credentials: strictCredentialListField.optional(),
+    })
+    .check(getSubtitleSyncLanguageLimitCheck()),
 });

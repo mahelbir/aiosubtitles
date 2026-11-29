@@ -5,6 +5,7 @@ import {CredentialStatus} from '@repo/shared/constants/credential.js';
 import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
 import {
   CHANGED_ACCOUNT_SECRET_MESSAGE,
+  subtitleSyncSettingsSchema,
   updateUserConfigSchema,
   userConfigSchema,
 } from '@repo/shared/schemas/user-config.js';
@@ -35,6 +36,10 @@ const UNCHECKED_CREDENTIAL_VALUES = {
   quotaResetAt: null,
 };
 
+const SUBTITLE_SYNC_SETTING_KEYS = Object.keys(
+  subtitleSyncSettingsSchema.shape,
+);
+
 export default async function (fastify, opts) {
   const subtitleSourceRegistry = getSubtitleSourceRegistry(opts);
 
@@ -60,12 +65,20 @@ export default async function (fastify, opts) {
         async transaction => {
           const userConfig = await UserConfig.findOneLocked(
             {
-              attributes: ['id', 'subtitleNotePlacements'],
+              attributes: [
+                'id',
+                'subtitleNotePlacements',
+                ...SUBTITLE_SYNC_SETTING_KEYS,
+              ],
               where: {id: userConfigId},
             },
             transaction,
           );
           reply.abort(userConfig ? null : userConfigGoneRefusal());
+          subtitleSyncSettingsSchema.parse({
+            ...pick(userConfig.get({plain: true}), SUBTITLE_SYNC_SETTING_KEYS),
+            ...pick(preferences, SUBTITLE_SYNC_SETTING_KEYS),
+          });
           await userConfig.update(
             mergeSubtitleNotePlacements(
               userConfig.subtitleNotePlacements,

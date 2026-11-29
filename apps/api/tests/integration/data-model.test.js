@@ -518,6 +518,128 @@ describe('the subtitle options migration', () => {
   );
 });
 
+describe('the subtitle sync options migration', () => {
+  const MIGRATION_NAME = 'add-subtitle-sync-options';
+  const SYNC_COLUMNS = [
+    'is_subtitle_sync_enabled',
+    'subtitle_sync_language_limit',
+  ];
+
+  async function describeUserConfigs() {
+    return sequelize.getQueryInterface().describeTable('user_configs');
+  }
+
+  async function listSyncColumns() {
+    const columns = await describeUserConfigs();
+    return SYNC_COLUMNS.filter(column => column in columns);
+  }
+
+  async function insertLimitlessUserConfig(values) {
+    return insertLegacyRow('user_configs', {
+      id: crypto.randomUUID(),
+      passwordHash: 'legacy-password-hash',
+      languageCodes: ['tur'],
+      subtitleSourceSwitchStates: {},
+      ...values,
+    });
+  }
+
+  async function readSyncSettings(userConfigId) {
+    const userConfig = await UserConfig.findByPk(userConfigId, {
+      attributes: [
+        'subtitleLanguageLimit',
+        'isSubtitleSyncEnabled',
+        'subtitleSyncLanguageLimit',
+      ],
+    });
+    return userConfig.toJSON();
+  }
+
+  it('lowers the synced limit to a lower per-language limit stored before it', async () => {
+    let userConfigId;
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      userConfigId = await insertLimitlessUserConfig({
+        subtitleLanguageLimit: 2,
+      });
+    });
+
+    await expect(readSyncSettings(userConfigId)).resolves.toEqual({
+      subtitleLanguageLimit: 2,
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit: 2,
+    });
+  });
+
+  it('rolls back while a lowered synced limit follows its per-language limit', async () => {
+    await createUserConfig({
+      subtitleLanguageLimit: 2,
+      subtitleSyncLanguageLimit: 2,
+    });
+
+    await expect(roundTripMigration(MIGRATION_NAME)).resolves.toBeUndefined();
+  });
+
+  it('drops the columns on the way down and adds them again on the way up', async () => {
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      expect(await listSyncColumns()).toEqual([]);
+    });
+
+    expect(await listSyncColumns()).toEqual(SYNC_COLUMNS);
+  });
+
+  it('turns sync on with three synced subtitles for a configuration stored before it and keeps its limit', async () => {
+    let userConfigId;
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      userConfigId = await insertLimitlessUserConfig();
+    });
+
+    const userConfig = await UserConfig.findByPk(userConfigId, {
+      attributes: [
+        'subtitleLanguageLimit',
+        'isSubtitleSyncEnabled',
+        'subtitleSyncLanguageLimit',
+      ],
+    });
+    expect(userConfig.toJSON()).toEqual({
+      subtitleLanguageLimit: 10,
+      isSubtitleSyncEnabled: true,
+      subtitleSyncLanguageLimit: 3,
+    });
+  });
+
+  it('gives a configuration stored without a limit fifteen subtitles per language', async () => {
+    const userConfigId = await insertLimitlessUserConfig();
+
+    const userConfig = await UserConfig.findByPk(userConfigId, {
+      attributes: ['subtitleLanguageLimit'],
+    });
+    expect(userConfig.subtitleLanguageLimit).toBe(15);
+  });
+
+  it('rolls back while every configuration keeps the sync defaults', async () => {
+    await createUserConfig();
+
+    await expect(roundTripMigration(MIGRATION_NAME)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['sync turned off', {isSubtitleSyncEnabled: false}],
+    ['another synced subtitle limit', {subtitleSyncLanguageLimit: 5}],
+  ])(
+    'refuses to roll back while a configuration stores %s',
+    async (_optionName, options) => {
+      await createUserConfig(options);
+
+      await expect(
+        withMigrationRolledBack(MIGRATION_NAME, async () => {}),
+      ).rejects.toThrow(
+        'Refusing to roll back: 1 row(s) hold a subtitle sync option.',
+      );
+      expect(await listSyncColumns()).toEqual(SYNC_COLUMNS);
+    },
+  );
+});
+
 describe('the data model migrations', () => {
   it.each(MIGRATED_TABLES)(
     'drops what %s builds on the way down and builds it again on the way up',

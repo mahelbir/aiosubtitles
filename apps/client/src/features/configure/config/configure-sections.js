@@ -5,6 +5,7 @@ import {
   LayersIcon,
   Settings2Icon,
   SlidersHorizontalIcon,
+  TimerIcon,
 } from 'lucide-react';
 
 export const ConfigureSection = Enum({
@@ -23,6 +24,12 @@ export const ConfigureSection = Enum({
     label: 'Languages',
     icon: LanguagesIcon,
     fieldNames: ['languageCodes', 'subtitleLanguageLimit'],
+  },
+  SYNC: {
+    value: 'sync',
+    label: 'Sync',
+    icon: TimerIcon,
+    fieldNames: ['isSubtitleSyncEnabled', 'subtitleSyncLanguageLimit'],
   },
   OPTIONS: {
     value: 'options',

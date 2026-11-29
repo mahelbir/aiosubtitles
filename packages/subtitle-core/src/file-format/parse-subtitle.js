@@ -48,7 +48,7 @@ const MICRODVD_LINE_BREAK = '|';
 const MICRODVD_ITALIC_PATTERN = /^[ \t]*\//;
 const FRAME_RATE_PATTERN = /^[ \t]*\d+(\.\d+)?[ \t]*$/;
 
-const dropBlankCueLines = cueText =>
+export const dropBlankCueLines = cueText =>
   cueText
     .split('\n')
     .filter(cueLine => cueLine.trim() !== '')

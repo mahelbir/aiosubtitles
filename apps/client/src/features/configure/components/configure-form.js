@@ -8,13 +8,15 @@ import {LogInIcon} from 'lucide-react';
 import {useQueryState} from 'nuqs';
 import {ADDON_DESCRIPTION, ADDON_NAME} from '@repo/shared/constants/app.js';
 import {
+  IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
   SHOULD_KEEP_ASS_STYLING_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
+  SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
 } from '@repo/shared/constants/user-config.js';
 import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
 import {withQuery} from '@repo/shared/lib/url-query.js';
 import {
-  createUserConfigSchema,
+  newUserConfigSchema,
   updateUserConfigSchema,
 } from '@repo/shared/schemas/user-config.js';
 import {LinkButton} from '@/components/common/link-button';
@@ -47,8 +49,7 @@ import {OptionsSection} from './options-section';
 import {PasswordDialog} from './password-dialog';
 import {SetPasswordDialog} from './set-password-dialog';
 import {SourcesSection} from './sources/sources-section';
-
-const newUserConfigSchema = createUserConfigSchema.omit({password: true});
+import {SyncSection} from './sync-section';
 
 const NEW_USER_CONFIG_VALUES = {
   languageCodes: [null],
@@ -57,6 +58,8 @@ const NEW_USER_CONFIG_VALUES = {
   listImprovementSwitchStates: {},
   subtitleNotePlacements: readSubtitleNotePlacements(),
   shouldKeepAssStyling: SHOULD_KEEP_ASS_STYLING_DEFAULT,
+  isSubtitleSyncEnabled: IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
+  subtitleSyncLanguageLimit: SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
   credentials: [],
 };
 
@@ -69,6 +72,8 @@ function toFormValues(userConfig) {
       'subtitleSourceSwitchStates',
       'subtitleNotePlacements',
       'shouldKeepAssStyling',
+      'isSubtitleSyncEnabled',
+      'subtitleSyncLanguageLimit',
     ]),
     credentials: userConfig.credentials.map(toCredentialFormValues),
   };
@@ -133,6 +138,7 @@ function ConfigureFormLayout({
         <UnsavedChangesGuard />
         {activeSection === ConfigureSection.SOURCES && <SourcesSection />}
         {activeSection === ConfigureSection.LANGUAGES && <LanguagesSection />}
+        {activeSection === ConfigureSection.SYNC && <SyncSection />}
         {activeSection === ConfigureSection.OPTIONS && <OptionsSection />}
       </Form>
       {activeSection === ConfigureSection.INSTALL && installSection}

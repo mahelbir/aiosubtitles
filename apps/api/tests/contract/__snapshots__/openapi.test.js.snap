@@ -715,6 +715,10 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                     },
                     "type": "array",
                   },
+                  "isSubtitleSyncEnabled": {
+                    "default": true,
+                    "type": "boolean",
+                  },
                   "languageCodes": {
                     "items": {
                       "enum": [
@@ -928,7 +932,7 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                     "type": "boolean",
                   },
                   "subtitleLanguageLimit": {
-                    "default": 10,
+                    "default": 15,
                     "maximum": 30,
                     "minimum": 1,
                     "type": "integer",
@@ -975,6 +979,12 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                       "type": "boolean",
                     },
                     "type": "object",
+                  },
+                  "subtitleSyncLanguageLimit": {
+                    "default": 3,
+                    "maximum": 5,
+                    "minimum": 1,
+                    "type": "integer",
                   },
                 },
                 "required": [
@@ -1236,6 +1246,9 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                           },
                           "type": "array",
                         },
+                        "isSubtitleSyncEnabled": {
+                          "type": "boolean",
+                        },
                         "languageCodes": {
                           "items": {
                             "enum": [
@@ -1501,6 +1514,11 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                           ],
                           "type": "object",
                         },
+                        "subtitleSyncLanguageLimit": {
+                          "maximum": 5,
+                          "minimum": 1,
+                          "type": "integer",
+                        },
                         "userConfigId": {
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -1516,6 +1534,8 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                         "listImprovementSwitchStates",
                         "subtitleNotePlacements",
                         "shouldKeepAssStyling",
+                        "isSubtitleSyncEnabled",
+                        "subtitleSyncLanguageLimit",
                         "credentials",
                       ],
                       "type": "object",
@@ -1743,6 +1763,9 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                       ],
                     },
                     "type": "array",
+                  },
+                  "isSubtitleSyncEnabled": {
+                    "type": "boolean",
                   },
                   "languageCodes": {
                     "items": {
@@ -1993,6 +2016,11 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                     },
                     "type": "object",
                   },
+                  "subtitleSyncLanguageLimit": {
+                    "maximum": 5,
+                    "minimum": 1,
+                    "type": "integer",
+                  },
                 },
                 "type": "object",
               },
@@ -2095,6 +2123,9 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                             "type": "object",
                           },
                           "type": "array",
+                        },
+                        "isSubtitleSyncEnabled": {
+                          "type": "boolean",
                         },
                         "languageCodes": {
                           "items": {
@@ -2361,6 +2392,11 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                           ],
                           "type": "object",
                         },
+                        "subtitleSyncLanguageLimit": {
+                          "maximum": 5,
+                          "minimum": 1,
+                          "type": "integer",
+                        },
                         "userConfigId": {
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -2376,6 +2412,8 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                         "listImprovementSwitchStates",
                         "subtitleNotePlacements",
                         "shouldKeepAssStyling",
+                        "isSubtitleSyncEnabled",
+                        "subtitleSyncLanguageLimit",
                         "credentials",
                       ],
                       "type": "object",
@@ -2522,6 +2560,9 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                           },
                           "type": "array",
                         },
+                        "isSubtitleSyncEnabled": {
+                          "type": "boolean",
+                        },
                         "languageCodes": {
                           "items": {
                             "enum": [
@@ -2787,6 +2828,11 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                           ],
                           "type": "object",
                         },
+                        "subtitleSyncLanguageLimit": {
+                          "maximum": 5,
+                          "minimum": 1,
+                          "type": "integer",
+                        },
                         "userConfigId": {
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -2802,6 +2848,8 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
                         "listImprovementSwitchStates",
                         "subtitleNotePlacements",
                         "shouldKeepAssStyling",
+                        "isSubtitleSyncEnabled",
+                        "subtitleSyncLanguageLimit",
                         "credentials",
                       ],
                       "type": "object",
