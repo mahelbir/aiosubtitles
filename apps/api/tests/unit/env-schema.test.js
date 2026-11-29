@@ -213,7 +213,6 @@ describe('the subtitle service keys', () => {
     ['SUBTITLE_FILE_STORE_SIZE_MAX', 'lots'],
     ['SUBTITLE_FILE_STORE_TTL', '0'],
     ['SUBTITLE_CANDIDATE_STORE_TTL', '0'],
-    ['SUBTITLE_SEARCH_CACHE_TTL', '0'],
   ])('refuse %s set to %s, so the boot fails', (envKey, envValue) => {
     const {success, error} = parseEnv({[envKey]: envValue});
     expect(success).toBe(false);
@@ -249,6 +248,24 @@ describe('the subtitle service keys', () => {
     expect(error.issues.map(issue => issue.path)).toEqual([
       ['SUBTITLE_CANDIDATE_STORE_TTL'],
     ]);
+  });
+
+  it('take a search cache of zero seconds, which turns it off', () => {
+    expect(parseEnv({SUBTITLE_SEARCH_CACHE_TTL: '0'}).data).toMatchObject({
+      SUBTITLE_SEARCH_CACHE_TTL: 0,
+    });
+  });
+
+  it('take a candidate store as long as the search cache', () => {
+    expect(
+      parseEnv({
+        SUBTITLE_SEARCH_CACHE_TTL: '3600',
+        SUBTITLE_CANDIDATE_STORE_TTL: '3600',
+      }).data,
+    ).toMatchObject({
+      SUBTITLE_SEARCH_CACHE_TTL: 3600,
+      SUBTITLE_CANDIDATE_STORE_TTL: 3600,
+    });
   });
 
   it('read no retired search cache key, keeping the default', () => {

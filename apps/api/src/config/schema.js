@@ -168,7 +168,7 @@ export function getEnvSchema({appPath}) {
       .min(SUBTITLE_SEARCH_DEADLINE_MIN)
       .max(SUBTITLE_SEARCH_DEADLINE_MAX)
       .default(7000),
-    SUBTITLE_SEARCH_CACHE_TTL: positiveIntField.default(3600),
+    SUBTITLE_SEARCH_CACHE_TTL: ttlField.default(3600),
     SUBTITLE_BACKGROUND_RATE_SHARE: shareField.default(0.5),
     SUBTITLE_BACKGROUND_QUOTA_SHARE: shareField.default(0.5),
     SUBTITLE_BACKGROUND_CANDIDATE_MAX: positiveIntField.default(3),

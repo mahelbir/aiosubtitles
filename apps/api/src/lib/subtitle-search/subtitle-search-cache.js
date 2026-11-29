@@ -4,6 +4,7 @@ import {config} from '../../config/index.js';
 import {redis} from '../../redis/index.js';
 
 export const SUBTITLE_SEARCH_LOCK_TTL = 60;
+export const SUBTITLE_SEARCH_FAILURE_TTL = 300;
 
 const SEARCH_CACHE_PREFIX = 'subtitle-search-cache:v1:';
 const SEARCH_LOCK_PREFIX = 'subtitle-search-lock:v1:';
@@ -45,23 +46,40 @@ export async function readSearchCacheEntries(searchCachePartsList, nowMs) {
     }
     const searchCacheEntry = JSON.parse(storedEntry);
     const entryAgeMs = nowMs - searchCacheEntry.searchFetchedAt;
-    return entryAgeMs < config.subtitleSearchCacheTtl * 1000
+    return entryAgeMs < toEntryTtl(searchCacheEntry) * 1000
       ? searchCacheEntry
       : null;
   });
 }
 
-export async function writeSearchCacheEntries(searchCachePartsList, nowMs) {
+export async function writeSearchCacheEntries(
+  searchCachePartsList,
+  nowMs,
+  {isSearchFailed = false} = {},
+) {
+  const searchCacheEntry = isSearchFailed
+    ? {searchFetchedAt: nowMs, isSearchFailed}
+    : {searchFetchedAt: nowMs};
+  const entryTtl = toEntryTtl(searchCacheEntry);
+  if (entryTtl === 0) {
+    return;
+  }
   const pipeline = redis.pipeline();
   for (const searchCacheParts of searchCachePartsList) {
     pipeline.set(
       `${SEARCH_CACHE_PREFIX}${searchCacheParts}`,
-      JSON.stringify({searchFetchedAt: nowMs}),
+      JSON.stringify(searchCacheEntry),
       'EX',
-      config.subtitleSearchCacheTtl,
+      entryTtl,
     );
   }
   await pipeline.exec();
+}
+
+function toEntryTtl({isSearchFailed}) {
+  return isSearchFailed
+    ? SUBTITLE_SEARCH_FAILURE_TTL
+    : config.subtitleSearchCacheTtl;
 }
 
 export async function acquireSearchLock(searchCacheParts) {

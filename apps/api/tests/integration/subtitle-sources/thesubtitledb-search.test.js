@@ -9,6 +9,7 @@ import {
   drainPendingSearches,
   searchSubtitleSource,
 } from '../../../src/lib/subtitle-search/search-subtitle-source.js';
+import {SUBTITLE_SEARCH_FAILURE_TTL} from '../../../src/lib/subtitle-search/subtitle-search-cache.js';
 import {readSubtitleSourceBreaker} from '../../../src/lib/subtitle-search/subtitle-source-breaker.js';
 import {readUsableCredentials} from '../../../src/lib/subtitle-source-credentials.js';
 import {thesubtitledbClient} from '../../../src/lib/subtitle-sources/thesubtitledb/thesubtitledb-client.js';
@@ -108,7 +109,7 @@ async function readUserCredentials() {
 }
 
 describe('a TheSubtitleDB search split over several lookups', () => {
-  it('caches nothing when one lookup fails, so the next search asks the site again', async () => {
+  it('holds the whole search back for the failure window when one lookup fails, then asks the site again', async () => {
     const {credentialIds, credentials} = await readUserCredentials();
     const searchOptions = {
       client: thesubtitledbClient,
@@ -127,7 +128,14 @@ describe('a TheSubtitleDB search split over several lookups', () => {
 
     await expect(
       redis.keys(`subtitle-search-cache:v1:${SUBTITLE_SOURCE}:*`),
-    ).resolves.toEqual([]);
+    ).resolves.toHaveLength(searchQuery.languageCodes.length);
+    expect(
+      JSON.parse(
+        await redis.get(
+          `subtitle-search-cache:v1:${SUBTITLE_SOURCE}:${searchQuery.videoId}:dan`,
+        ),
+      ),
+    ).toEqual({searchFetchedAt: NOW_MS, isSearchFailed: true});
     expect(failedHits).toEqual([]);
     await expect(readCredentialStatuses(credentialIds)).resolves.toEqual({
       [credentialIds[0]]: CredentialStatus.UNCHECKED,
@@ -136,11 +144,15 @@ describe('a TheSubtitleDB search split over several lookups', () => {
       readSubtitleSourceBreaker(SUBTITLE_SOURCE, NOW_MS + 1000),
     ).resolves.toMatchObject({isOpen: false});
 
+    await expect(
+      searchSubtitleSource({...searchOptions, nowMs: NOW_MS + 1000}),
+    ).resolves.toEqual([]);
+
     answerLookup('es', 1);
     answerLookup('da', 2);
     const retriedHits = await searchSubtitleSource({
       ...searchOptions,
-      nowMs: NOW_MS + 1000,
+      nowMs: NOW_MS + SUBTITLE_SEARCH_FAILURE_TTL * 1000,
     });
 
     expect(

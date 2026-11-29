@@ -6,6 +6,7 @@ import {persistSearchHits} from '../subtitle-store/persist-search-hits.js';
 import {recordSubtitleSourceFailure} from '../record-subtitle-source-failure.js';
 import {toCandidateCredentials} from '../subtitle-source-credentials.js';
 import {toServedSearchQuery} from '../subtitle-sources/subtitle-source-contract.js';
+import {SourceRateLimitError} from '../subtitle-sources/subtitle-source-errors.js';
 import {
   acquireSearchLock,
   readSearchCacheEntries,
@@ -115,15 +116,6 @@ async function runSubtitleSourceSearch({
   const missingSearches = languageSearches.filter(
     (_, languageIndex) => searchCacheEntries[languageIndex] === null,
   );
-  if (!isQueryResolved(searchQuery)) {
-    return searchUnresolvedLanguages({
-      client,
-      searchQuery,
-      candidateCredentials,
-      readNowMs,
-      unsettledSearches: missingSearches,
-    });
-  }
   const missingLocks = await acquireSearchLocks(missingSearches);
   const wonMissingLocks = await keepUnsettledLocks(missingLocks, nowMs);
   const [liveHits] = await Promise.all([
@@ -165,29 +157,6 @@ function isVideoTypeMismatch({videoType, catalogEpisode, kitsuEpisode}) {
 
 function isQueryResolved({isEpisodeResolved, isCatalogResolved}) {
   return isEpisodeResolved !== false && isCatalogResolved !== false;
-}
-
-async function searchUnresolvedLanguages({
-  client,
-  searchQuery,
-  candidateCredentials,
-  readNowMs,
-  unsettledSearches,
-}) {
-  if (unsettledSearches.length === 0) {
-    return [];
-  }
-  return (
-    (await searchAndStore({
-      client,
-      searchQuery: {
-        ...searchQuery,
-        languageCodes: unsettledSearches.map(({languageCode}) => languageCode),
-      },
-      candidateCredentials,
-      readNowMs,
-    })) ?? []
-  );
 }
 
 function acquireSearchLocks(languageSearches) {
@@ -261,14 +230,13 @@ async function runUncachedSearch({
     return [];
   }
   try {
-    return (
-      (await searchAndStore({
-        client,
-        searchQuery,
-        candidateCredentials,
-        readNowMs,
-      })) ?? []
-    );
+    const {languageHits} = await searchAndStore({
+      client,
+      searchQuery,
+      candidateCredentials,
+      readNowMs,
+    });
+    return languageHits ?? [];
   } catch (error) {
     logSearchFailure(client.subtitleSource, error, 'Live search failed.');
     return [];
@@ -281,14 +249,14 @@ async function searchAndStore({
   candidateCredentials,
   readNowMs,
 }) {
-  const searchHits = await searchWithCredentials({
+  const {searchHits, isSourceFailed} = await searchWithCredentials({
     client,
     searchQuery,
     candidateCredentials,
     readNowMs,
   });
   if (searchHits === null) {
-    return null;
+    return {languageHits: null, isSourceFailed};
   }
   const languageHits = searchHits.filter(searchHit =>
     searchQuery.languageCodes.includes(searchHit.languageCode),
@@ -298,7 +266,7 @@ async function searchAndStore({
     searchHits: languageHits,
     isCandidateLinked: !client.isSearchCredentialScoped,
   });
-  return languageHits;
+  return {languageHits, isSourceFailed: false};
 }
 
 async function runLiveSearch({
@@ -313,20 +281,27 @@ async function runLiveSearch({
     return [];
   }
   const languageCodes = lockedSearches.map(({languageCode}) => languageCode);
+  const searchCachePartsList = lockedSearches.map(
+    ({searchCacheParts}) => searchCacheParts,
+  );
   try {
-    const languageHits = await searchAndStore({
+    const {languageHits, isSourceFailed} = await searchAndStore({
       client,
       searchQuery: {...searchQuery, languageCodes},
       candidateCredentials,
       readNowMs,
     });
+    if (isSourceFailed) {
+      await writeSearchCacheEntries(searchCachePartsList, nowMs, {
+        isSearchFailed: true,
+      });
+    }
     if (languageHits === null) {
       return [];
     }
-    await writeSearchCacheEntries(
-      lockedSearches.map(({searchCacheParts}) => searchCacheParts),
-      nowMs,
-    );
+    if (isQueryResolved(searchQuery)) {
+      await writeSearchCacheEntries(searchCachePartsList, nowMs);
+    }
     return languageHits;
   } catch (error) {
     logSearchFailure(client.subtitleSource, error, 'Live search failed.');
@@ -344,7 +319,10 @@ async function searchWithCredentials({
 }) {
   for (const credential of candidateCredentials) {
     try {
-      return await client.searchSubtitles(searchQuery, credential);
+      return {
+        searchHits: await client.searchSubtitles(searchQuery, credential),
+        isSourceFailed: false,
+      };
     } catch (error) {
       const isCredentialRejected = await recordSubtitleSourceFailure({
         client,
@@ -355,8 +333,11 @@ async function searchWithCredentials({
         continue;
       }
       logSearchFailure(client.subtitleSource, error, 'Source search failed.');
-      return null;
+      return {
+        searchHits: null,
+        isSourceFailed: !(error instanceof SourceRateLimitError),
+      };
     }
   }
-  return null;
+  return {searchHits: null, isSourceFailed: false};
 }
