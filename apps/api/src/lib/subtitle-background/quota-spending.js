@@ -1,7 +1,10 @@
 import {delay, isNil, partition, sumBy} from 'es-toolkit';
 import {CredentialStatus} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
-import {isListImprovementOn} from '@repo/shared/lib/list-improvement-switch.js';
+import {
+  hasListImprovementSwitch,
+  isListImprovementOn,
+} from '@repo/shared/lib/list-improvement-switch.js';
 import {config} from '../../config/index.js';
 import {createLogger} from '../logger.js';
 import {userConfigCache} from '../user-config-cache.js';
@@ -61,6 +64,32 @@ export function createListImprovementCheck({userConfigId, subtitleSource}) {
       subtitleSource,
     });
   };
+}
+
+export function createBackgroundSpendCheck({
+  client,
+  cachedUserConfig,
+  credentials,
+  signal,
+}) {
+  const {subtitleSource} = client;
+  const userCredentials = credentials.filter(Boolean);
+  const spendChecks = [
+    ...(hasListImprovementSwitch(subtitleSource)
+      ? [
+          createListImprovementCheck({
+            userConfigId: cachedUserConfig.userConfigId,
+            subtitleSource,
+          }),
+        ]
+      : []),
+    ...(client.readQuota &&
+    client.canUseSharedCredential !== true &&
+    userCredentials.length > 0
+      ? [createQuotaShareCheck({client, credentials: userCredentials, signal})]
+      : []),
+  ];
+  return spendChecks.length > 0 ? combineSpendChecks(spendChecks) : undefined;
 }
 
 export function combineSpendChecks(spendChecks) {

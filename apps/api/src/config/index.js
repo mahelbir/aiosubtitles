@@ -92,6 +92,8 @@ export const config = deepFreeze({
   subtitleCandidateStoreTtl: env.SUBTITLE_CANDIDATE_STORE_TTL,
   subtitleFileStoreTtl: env.SUBTITLE_FILE_STORE_TTL,
   subtitleFileStoreSizeMax: env.SUBTITLE_FILE_STORE_SIZE_MAX,
+  subtitleSyncHoldDeadline: env.SUBTITLE_SYNC_HOLD_DEADLINE,
+  subtitleSyncConcurrency: env.SUBTITLE_SYNC_CONCURRENCY,
   userConfigCacheTtl: env.USER_CONFIG_CACHE_TTL,
   userConfigSessionTtl: env.USER_CONFIG_SESSION_TTL,
 });

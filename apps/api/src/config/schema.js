@@ -13,6 +13,9 @@ const ADDRESS_LIST_MESSAGE =
 const BUNDLED_DB_HOST = 'network-alias-postgres';
 const SUBTITLE_SEARCH_DEADLINE_MIN = 1000;
 const SUBTITLE_SEARCH_DEADLINE_MAX = 9000;
+const SUBTITLE_SYNC_HOLD_DEADLINE_MIN = 1000;
+const SUBTITLE_SYNC_HOLD_DEADLINE_MAX = 14000;
+const SUBTITLE_SYNC_CONCURRENCY_MAX = 16;
 
 const BYTE_SIZE_PATTERN = /^\d+(?:(?:\.\d+)?\s*(?:b|kb|mb|gb|tb|pb))?$/i;
 
@@ -175,6 +178,15 @@ export function getEnvSchema({appPath}) {
     SUBTITLE_CANDIDATE_STORE_TTL: positiveIntField.default(2592000),
     SUBTITLE_FILE_STORE_TTL: positiveIntField.default(2592000),
     SUBTITLE_FILE_STORE_SIZE_MAX: byteSizeField.prefault('1gb'),
+    SUBTITLE_SYNC_HOLD_DEADLINE: z.coerce
+      .number()
+      .int()
+      .min(SUBTITLE_SYNC_HOLD_DEADLINE_MIN)
+      .max(SUBTITLE_SYNC_HOLD_DEADLINE_MAX)
+      .default(12500),
+    SUBTITLE_SYNC_CONCURRENCY: positiveIntField
+      .max(SUBTITLE_SYNC_CONCURRENCY_MAX)
+      .default(2),
     USER_CONFIG_CACHE_TTL: ttlField.default(60),
     USER_CONFIG_SESSION_TTL: positiveIntField.default(1800),
   });

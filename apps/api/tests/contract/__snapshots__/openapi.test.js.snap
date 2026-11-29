@@ -259,6 +259,68 @@ exports[`OpenAPI document > matches the recorded contract 1`] = `
         ],
       },
     },
+    "/addon/{userConfigId}/subtitle-sync-files/{videoId}/{urlCode}/{referenceUrlCode}.{fileExtension}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userConfigId",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "path",
+            "name": "videoId",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "pattern": "^(tt\\d+(:\\d+){0,2}|(kitsu|mal|anilist|anidb):\\d+(:\\d+)?)$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "path",
+            "name": "urlCode",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\da-f]{64}$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "path",
+            "name": "referenceUrlCode",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\da-f]{64}$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "path",
+            "name": "fileExtension",
+            "required": true,
+            "schema": {
+              "enum": [
+                "srt",
+                "ass",
+              ],
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+          },
+        },
+        "tags": [
+          "default",
+        ],
+      },
+    },
     "/addon/{userConfigId}/subtitles/{type}/{videoId}.json": {
       "get": {
         "parameters": [

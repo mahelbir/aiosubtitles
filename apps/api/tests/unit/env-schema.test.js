@@ -190,8 +190,33 @@ describe('the subtitle service keys', () => {
       SUBTITLE_CANDIDATE_STORE_TTL: 2592000,
       SUBTITLE_FILE_STORE_TTL: 2592000,
       SUBTITLE_FILE_STORE_SIZE_MAX: 1073741824,
+      SUBTITLE_SYNC_HOLD_DEADLINE: 12500,
+      SUBTITLE_SYNC_CONCURRENCY: 2,
       USER_CONFIG_CACHE_TTL: 60,
       USER_CONFIG_SESSION_TTL: 1800,
+    });
+  });
+
+  it.each([
+    ['SUBTITLE_SYNC_HOLD_DEADLINE', '999'],
+    ['SUBTITLE_SYNC_HOLD_DEADLINE', '14001'],
+    ['SUBTITLE_SYNC_HOLD_DEADLINE', '2500.5'],
+    ['SUBTITLE_SYNC_CONCURRENCY', '0'],
+    ['SUBTITLE_SYNC_CONCURRENCY', '17'],
+  ])('refuse %s=%s, so the boot fails', (envKey, envValue) => {
+    const {success, error} = parseEnv({[envKey]: envValue});
+    expect(success).toBe(false);
+    expect(error.issues.map(issue => issue.path)).toEqual([[envKey]]);
+  });
+
+  it.each([
+    ['SUBTITLE_SYNC_HOLD_DEADLINE', '1000', 1000],
+    ['SUBTITLE_SYNC_HOLD_DEADLINE', '14000', 14000],
+    ['SUBTITLE_SYNC_CONCURRENCY', '1', 1],
+    ['SUBTITLE_SYNC_CONCURRENCY', '16', 16],
+  ])('take %s=%s at an end of its range', (envKey, envValue, parsedValue) => {
+    expect(parseEnv({[envKey]: envValue}).data).toMatchObject({
+      [envKey]: parsedValue,
     });
   });
 
@@ -335,6 +360,8 @@ describe('the subtitle service keys', () => {
         'subtitleCandidateStoreTtl',
         'subtitleFileStoreTtl',
         'subtitleFileStoreSizeMax',
+        'subtitleSyncHoldDeadline',
+        'subtitleSyncConcurrency',
         'userConfigCacheTtl',
         'userConfigSessionTtl',
       ]),
@@ -351,6 +378,8 @@ describe('the subtitle service keys', () => {
       SUBTITLE_CANDIDATE_STORE_TTL: '1009',
       SUBTITLE_FILE_STORE_TTL: '1007',
       SUBTITLE_FILE_STORE_SIZE_MAX: '1008',
+      SUBTITLE_SYNC_HOLD_DEADLINE: '1010',
+      SUBTITLE_SYNC_CONCURRENCY: '11',
       USER_CONFIG_CACHE_TTL: '1004',
       USER_CONFIG_SESSION_TTL: '1005',
     };
@@ -378,6 +407,8 @@ describe('the subtitle service keys', () => {
         subtitleCandidateStoreTtl: 1009,
         subtitleFileStoreTtl: 1007,
         subtitleFileStoreSizeMax: 1008,
+        subtitleSyncHoldDeadline: 1010,
+        subtitleSyncConcurrency: 11,
         userConfigCacheTtl: 1004,
         userConfigSessionTtl: 1005,
       });

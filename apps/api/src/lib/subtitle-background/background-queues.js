@@ -1,4 +1,6 @@
+import {attempt} from 'es-toolkit';
 import PQueue from 'p-queue';
+import {config} from '../../config/index.js';
 import {createLogger} from '../logger.js';
 import {
   SHUTDOWN_DRAIN_WINDOW_MS,
@@ -8,12 +10,40 @@ import {
 
 export const BACKGROUND_QUEUE_SIZE_MAX = 500;
 
+const SUBTITLE_SYNC_VIEWER_PRIORITY = 1;
+
+const SUBTITLE_SYNC_LIST_PRIORITY = 0;
+
 const logger = createLogger('subtitle-background');
 const backgroundQueues = new Map();
 const droppedJobCounts = new Map();
 const waitingJobKeys = new Set();
+let subtitleSyncQueue = null;
 let isStopped = false;
 let jobController = new AbortController();
+
+export async function enqueueSubtitleSyncJob({jobId, isViewerWaiting, runJob}) {
+  const syncQueue = readSubtitleSyncQueue();
+  if (isStopped || syncQueue.size >= BACKGROUND_QUEUE_SIZE_MAX) {
+    return;
+  }
+  try {
+    await syncQueue.add(() => runJob({signal: jobController.signal}), {
+      id: jobId,
+      priority: isViewerWaiting
+        ? SUBTITLE_SYNC_VIEWER_PRIORITY
+        : SUBTITLE_SYNC_LIST_PRIORITY,
+    });
+  } catch (error) {
+    logger.warn({errorName: error?.name}, 'Subtitle sync job failed.');
+  }
+}
+
+export function raiseSubtitleSyncPriority(jobId) {
+  attempt(() =>
+    subtitleSyncQueue?.setPriority(jobId, SUBTITLE_SYNC_VIEWER_PRIORITY),
+  );
+}
 
 export function enqueueBackgroundJob({subtitleSource, jobKey, runJob}) {
   if (isStopped || (jobKey && waitingJobKeys.has(jobKey))) {
@@ -90,7 +120,7 @@ async function waitWithin(work, windowMs) {
 }
 
 function abortBackgroundJobs() {
-  for (const backgroundQueue of backgroundQueues.values()) {
+  for (const backgroundQueue of listQueues()) {
     backgroundQueue.clear();
   }
   waitingJobKeys.clear();
@@ -108,18 +138,29 @@ function readBackgroundQueue(subtitleSource) {
   return backgroundQueues.get(subtitleSource);
 }
 
+function readSubtitleSyncQueue() {
+  subtitleSyncQueue ??= new PQueue({
+    concurrency: config.subtitleSyncConcurrency,
+  });
+  return subtitleSyncQueue;
+}
+
+function listQueues() {
+  return subtitleSyncQueue
+    ? [...backgroundQueues.values(), subtitleSyncQueue]
+    : [...backgroundQueues.values()];
+}
+
 async function waitForIdleQueues() {
   while (hasQueuedWork()) {
     await Promise.all(
-      [...backgroundQueues.values()].map(backgroundQueue =>
-        backgroundQueue.onIdle(),
-      ),
+      listQueues().map(backgroundQueue => backgroundQueue.onIdle()),
     );
   }
 }
 
 function hasQueuedWork() {
-  return [...backgroundQueues.values()].some(
+  return listQueues().some(
     backgroundQueue => backgroundQueue.size > 0 || backgroundQueue.pending > 0,
   );
 }

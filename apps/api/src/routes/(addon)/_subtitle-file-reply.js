@@ -5,6 +5,7 @@ import {renderSubtitleFile} from '@repo/subtitle-core/file-format/render-subtitl
 import {config} from '../../config/index.js';
 import {RATE_LIMIT_HEADER_VALUE, RateLimitKey} from '../../lib/rate-limit.js';
 import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
+import {renderSyncedSubtitleFile} from '../../lib/subtitle-sync/render-synced-subtitle.js';
 import {readCachedUserConfig} from './_cached-user-config.js';
 
 const SUBTITLE_CONTENT_TYPES = Object.freeze({
@@ -13,6 +14,8 @@ const SUBTITLE_CONTENT_TYPES = Object.freeze({
 });
 
 const FILE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
+const SYNCED_FILE_CACHE_CONTROL = 'no-cache';
 
 const UNCACHED_CACHE_CONTROL = 'no-store';
 
@@ -48,6 +51,17 @@ export function toSubtitleFileRouteConfig() {
 export function writeSubtitleFile(reply, {parsedSubtitle, fileExtension}) {
   writeFileHeaders(reply, {fileExtension, cacheControl: FILE_CACHE_CONTROL});
   return renderSubtitleFile({parsedSubtitle, fileExtension});
+}
+
+export function writeSyncedSubtitleFile(
+  reply,
+  {parsedSubtitle, fileExtension, syncMap},
+) {
+  writeFileHeaders(reply, {
+    fileExtension,
+    cacheControl: SYNCED_FILE_CACHE_CONTROL,
+  });
+  return renderSyncedSubtitleFile({parsedSubtitle, fileExtension, syncMap});
 }
 
 export function writeMessageText(reply, messageText) {
