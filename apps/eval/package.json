@@ -9,13 +9,13 @@
     "@repo/shared": "workspace:*",
     "@repo/subtitle-core": "workspace:*",
     "@repo/tooling": "workspace:*",
-    "enum-plus": "^3.4.1",
+    "enum-plus": "^3.4.2",
     "es-toolkit": "^1.53.2",
     "melperjs": "^17.4.0"
   },
   "devDependencies": {
     "@aiostreams/release-parser": "^1.0.1",
-    "@ctrl/video-filename-parser": "^5.13.1",
+    "@ctrl/video-filename-parser": "^5.14.4",
     "parsium-media": "^1.1.0",
     "yaml": "^2.9.1"
   }

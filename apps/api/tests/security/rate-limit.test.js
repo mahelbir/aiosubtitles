@@ -1320,7 +1320,7 @@ describe('a limiter a handler drives itself', () => {
     expect(lost).toEqual([
       StatusCodes.UNAUTHORIZED,
       StatusCodes.UNAUTHORIZED,
-      StatusCodes.UNAUTHORIZED,
+      LIMITED,
       LIMITED,
     ]);
   });
