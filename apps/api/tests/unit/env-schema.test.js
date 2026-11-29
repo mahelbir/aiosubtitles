@@ -188,9 +188,33 @@ describe('the subtitle service keys', () => {
       SUBTITLE_BACKGROUND_RATE_SHARE: 0.5,
       SUBTITLE_BACKGROUND_QUOTA_SHARE: 0.5,
       SUBTITLE_BACKGROUND_CANDIDATE_MAX: 3,
+      SUBTITLE_FILE_STORE_TTL: 2592000,
+      SUBTITLE_FILE_STORE_SIZE_MAX: 1073741824,
       USER_CONFIG_CACHE_TTL: 60,
       USER_CONFIG_SESSION_TTL: 1800,
     });
+  });
+
+  it.each([
+    ['512mb', 536870912],
+    ['2GB', 2147483648],
+    ['1.5kb', 1536],
+    ['4096', 4096],
+  ])('read a file store size cap of %s as %i bytes', (sizeText, sizeBytes) => {
+    expect(
+      parseEnv({SUBTITLE_FILE_STORE_SIZE_MAX: sizeText}).data,
+    ).toMatchObject({SUBTITLE_FILE_STORE_SIZE_MAX: sizeBytes});
+  });
+
+  it.each([
+    ['SUBTITLE_FILE_STORE_SIZE_MAX', '0'],
+    ['SUBTITLE_FILE_STORE_SIZE_MAX', '1k'],
+    ['SUBTITLE_FILE_STORE_SIZE_MAX', 'lots'],
+    ['SUBTITLE_FILE_STORE_TTL', '0'],
+  ])('refuse %s set to %s, so the boot fails', (envKey, envValue) => {
+    const {success, error} = parseEnv({[envKey]: envValue});
+    expect(success).toBe(false);
+    expect(error.issues.map(issue => issue.path)).toEqual([[envKey]]);
   });
 
   it.each(['9001', '999'])(
@@ -284,6 +308,8 @@ describe('the subtitle service keys', () => {
         'subtitleBackgroundRateShare',
         'subtitleBackgroundQuotaShare',
         'subtitleBackgroundCandidateMax',
+        'subtitleFileStoreTtl',
+        'subtitleFileStoreSizeMax',
         'userConfigCacheTtl',
         'userConfigSessionTtl',
       ]),
@@ -298,6 +324,8 @@ describe('the subtitle service keys', () => {
       SUBTITLE_BACKGROUND_RATE_SHARE: '0.11',
       SUBTITLE_BACKGROUND_QUOTA_SHARE: '0.12',
       SUBTITLE_BACKGROUND_CANDIDATE_MAX: '1006',
+      SUBTITLE_FILE_STORE_TTL: '1007',
+      SUBTITLE_FILE_STORE_SIZE_MAX: '1008',
       USER_CONFIG_CACHE_TTL: '1004',
       USER_CONFIG_SESSION_TTL: '1005',
     };
@@ -323,6 +351,8 @@ describe('the subtitle service keys', () => {
         subtitleBackgroundRateShare: 0.11,
         subtitleBackgroundQuotaShare: 0.12,
         subtitleBackgroundCandidateMax: 1006,
+        subtitleFileStoreTtl: 1007,
+        subtitleFileStoreSizeMax: 1008,
         userConfigCacheTtl: 1004,
         userConfigSessionTtl: 1005,
       });

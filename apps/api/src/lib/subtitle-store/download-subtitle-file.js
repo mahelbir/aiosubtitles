@@ -43,6 +43,7 @@ import {
   isServableSubtitleFile,
   storeSubtitleFile,
 } from './store-subtitle-file.js';
+import {recordSubtitleFileUse} from './subtitle-file-use.js';
 
 const DOWNLOAD_FAILED = Object.freeze({
   subtitleMessage: SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED,
@@ -82,6 +83,7 @@ export async function readStoredSubtitleFile({subtitle, videoContext}) {
   if (!isServableSubtitleFile(subtitleFile)) {
     return DOWNLOAD_FAILED;
   }
+  void recordSubtitleFileUse([storedSubtitle.id]);
   return {
     parsedSubtitle: parseStoredSubtitleFile({
       subtitleFile,

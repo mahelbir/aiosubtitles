@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import bytes from 'bytes';
 import {attempt, trimEnd} from 'es-toolkit';
 import {splitTrim} from 'melperjs';
 import proxyAddr from 'proxy-addr';
@@ -13,9 +14,17 @@ const BUNDLED_DB_HOST = 'network-alias-postgres';
 const SUBTITLE_SEARCH_DEADLINE_MIN = 1000;
 const SUBTITLE_SEARCH_DEADLINE_MAX = 9000;
 
+const BYTE_SIZE_PATTERN = /^\d+(?:\.\d+)?\s*(?:b|kb|mb|gb|tb|pb)?$/i;
+
 const ttlField = z.coerce.number().int().nonnegative();
 const positiveIntField = z.coerce.number().int().positive();
 const shareField = z.coerce.number().min(0).max(1);
+const byteSizeField = z
+  .string()
+  .trim()
+  .regex(BYTE_SIZE_PATTERN, 'Must be a size such as 512mb or 1gb')
+  .transform(sizeText => bytes.parse(sizeText))
+  .pipe(positiveIntField);
 
 const rateLimitPenaltyField = z.preprocess(
   value => value?.trim() || undefined,
@@ -166,6 +175,8 @@ export function getEnvSchema({appPath}) {
     SUBTITLE_BACKGROUND_RATE_SHARE: shareField.default(0.5),
     SUBTITLE_BACKGROUND_QUOTA_SHARE: shareField.default(0.5),
     SUBTITLE_BACKGROUND_CANDIDATE_MAX: positiveIntField.default(3),
+    SUBTITLE_FILE_STORE_TTL: positiveIntField.default(2592000),
+    SUBTITLE_FILE_STORE_SIZE_MAX: byteSizeField.prefault('1gb'),
     USER_CONFIG_CACHE_TTL: ttlField.default(60),
     USER_CONFIG_SESSION_TTL: positiveIntField.default(1800),
   });

@@ -57,13 +57,16 @@ export function applyAssociations() {
   Subtitle.hasOne(SubtitleFile, {
     foreignKey: 'subtitleId',
     as: 'subtitleFile',
+    onDelete: 'CASCADE',
   });
   Subtitle.hasMany(SubtitleAlias, {
     foreignKey: 'subtitleId',
     as: 'subtitleAliases',
+    onDelete: 'CASCADE',
   });
   Subtitle.hasMany(SubtitleHashMatch, {
     foreignKey: 'subtitleId',
     as: 'hashMatches',
+    onDelete: 'CASCADE',
   });
 }

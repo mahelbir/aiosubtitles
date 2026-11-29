@@ -271,6 +271,9 @@ importers:
       background-job:
         specifier: ^2.0.0
         version: 2.0.0
+      bytes:
+        specifier: ^3.1.2
+        version: 3.1.2
       cheerio:
         specifier: ^1.2.0
         version: 1.2.0
@@ -2380,6 +2383,10 @@ packages:
   byline@5.0.0:
     resolution: {integrity: sha512-s6webAy+R4SR8XVuJWt2V2rGvhnrhxN+9S15GNuTK3wKPOXFF6RNc+8ug2XhH+2s4f+uudG4kUVYmYOQWL2g0Q==}
     engines: {node: '>=0.10.0'}
+
+  bytes@3.1.2:
+    resolution: {integrity: sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==}
+    engines: {node: '>= 0.8'}
 
   c8@12.0.0:
     resolution: {integrity: sha512-4zpJvrd1nKWutnnKC2pXkFmb6iM1l+ffN//o1CzlTNwW7GSOs9a1xrLqkC48nU8oEkjmPZLPiwMsIaOvoF4Pqg==}
@@ -7293,6 +7300,8 @@ snapshots:
       run-applescript: 7.1.0
 
   byline@5.0.0: {}
+
+  bytes@3.1.2: {}
 
   c8@12.0.0:
     dependencies:

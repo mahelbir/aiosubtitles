@@ -90,6 +90,8 @@ export const config = deepFreeze({
   subtitleBackgroundRateShare: env.SUBTITLE_BACKGROUND_RATE_SHARE,
   subtitleBackgroundQuotaShare: env.SUBTITLE_BACKGROUND_QUOTA_SHARE,
   subtitleBackgroundCandidateMax: env.SUBTITLE_BACKGROUND_CANDIDATE_MAX,
+  subtitleFileStoreTtl: env.SUBTITLE_FILE_STORE_TTL,
+  subtitleFileStoreSizeMax: env.SUBTITLE_FILE_STORE_SIZE_MAX,
   userConfigCacheTtl: env.USER_CONFIG_CACHE_TTL,
   userConfigSessionTtl: env.USER_CONFIG_SESSION_TTL,
 });

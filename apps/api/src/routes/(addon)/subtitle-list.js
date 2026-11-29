@@ -1,4 +1,4 @@
-import {noop} from 'es-toolkit';
+import {compact, noop} from 'es-toolkit';
 import {z} from 'zod';
 import {StatusCodes} from 'http-status-codes';
 import {config} from '../../config/index.js';
@@ -21,6 +21,7 @@ import {
   readCandidateCues,
   readVideoCandidates,
 } from '../../lib/subtitle-store/read-video-candidates.js';
+import {recordSubtitleFileUse} from '../../lib/subtitle-store/subtitle-file-use.js';
 import {getRequestBaseUrl} from '../_request-base-url.js';
 import {getSubtitleSourceRegistry} from '../_subtitle-source-registry.js';
 import {getVideoCatalog} from '../_video-catalog.js';
@@ -168,6 +169,9 @@ export default async function (fastify, opts) {
           videoContext,
           scopedUrlCodes,
         });
+        void recordSubtitleFileUse(
+          compact(videoCandidates.map(({fileSubtitleId}) => fileSubtitleId)),
+        );
         const candidates = await collectVideoCandidates({
           cachedUserConfig,
           videoContext,

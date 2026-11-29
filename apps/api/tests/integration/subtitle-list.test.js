@@ -63,6 +63,7 @@ import {makeSubtitleSourceHit} from '../helpers/subtitle-source-factories.js';
 import {makeSwitchStatesOnly} from '../helpers/user-config-factories.js';
 
 const MOVIE_ID = 'tt0133093';
+const STALE_FILE_USE_AGE_MS = 2 * 86400000;
 const SERIES_IMDB_ID = 'tt0944947';
 const ANIME_IMDB_ID = 'tt2560140';
 const KITSU_ID = '7442';
@@ -668,6 +669,33 @@ describe('the subtitle list route', () => {
     const subtitles = await getSubtitleList({userConfigId: userConfig.id});
 
     expect(listUrlCodes(subtitles).toSorted()).toEqual(urlCodes.toSorted());
+  });
+
+  it('records the use of every stored file of the video it lists', async () => {
+    const {userConfig} = await createListUserConfig();
+    const urlCodes = await storeHits(MOVIE_ID, [
+      makeHit(),
+      makeV3Hit({releaseNames: ['The.Matrix.1999.720p.WEB-DL-BBB']}),
+    ]);
+    await storeFile(urlCodes[0], TURKISH_SRT);
+    await storeFile(urlCodes[1], OTHER_TURKISH_SRT);
+    const staleUseMs = Date.now() - STALE_FILE_USE_AGE_MS;
+    await SubtitleFile.update(
+      {fileLastUsedAt: new Date(staleUseMs)},
+      {where: {}},
+    );
+
+    await getSubtitleList({userConfigId: userConfig.id});
+
+    await vi.waitFor(async () => {
+      const subtitleFiles = await SubtitleFile.findAll({
+        attributes: ['fileLastUsedAt'],
+        raw: true,
+      });
+      expect(
+        subtitleFiles.map(({fileLastUsedAt}) => fileLastUsedAt > staleUseMs),
+      ).toEqual([true, true]);
+    });
   });
 
   it('ranks a hit whose site cue shape misses the catalog runtime last', async () => {

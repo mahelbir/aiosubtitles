@@ -1,14 +1,32 @@
 import {describe, expect, it} from 'vitest';
-import {QueryTypes, UniqueConstraintError, ValidationError} from 'sequelize';
+import {
+  ForeignKeyConstraintError,
+  QueryTypes,
+  UniqueConstraintError,
+  ValidationError,
+} from 'sequelize';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
+import {SubtitleFileFormat} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {sequelize} from '../../src/db/index.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
+import {
+  SubtitleFile,
+  SubtitleFileOrigin,
+} from '../../src/db/models/subtitle-file.js';
 import {SubtitleReferenceComparison} from '../../src/db/models/subtitle-reference-comparison.js';
 import {UserConfig} from '../../src/db/models/user-config.js';
 import {UserConfigCredential} from '../../src/db/models/user-config-credential.js';
 import {VideoVariant} from '../../src/db/models/video-variant.js';
-import {createSubtitle, createUserConfig} from '../helpers/factories.js';
+import {
+  createReferenceComparison,
+  createSubtitle,
+  createSubtitleFile,
+  createSubtitleLinks,
+  createUserConfig,
+  createVideoCandidate,
+} from '../helpers/factories.js';
+import {countSubtitleDependents} from '../helpers/subtitle-dependents.js';
 import {
   insertLegacyRow,
   roundTripMigration,
@@ -293,6 +311,110 @@ describe('the list improvement switch migration', () => {
       'Refusing to roll back: 1 row(s) hold a list improvement switch state.',
     );
     expect(await hasSwitchColumn()).toBe(true);
+  });
+});
+
+describe('the subtitle file last use migration', () => {
+  const MIGRATION_NAME = 'add-subtitle-file-last-used-at';
+
+  async function hasLastUsedColumn() {
+    const columns = await sequelize
+      .getQueryInterface()
+      .describeTable('subtitle_files');
+    return 'file_last_used_at' in columns;
+  }
+
+  it('drops the column on the way down and adds it again on the way up', async () => {
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      expect(await hasLastUsedColumn()).toBe(false);
+    });
+
+    expect(await hasLastUsedColumn()).toBe(true);
+  });
+
+  it('dates the last use of a file stored before it at its fetch', async () => {
+    const fileFetchedAt = new Date('2026-10-01T08:00:00.000Z');
+    const subtitle = await createSubtitle();
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      await insertLegacyRow('subtitle_files', {
+        subtitleId: subtitle.id,
+        fileContent: Buffer.from('legacy-file-content'),
+        fileFormat: SubtitleFileFormat.SRT,
+        fileEncoding: 'utf-8',
+        fileSizeBytes: 19,
+        contentKey: 'c'.repeat(64),
+        fileFetchedAt,
+        fileOrigin: SubtitleFileOrigin.DIRECT,
+        cueCount: 1,
+        lastCueEndMs: 3000,
+        isFileValid: true,
+      });
+    });
+
+    const subtitleFile = await SubtitleFile.findByPk(subtitle.id, {
+      attributes: ['fileLastUsedAt'],
+    });
+    expect(subtitleFile.fileLastUsedAt).toEqual(fileFetchedAt);
+  });
+
+  it('refuses to roll back while a file records a use after its fetch', async () => {
+    const subtitle = await createSubtitle();
+    const {fileFetchedAt} = await createSubtitleFile(subtitle);
+    await createSubtitleFile(await createSubtitle(), {
+      fileLastUsedAt: new Date(fileFetchedAt.getTime() + HOUR_IN_MS),
+    });
+
+    await expect(
+      withMigrationRolledBack(MIGRATION_NAME, async () => {}),
+    ).rejects.toThrow(
+      'Refusing to roll back: 1 row(s) record a use after their fetch.',
+    );
+    expect(await hasLastUsedColumn()).toBe(true);
+  });
+});
+
+describe('the subtitle delete cascade migration', () => {
+  const MIGRATION_NAME = 'cascade-subtitle-deletes';
+
+  async function createSubtitleWithDependents() {
+    const [subtitle, otherSubtitle] = await Promise.all([
+      createSubtitle(),
+      createSubtitle(),
+    ]);
+    await Promise.all([
+      createSubtitleFile(subtitle),
+      createVideoCandidate(subtitle),
+      createSubtitleLinks(subtitle),
+      createReferenceComparison(subtitle, otherSubtitle),
+      createReferenceComparison(otherSubtitle, subtitle),
+    ]);
+    return {subtitle, otherSubtitle};
+  }
+
+  it('deletes every row hanging on a deleted subtitle and keeps the other subtitle', async () => {
+    const {subtitle, otherSubtitle} = await createSubtitleWithDependents();
+
+    await Subtitle.destroy({where: {id: subtitle.id}});
+
+    expect(await countSubtitleDependents(subtitle.id)).toEqual({
+      fileCount: 0,
+      candidateCount: 0,
+      aliasCount: 0,
+      hashMatchCount: 0,
+      bindingCount: 0,
+      comparisonCount: 0,
+    });
+    expect(await Subtitle.count({where: {id: otherSubtitle.id}})).toBe(1);
+  });
+
+  it('refuses to delete a subtitle with dependents on the way down', async () => {
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      const {subtitle} = await createSubtitleWithDependents();
+
+      await expect(
+        Subtitle.destroy({where: {id: subtitle.id}}),
+      ).rejects.toBeInstanceOf(ForeignKeyConstraintError);
+    });
   });
 });
 

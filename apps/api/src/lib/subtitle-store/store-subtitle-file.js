@@ -34,6 +34,7 @@ export async function buildSubtitleFileRow({
     expectedLanguageCode,
     fallbackFrameRate,
   });
+  const fileFetchedAt = new Date();
   return {
     parsedSubtitle,
     fileFacts,
@@ -44,7 +45,8 @@ export async function buildSubtitleFileRow({
       fileEncoding,
       fileSizeBytes: fileBytes.length,
       contentKey: fileFacts.contentKey,
-      fileFetchedAt: new Date(),
+      fileFetchedAt,
+      fileLastUsedAt: fileFetchedAt,
       fileOrigin,
       detectedLanguageCode: fileFacts.detectedLanguageCode,
       cueCount: fileFacts.cueCount,

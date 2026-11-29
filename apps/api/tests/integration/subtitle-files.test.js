@@ -453,6 +453,37 @@ describe('the subtitle file route', () => {
     expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
   });
 
+  it('records the use of a stored file it serves', async () => {
+    const {userConfig} = await createUserConfig();
+    const {urlCode} = await storeHit(MOVIE_ID);
+    yifyClient.downloadSubtitle.mockResolvedValue(toDownload(MOVIE_SRT));
+    await getSubtitleFile({
+      userConfigId: userConfig.id,
+      videoId: MOVIE_ID,
+      urlCode,
+    });
+    const subtitle = await findSubtitleByUrlCode(urlCode);
+    const staleUseMs = Date.now() - 2 * DAY_MS;
+    await SubtitleFile.update(
+      {fileLastUsedAt: new Date(staleUseMs)},
+      {where: {subtitleId: subtitle.id}},
+    );
+
+    const storedResponse = await getSubtitleFile({
+      userConfigId: userConfig.id,
+      videoId: MOVIE_ID,
+      urlCode,
+    });
+
+    expectFile(storedResponse, {body: MOVIE_SRT});
+    await vi.waitFor(async () => {
+      const {fileLastUsedAt} = await SubtitleFile.findByPk(subtitle.id, {
+        attributes: ['fileLastUsedAt'],
+      });
+      expect(fileLastUsedAt.getTime()).toBeGreaterThan(staleUseMs);
+    });
+  });
+
   it('renders an ASS source as SRT for a .srt url and keeps ASS for .ass', async () => {
     const {userConfig} = await createUserConfig();
     const {urlCode} = await storeHit(MOVIE_ID, {

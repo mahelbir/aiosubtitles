@@ -1,0 +1,194 @@
+import {describe, expect, it} from 'vitest';
+import {SubtitleFile} from '../../src/db/models/subtitle-file.js';
+import {SubtitleReferenceComparison} from '../../src/db/models/subtitle-reference-comparison.js';
+import {SubtitleVideoCandidate} from '../../src/db/models/subtitle-video-candidate.js';
+import {Subtitle} from '../../src/db/models/subtitle.js';
+import {expireSubtitleStore} from '../../src/lib/subtitle-store/expire-subtitle-store.js';
+import {
+  createReferenceComparison,
+  createSubtitle,
+  createSubtitleFile,
+  createSubtitleLinks,
+  createVideoCandidate,
+} from '../helpers/factories.js';
+import {countSubtitleDependents} from '../helpers/subtitle-dependents.js';
+
+const DAY_MS = 86400000;
+const NOW = new Date('2026-11-29T12:00:00.000Z');
+const STORE_TTL = 30 * 86400;
+const UNCAPPED_STORE_SIZE = Number.MAX_SAFE_INTEGER;
+const CANDIDATE_BATCH_OVERFLOW_COUNT = 1001;
+
+const daysAgo = dayCount => new Date(NOW.getTime() - dayCount * DAY_MS);
+
+function expire(options = {}) {
+  return expireSubtitleStore({
+    now: NOW,
+    videoCandidateTtl: STORE_TTL,
+    subtitleFileTtl: STORE_TTL,
+    subtitleFileStoreSizeMax: UNCAPPED_STORE_SIZE,
+    ...options,
+  });
+}
+
+async function readCandidateVideoIds() {
+  const candidates = await SubtitleVideoCandidate.findAll({
+    attributes: ['videoId'],
+    raw: true,
+  });
+  return candidates.map(({videoId}) => videoId).toSorted();
+}
+
+async function readFileSubtitleIds() {
+  const subtitleFiles = await SubtitleFile.findAll({
+    attributes: ['subtitleId'],
+    raw: true,
+  });
+  return subtitleFiles.map(({subtitleId}) => subtitleId).toSorted();
+}
+
+async function readComparisonPairs() {
+  const comparisons = await SubtitleReferenceComparison.findAll({
+    attributes: ['candidateSubtitleId', 'referenceSubtitleId'],
+    raw: true,
+  });
+  return comparisons.map(
+    ({candidateSubtitleId, referenceSubtitleId}) =>
+      `${candidateSubtitleId}>${referenceSubtitleId}`,
+  );
+}
+
+async function readSubtitleIds() {
+  const subtitles = await Subtitle.findAll({attributes: ['id'], raw: true});
+  return subtitles.map(({id}) => id).toSorted();
+}
+
+async function createUsedFiles(lastUseDayCounts) {
+  return Promise.all(
+    lastUseDayCounts.map(async dayCount => {
+      const subtitle = await createSubtitle();
+      const subtitleFile = await createSubtitleFile(subtitle, {
+        fileLastUsedAt: daysAgo(dayCount),
+      });
+      return {subtitle, storedBytes: subtitleFile.fileContent.length};
+    }),
+  );
+}
+
+describe('the subtitle store expiry', () => {
+  it('deletes a candidate no search has seen for the candidate TTL and keeps a newer one', async () => {
+    const subtitle = await createSubtitle();
+    await createVideoCandidate(subtitle, {
+      videoId: 'tt0000031',
+      candidateLastSeenAt: daysAgo(31),
+    });
+    await createVideoCandidate(subtitle, {
+      videoId: 'tt0000029',
+      candidateLastSeenAt: daysAgo(29),
+    });
+
+    await expire();
+
+    expect(await readCandidateVideoIds()).toEqual(['tt0000029']);
+  });
+
+  it('deletes every expired candidate, past one batch', async () => {
+    const subtitle = await createSubtitle();
+    await SubtitleVideoCandidate.bulkCreate(
+      Array.from({length: CANDIDATE_BATCH_OVERFLOW_COUNT}, (_, index) => ({
+        videoId: `tt${String(index).padStart(7, '0')}`,
+        subtitleId: subtitle.id,
+        candidateFirstSeenAt: daysAgo(40),
+        candidateLastSeenAt: daysAgo(31),
+      })),
+    );
+
+    await expire();
+
+    expect(await SubtitleVideoCandidate.count()).toBe(0);
+  });
+
+  it('deletes a file unused for the file TTL with every comparison drawn from it', async () => {
+    const [{subtitle: unusedSubtitle}, {subtitle: usedSubtitle}] =
+      await createUsedFiles([31, 29]);
+    const referenceSubtitle = await createSubtitle();
+    await Promise.all([
+      createReferenceComparison(unusedSubtitle, usedSubtitle),
+      createReferenceComparison(usedSubtitle, unusedSubtitle),
+      createReferenceComparison(usedSubtitle, referenceSubtitle),
+    ]);
+
+    await expire();
+
+    expect(await readFileSubtitleIds()).toEqual([usedSubtitle.id]);
+    expect(await readComparisonPairs()).toEqual([
+      `${usedSubtitle.id}>${referenceSubtitle.id}`,
+    ]);
+  });
+
+  it('deletes the least recently used files until the store fits its size cap', async () => {
+    const [oldest, middle, newest] = await createUsedFiles([3, 2, 1]);
+    await createReferenceComparison(oldest.subtitle, newest.subtitle);
+
+    await expire({
+      subtitleFileStoreSizeMax: middle.storedBytes + newest.storedBytes,
+    });
+
+    expect(await readFileSubtitleIds()).toEqual(
+      [middle.subtitle.id, newest.subtitle.id].toSorted(),
+    );
+    expect(await readComparisonPairs()).toEqual([]);
+  });
+
+  it('keeps deleting past one file while the store is still over its size cap', async () => {
+    const [, middle, newest] = await createUsedFiles([3, 2, 1]);
+
+    await expire({
+      subtitleFileStoreSizeMax: middle.storedBytes + newest.storedBytes - 1,
+    });
+
+    expect(await readFileSubtitleIds()).toEqual([newest.subtitle.id]);
+  });
+
+  it('deletes a subtitle left with no candidate and no file once its metadata outlives the candidate TTL, with its links', async () => {
+    const subtitle = await createSubtitle({siteMetadataUpdatedAt: daysAgo(31)});
+    await createSubtitleLinks(subtitle);
+
+    await expire();
+
+    expect(await readSubtitleIds()).toEqual([]);
+    expect(await countSubtitleDependents(subtitle.id)).toMatchObject({
+      aliasCount: 0,
+      hashMatchCount: 0,
+      bindingCount: 0,
+    });
+  });
+
+  it('deletes a subtitle whose last candidate and file expire in the same pass', async () => {
+    const subtitle = await createSubtitle({siteMetadataUpdatedAt: daysAgo(31)});
+    await createVideoCandidate(subtitle, {candidateLastSeenAt: daysAgo(31)});
+    await createSubtitleFile(subtitle, {fileLastUsedAt: daysAgo(31)});
+
+    await expire();
+
+    expect(await readSubtitleIds()).toEqual([]);
+  });
+
+  it('keeps a subtitle that still has a candidate, a file, or metadata newer than the candidate TTL', async () => {
+    const [withCandidate, withFile, recentlySeen] = await Promise.all([
+      createSubtitle({siteMetadataUpdatedAt: daysAgo(31)}),
+      createSubtitle({siteMetadataUpdatedAt: daysAgo(31)}),
+      createSubtitle({siteMetadataUpdatedAt: daysAgo(29)}),
+    ]);
+    await Promise.all([
+      createVideoCandidate(withCandidate, {candidateLastSeenAt: daysAgo(1)}),
+      createSubtitleFile(withFile, {fileLastUsedAt: daysAgo(1)}),
+    ]);
+
+    await expire();
+
+    expect(await readSubtitleIds()).toEqual(
+      [withCandidate.id, withFile.id, recentlySeen.id].toSorted(),
+    );
+  });
+});

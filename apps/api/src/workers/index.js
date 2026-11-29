@@ -1,5 +1,6 @@
 import animeListsRefresh from './anime-lists-refresh.js';
 import subtitleBackgroundWork from './subtitle-background-work.js';
+import subtitleStoreExpiry from './subtitle-store-expiry.js';
 
 export default [
   {
@@ -8,6 +9,10 @@ export default [
   },
   {
     worker: animeListsRefresh,
+    args: [],
+  },
+  {
+    worker: subtitleStoreExpiry,
     args: [],
   },
 ];

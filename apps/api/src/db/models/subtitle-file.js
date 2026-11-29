@@ -76,6 +76,10 @@ SubtitleFile.init(
       type: DataTypes.DATE,
       allowNull: false,
     },
+    fileLastUsedAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+    },
     fileOrigin: {
       type: DataTypes.TEXT,
       allowNull: false,
