@@ -308,7 +308,7 @@ export function createOpensubtitlesClient({
   async function checkApiKey(credential, signal) {
     return opensubtitlesMapping.toApiKeyCheck(
       await requestSubtitleSource({
-        ...opensubtitlesMapping.buildFormatsRequest(credential),
+        ...opensubtitlesMapping.buildApiKeyCheckRequest(credential),
         signal,
       }),
     );

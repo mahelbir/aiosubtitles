@@ -967,13 +967,13 @@ describe('opensubtitlesMapping.toAccountCheck', () => {
   );
 });
 
-describe('opensubtitlesMapping.buildFormatsRequest', () => {
-  it('checks an api key on the formats route and reads its rejections itself', () => {
+describe('opensubtitlesMapping.buildApiKeyCheckRequest', () => {
+  it('checks an api key with a search, which refuses a wrong key, and reads its rejections itself', () => {
     const checkRequest =
-      opensubtitlesMapping.buildFormatsRequest(keyCredential);
+      opensubtitlesMapping.buildApiKeyCheckRequest(keyCredential);
     expect(checkRequest).toMatchObject({
       subtitleSource: SubtitleSource.OPENSUBTITLES,
-      url: `${API_URL}/infos/formats`,
+      url: `${API_URL}/subtitles?imdb_id=133093&languages=en`,
       method: 'GET',
       credentialId: keyCredential.credentialId,
     });

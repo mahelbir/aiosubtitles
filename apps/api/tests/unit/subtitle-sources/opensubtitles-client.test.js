@@ -157,10 +157,6 @@ async function createSiteClient({
     status: StatusCodes.OK,
     body: userBody,
   });
-  fakeSite.answer('/api/v1/infos/formats', {
-    status: StatusCodes.OK,
-    body: {data: {output_formats: ['srt']}},
-  });
   fakeSite.answer('/api/v1/subtitles', {
     status: StatusCodes.OK,
     body: subtitlesBody,
@@ -1096,7 +1092,7 @@ describe('createOpensubtitlesClient quota and checks', () => {
       quotaAllowedCount: null,
       quotaResetAt: null,
     });
-    expect(fakeSite.listSent('/api/v1/infos/formats')).toHaveLength(1);
+    expect(fakeSite.listSent('/api/v1/subtitles')).toHaveLength(1);
   });
 
   it('passes a throttled login on rather than calling the account invalid', async () => {
@@ -1169,11 +1165,12 @@ describe('createOpensubtitlesClient quota and checks', () => {
   it.each([
     [StatusCodes.OK, CredentialStatus.VALID],
     [StatusCodes.UNAUTHORIZED, CredentialStatus.INVALID],
+    [StatusCodes.FORBIDDEN, CredentialStatus.INVALID],
   ])(
     'reads an api key answered with %i as %s',
     async (status, credentialStatus) => {
       const {client, fakeSite} = await createSiteClient();
-      fakeSite.answer('/api/v1/infos/formats', {status, body: {}});
+      fakeSite.answer('/api/v1/subtitles', {status, body: {}});
 
       expect(
         (

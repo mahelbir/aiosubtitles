@@ -1,7 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import {compact} from 'es-toolkit';
 import {describe, expect, it} from 'vitest';
-import {CredentialKind} from '@repo/shared/constants/credential.js';
+import {
+  CredentialKind,
+  CredentialStatus,
+} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {loadLiveSecrets} from '../../scripts/lib/live-secrets.js';
 import {createOpensubtitlesClient} from '../../src/lib/subtitle-sources/opensubtitles/opensubtitles-client.js';
@@ -38,6 +41,21 @@ const searchQuery = makeLiveSearchQuery('tt0133093', ['eng']);
 let firstHit = null;
 
 describe('OpenSubtitles live', () => {
+  it('reads an API key that does not exist as invalid', async testContext => {
+    await runLiveCase(
+      {serviceName, liveNote: 'Bad key check.'},
+      testContext,
+      async () => {
+        const {credentialStatus} = await opensubtitlesClient.checkCredential({
+          credentialId: randomUUID(),
+          credentialKind: CredentialKind.API_KEY,
+          apiKey: 'aiosubtitles-bad-key',
+        });
+        expect(credentialStatus).toBe(CredentialStatus.INVALID);
+      },
+    );
+  });
+
   it('searches tt0133093 in English with the API key', async testContext => {
     await runLiveCase(
       {

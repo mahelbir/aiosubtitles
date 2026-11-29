@@ -37,6 +37,7 @@ import {
 
 export const OPENSUBTITLES_API_URL = 'https://api.opensubtitles.com/api/v1';
 const API_PATH = '/api/v1';
+const API_KEY_CHECK_URL = `${OPENSUBTITLES_API_URL}/subtitles?imdb_id=133093&languages=en`;
 const IMDB_ID_PATTERN = /^tt(\d+)$/i;
 const INVALID_TOKEN_PATTERN = /invalid token/i;
 const INVALID_PATTERN = /invalid/i;
@@ -487,9 +488,9 @@ function toAccountCheck(quota) {
   );
 }
 
-function buildFormatsRequest(credential) {
+function buildApiKeyCheckRequest(credential) {
   return {
-    ...buildRequest(`${OPENSUBTITLES_API_URL}/infos/formats`, {
+    ...buildRequest(API_KEY_CHECK_URL, {
       apiKey: credential.apiKey,
       credentialId: credential.credentialId,
     }),
@@ -523,6 +524,6 @@ export const opensubtitlesMapping = {
   toQuota,
   toCredentialCheck,
   toAccountCheck,
-  buildFormatsRequest,
+  buildApiKeyCheckRequest,
   toApiKeyCheck,
 };
