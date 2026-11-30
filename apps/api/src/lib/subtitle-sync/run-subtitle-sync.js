@@ -251,6 +251,9 @@ async function downloadSyncFile({
   if (syncJob.isViewerWaiting) {
     return downloadViewerSyncFile(fileDownload, signal);
   }
+  if (syncJob.hasWaitingViewer) {
+    return downloadJoinedViewerSyncFile({fileDownload, syncJob, signal});
+  }
   if (
     !isBackgroundDownloadAllowed({
       client,
@@ -276,18 +279,31 @@ async function downloadSyncFile({
             signal: toDownloadSignal(queueSignal),
           }),
   });
+  let isListDownloadSettled = false;
+  const viewerDownload = syncJob.viewerJoin.promise.then(
+    () =>
+      !isListDownloadSettled &&
+      downloadJoinedViewerSyncFile({fileDownload, syncJob, signal}),
+  );
   return Promise.race([
-    listDownload.then(
-      subtitleDownload =>
-        subtitleDownload !== null && isDownloadStored(subtitleDownload),
-    ),
-    syncJob.viewerJoin.promise.then(viewerUserConfig =>
-      downloadViewerSyncFile(
-        {...fileDownload, cachedUserConfig: viewerUserConfig},
-        signal,
-      ),
-    ),
+    listDownload.then(subtitleDownload => {
+      const isStored =
+        subtitleDownload !== null && isDownloadStored(subtitleDownload);
+      if (!isStored && syncJob.hasWaitingViewer) {
+        return viewerDownload;
+      }
+      isListDownloadSettled = true;
+      return isStored;
+    }),
+    viewerDownload,
   ]);
+}
+
+async function downloadJoinedViewerSyncFile({fileDownload, syncJob, signal}) {
+  return downloadViewerSyncFile(
+    {...fileDownload, cachedUserConfig: await syncJob.viewerJoin.promise},
+    signal,
+  );
 }
 
 async function downloadViewerSyncFile(fileDownload, signal) {
