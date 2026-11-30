@@ -2,11 +2,12 @@ import {SubtitleLanguage} from '@repo/shared/constants/subtitle-language.js';
 import {getMain} from '../lib/locators.js';
 import {expectToasts} from '../lib/toasts.js';
 import {
-  callApi,
   expect,
-  getUserConfigPath,
+  getManifestUrlField,
+  getManifestUrlPattern,
   openConfigure,
   openSignedIn,
+  readManifestUrl,
   test,
 } from '../lib/user-configs.js';
 
@@ -40,25 +41,8 @@ function getNuvioInstallLink(page) {
   });
 }
 
-function getManifestUrlField(page) {
-  return getMain(page).getByRole('textbox', {
-    name: 'Addon URL',
-    exact: true,
-  });
-}
-
 function getCopyButton(page) {
   return getMain(page).getByRole('button', {name: 'Copy link', exact: true});
-}
-
-async function readManifestUrl(request, {userConfigId, sessionToken}) {
-  const {manifestUrl} = await callApi(
-    request,
-    'GET',
-    getUserConfigPath(userConfigId),
-    {sessionToken},
-  );
-  return manifestUrl;
 }
 
 test.describe('install', () => {
@@ -93,9 +77,7 @@ test.describe('install', () => {
       );
       const href = await installLink.getAttribute('href');
       expect(href.startsWith('stremio://')).toBe(true);
-      expect(
-        href.endsWith(`/addon/${userConfig.userConfigId}/manifest.json`),
-      ).toBe(true);
+      expect(href).toMatch(getManifestUrlPattern(userConfig.userConfigId));
       await expect(getManifestUrlField(page)).toHaveValue(manifestUrl.href);
       await expect(getManifestUrlField(page)).not.toBeEditable();
       await expect(getMain(page).getByText(SAVE_FIRST_TEXT)).toHaveCount(0);

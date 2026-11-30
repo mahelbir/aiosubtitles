@@ -1,13 +1,16 @@
+import {sha256} from 'melperjs/node';
 import {UserConfig} from '../db/models/user-config.js';
 import {config} from '../config/index.js';
 import {RedisCache} from '../redis/cache.js';
+import {toInstallCode} from './crypto.js';
 
 export const userConfigCache = new RedisCache({
-  prefix: 'user-config-cache:v2:',
+  prefix: 'user-config-cache:v4:',
   ttl: () => config.userConfigCacheTtl,
   load: async userConfigId => {
-    const userConfig =
-      await UserConfig.withScope('withCredentials').findByPk(userConfigId);
+    const userConfig = await UserConfig.withScope('withCredentials')
+      .withScope('withInstallCode')
+      .findByPk(userConfigId);
     return userConfig && toCachedUserConfig(userConfig);
   },
 });
@@ -15,6 +18,7 @@ export const userConfigCache = new RedisCache({
 function toCachedUserConfig(userConfig) {
   return {
     userConfigId: userConfig.id,
+    installCodeDigest: sha256(toInstallCode(userConfig.passwordHash)),
     languageCodes: userConfig.languageCodes,
     subtitleLanguageLimit: userConfig.subtitleLanguageLimit,
     subtitleSourceSwitchStates: userConfig.subtitleSourceSwitchStates,

@@ -3,6 +3,7 @@ import {describe, expect, it} from 'vitest';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {config} from '../../src/config/index.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
+import {toInstallParams, toListPath} from '../helpers/addon-requests.js';
 import {
   closeTestApp,
   getTestApp,
@@ -46,7 +47,7 @@ describe('closing the app with a subtitle search in flight', () => {
 
     const response = await app.inject({
       method: 'GET',
-      url: `${getTestAppBasePath()}/addon/${userConfig.id}/subtitles/movie/tt0133093.json`,
+      url: `${getTestAppBasePath()}${toListPath({...toInstallParams(userConfig), videoId: 'tt0133093'})}`,
     });
     const isFinishedBeforeClose = searchProgress.isFinished;
     await closeTestApp();

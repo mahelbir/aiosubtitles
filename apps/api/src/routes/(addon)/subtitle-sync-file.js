@@ -2,7 +2,7 @@ import {once} from 'es-toolkit';
 import {z} from 'zod';
 import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {Subtitle} from '../../db/models/subtitle.js';
-import {ADDON_ROUTE_PREFIX} from '../../lib/addon-url.js';
+import {ADDON_INSTALL_ROUTE_PREFIX} from '../../lib/addon-url.js';
 import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
 import {URL_CODE_PATTERN} from '../../lib/stremio-row/url-code.js';
 import {readStoredSubtitleFile} from '../../lib/subtitle-store/download-subtitle-file.js';
@@ -18,7 +18,7 @@ import {
 } from '../../lib/subtitle-sync/read-subtitle-sync-maps.js';
 import {getSubtitleSourceRegistry} from '../_subtitle-source-registry.js';
 import {getVideoCatalog} from '../_video-catalog.js';
-import {readCachedUserConfig} from './_cached-user-config.js';
+import {readInstalledUserConfig} from './_cached-user-config.js';
 import {stremioVideoIdField} from './_stremio-video-id.js';
 import {
   downloadViewerFile,
@@ -34,6 +34,7 @@ import {
 const SUBTITLE_SYNC_FILE_SCHEMA = {
   params: z.object({
     userConfigId: z.string(),
+    installCode: z.string(),
     videoId: stremioVideoIdField,
     urlCode: z.string().regex(URL_CODE_PATTERN),
     referenceUrlCode: z.string().regex(URL_CODE_PATTERN),
@@ -50,15 +51,21 @@ export default async function (fastify, opts) {
   const videoCatalog = getVideoCatalog(opts);
 
   fastify.get(
-    `${ADDON_ROUTE_PREFIX}/subtitle-sync-files/:videoId/:urlCode/:referenceUrlCode.:fileExtension`,
+    `${ADDON_INSTALL_ROUTE_PREFIX}/subtitle-sync-files/:videoId/:urlCode/:referenceUrlCode.:fileExtension`,
     {
       schema: SUBTITLE_SYNC_FILE_SCHEMA,
       config: toSubtitleFileRouteConfig(),
     },
     async (request, reply) => {
       const holdDeadlineMs = toSubtitleSyncHoldDeadlineMs();
-      const {userConfigId, videoId, urlCode, referenceUrlCode, fileExtension} =
-        request.params;
+      const {
+        userConfigId,
+        installCode,
+        videoId,
+        urlCode,
+        referenceUrlCode,
+        fileExtension,
+      } = request.params;
       if (urlCode === referenceUrlCode) {
         return sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_NOT_FOUND);
       }
@@ -79,7 +86,7 @@ export default async function (fastify, opts) {
       const readJobContext = once(async () => {
         const [videoContext, cachedUserConfig] = await Promise.all([
           resolveFileVideoContext({videoId, videoCatalog}),
-          readCachedUserConfig(userConfigId),
+          readInstalledUserConfig({userConfigId, installCode}),
         ]);
         return {videoContext, cachedUserConfig};
       });

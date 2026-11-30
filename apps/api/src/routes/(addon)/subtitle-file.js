@@ -1,14 +1,14 @@
 import {z} from 'zod';
 import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {Subtitle} from '../../db/models/subtitle.js';
-import {ADDON_ROUTE_PREFIX} from '../../lib/addon-url.js';
+import {ADDON_INSTALL_ROUTE_PREFIX} from '../../lib/addon-url.js';
 import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
 import {URL_CODE_PATTERN} from '../../lib/stremio-row/url-code.js';
 import {readStoredSubtitleFile} from '../../lib/subtitle-store/download-subtitle-file.js';
 import {hasSiteParts} from '../../lib/subtitle-store/site-parts.js';
 import {getSubtitleSourceRegistry} from '../_subtitle-source-registry.js';
 import {getVideoCatalog} from '../_video-catalog.js';
-import {readCachedUserConfig} from './_cached-user-config.js';
+import {readInstalledUserConfig} from './_cached-user-config.js';
 import {stremioVideoIdField} from './_stremio-video-id.js';
 import {
   downloadViewerFile,
@@ -23,6 +23,7 @@ import {
 const SUBTITLE_FILE_SCHEMA = {
   params: z.object({
     userConfigId: z.string(),
+    installCode: z.string(),
     videoId: stremioVideoIdField,
     urlCode: z.string().regex(URL_CODE_PATTERN),
     fileExtension: z.enum(SubtitleFileExtension.values),
@@ -34,13 +35,14 @@ export default async function (fastify, opts) {
   const videoCatalog = getVideoCatalog(opts);
 
   fastify.get(
-    `${ADDON_ROUTE_PREFIX}/subtitle-files/:videoId/:urlCode.:fileExtension`,
+    `${ADDON_INSTALL_ROUTE_PREFIX}/subtitle-files/:videoId/:urlCode.:fileExtension`,
     {
       schema: SUBTITLE_FILE_SCHEMA,
       config: toSubtitleFileRouteConfig(),
     },
     async (request, reply) => {
-      const {userConfigId, videoId, urlCode, fileExtension} = request.params;
+      const {userConfigId, installCode, videoId, urlCode, fileExtension} =
+        request.params;
       const subtitle = await Subtitle.withScope('withStoredFile').findOne({
         where: {urlCode},
       });
@@ -56,6 +58,7 @@ export default async function (fastify, opts) {
           subtitle,
           videoContext: await resolveFileVideoContext({videoId, videoCatalog}),
           userConfigId,
+          installCode,
           subtitleSourceRegistry,
         }));
       if (subtitleFile.subtitleMessage) {
@@ -73,6 +76,7 @@ async function readEpisodeFile({
   subtitle,
   videoContext,
   userConfigId,
+  installCode,
   subtitleSourceRegistry,
 }) {
   const storedFile = subtitle.isSitePack
@@ -83,7 +87,10 @@ async function readEpisodeFile({
     downloadViewerFile({
       subtitle,
       videoContext,
-      cachedUserConfig: await readCachedUserConfig(userConfigId),
+      cachedUserConfig: await readInstalledUserConfig({
+        userConfigId,
+        installCode,
+      }),
       subtitleSourceRegistry,
     })
   );

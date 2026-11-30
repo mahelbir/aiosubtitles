@@ -51,6 +51,7 @@ import {readVideoCandidates} from '../../src/lib/subtitle-store/read-video-candi
 import {storeSubtitleFile} from '../../src/lib/subtitle-store/store-subtitle-file.js';
 import {userConfigCache} from '../../src/lib/user-config-cache.js';
 import {redis} from '../../src/redis/index.js';
+import {toInstallParams, toListPath} from '../helpers/addon-requests.js';
 import {
   getTestApp,
   getTestAppBasePath,
@@ -974,7 +975,7 @@ describe('the list improvement switch through the subtitle list route', () => {
     });
   }
 
-  async function requestAltyazidbList(userConfigId) {
+  async function requestAltyazidbList(userConfig) {
     const searchHit = makeSubtitleSourceHit({
       subtitleSource: SubtitleSource.ALTYAZIDB,
       releaseNames: [STRONG_NAME],
@@ -983,7 +984,7 @@ describe('the list improvement switch through the subtitle list route', () => {
     const app = await getTestApp();
     const response = await app.inject({
       method: 'GET',
-      url: `${getTestAppBasePath()}/addon/${userConfigId}/subtitles/movie/${MOVIE_ID}.json`,
+      url: `${getTestAppBasePath()}${toListPath({...toInstallParams(userConfig), videoId: MOVIE_ID})}`,
     });
     expect(response.statusCode).toBe(StatusCodes.OK);
     return searchHit;
@@ -1008,7 +1009,7 @@ describe('the list improvement switch through the subtitle list route', () => {
   it("downloads with the user's key while the switch is on by default", async () => {
     const {userConfig, userConfigCredentials} = await createAltyazidbUser({});
 
-    const searchHit = await requestAltyazidbList(userConfig.id);
+    const searchHit = await requestAltyazidbList(userConfig);
     await drainBackgroundQueues();
 
     expect(downloadedSiteFileIds(altyazidbClient)).toEqual([
@@ -1024,7 +1025,7 @@ describe('the list improvement switch through the subtitle list route', () => {
       [SubtitleSource.ALTYAZIDB]: false,
     });
 
-    await requestAltyazidbList(userConfig.id);
+    await requestAltyazidbList(userConfig);
     await drainBackgroundQueues();
 
     expect(altyazidbClient.downloadSubtitle).not.toHaveBeenCalled();
@@ -1034,7 +1035,7 @@ describe('the list improvement switch through the subtitle list route', () => {
     const {userConfig} = await createAltyazidbUser({});
     const openGate = holdAltyazidbQueue();
     try {
-      await requestAltyazidbList(userConfig.id);
+      await requestAltyazidbList(userConfig);
       await updateListImprovement(userConfig.id, {
         [SubtitleSource.ALTYAZIDB]: false,
       });
@@ -1053,7 +1054,7 @@ describe('the list improvement switch through the subtitle list route', () => {
     const openGate = holdAltyazidbQueue();
     let searchHit;
     try {
-      searchHit = await requestAltyazidbList(userConfig.id);
+      searchHit = await requestAltyazidbList(userConfig);
       await updateListImprovement(userConfig.id, {
         [SubtitleSource.ALTYAZIDB]: true,
       });
@@ -1690,7 +1691,7 @@ describe('the subtitle list route', () => {
     try {
       response = await app.inject({
         method: 'GET',
-        url: `${getTestAppBasePath()}/addon/${userConfig.id}/subtitles/movie/${MOVIE_ID}.json`,
+        url: `${getTestAppBasePath()}${toListPath({...toInstallParams(userConfig), videoId: MOVIE_ID})}`,
       });
     } finally {
       openGate();

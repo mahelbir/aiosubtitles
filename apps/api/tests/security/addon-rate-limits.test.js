@@ -10,10 +10,12 @@ import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-so
 import {redis} from '../../src/redis/index.js';
 import {setTestAppOptions} from '../helpers/app.js';
 import {
+  UNKNOWN_INSTALL_CODE,
   asClientIp,
   createStubVideoCatalog,
   requestAddonPath,
   toFilePath,
+  toInstallParams,
   toListPath,
   toManifestPath,
   toNoticePath,
@@ -97,7 +99,7 @@ describe('the subtitle list rate limits', () => {
   it('answers an empty list once one user config spends its window', async () => {
     const userConfig = await createAddonUserConfig();
     const addonPath = toListPath({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
     });
 
@@ -116,6 +118,25 @@ describe('the subtitle list rate limits', () => {
     expect(limited.headers['cache-control']).toBe(MESSAGE_CACHE_CONTROL);
   });
 
+  it('never spends the user config window under a wrong install code', async () => {
+    const userConfig = await createAddonUserConfig();
+
+    await requestTimes(LIST_USER_CONFIG_MAX + 1, requestIndex => ({
+      addonPath: toListPath({
+        userConfigId: userConfig.id,
+        installCode: UNKNOWN_INSTALL_CODE,
+        videoId: MOVIE_ID,
+      }),
+      headers: asClientIp(requestIndex),
+    }));
+    const installed = await requestAddonPath(
+      toListPath({...toInstallParams(userConfig), videoId: MOVIE_ID}),
+      asClientIp(LIST_USER_CONFIG_MAX + 1),
+    );
+
+    expect(readSubtitleCount(installed)).toBeGreaterThan(0);
+  });
+
   it('answers an empty list once one address spends its window', async () => {
     const userConfigs = await Promise.all([
       createAddonUserConfig(),
@@ -124,7 +145,7 @@ describe('the subtitle list rate limits', () => {
 
     const responses = await requestTimes(LIST_IP_MAX + 1, requestIndex => ({
       addonPath: toListPath({
-        userConfigId: userConfigs[requestIndex % userConfigs.length].id,
+        ...toInstallParams(userConfigs[requestIndex % userConfigs.length]),
         videoId: MOVIE_ID,
       }),
       headers: asClientIp(0),
@@ -140,7 +161,7 @@ describe('the subtitle list rate limits', () => {
     const userConfig = await createAddonUserConfig();
 
     await requestAddonPath(
-      toListPath({userConfigId: userConfig.id, videoId: MOVIE_ID}),
+      toListPath({...toInstallParams(userConfig), videoId: MOVIE_ID}),
       asClientIp(0),
     );
     const rateLimitKeys = await listRateLimitKeys();
@@ -163,6 +184,7 @@ describe('the subtitle file rate limits', () => {
   it('answers the rate limited subtitle once one address spends its window', async () => {
     const addonPath = toFilePath({
       userConfigId: uuidV4(),
+      installCode: UNKNOWN_INSTALL_CODE,
       videoId: MOVIE_ID,
       urlCode: UNKNOWN_URL_CODE,
     });
@@ -181,6 +203,26 @@ describe('the subtitle file rate limits', () => {
   it('counts an unknown user config by address only', async () => {
     const addonPath = toFilePath({
       userConfigId: uuidV4(),
+      installCode: UNKNOWN_INSTALL_CODE,
+      videoId: MOVIE_ID,
+      urlCode: UNKNOWN_URL_CODE,
+    });
+
+    const responses = await requestTimes(
+      FILE_USER_CONFIG_MAX + 1,
+      requestIndex => ({addonPath, headers: asClientIp(requestIndex)}),
+    );
+
+    expect(readStatusCodes(responses)).toEqual(
+      Array(FILE_USER_CONFIG_MAX + 1).fill(StatusCodes.NOT_FOUND),
+    );
+  });
+
+  it('counts a stored user config under a wrong install code by address only', async () => {
+    const userConfig = await createAddonUserConfig();
+    const addonPath = toFilePath({
+      userConfigId: userConfig.id,
+      installCode: UNKNOWN_INSTALL_CODE,
       videoId: MOVIE_ID,
       urlCode: UNKNOWN_URL_CODE,
     });
@@ -198,7 +240,7 @@ describe('the subtitle file rate limits', () => {
   it('answers the rate limited subtitle once a stored user config spends its window', async () => {
     const userConfig = await createAddonUserConfig();
     const addonPath = toFilePath({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode: UNKNOWN_URL_CODE,
     });
@@ -219,6 +261,7 @@ describe('the subtitle notice rate limits', () => {
   it('answers the rate limited subtitle once one address spends its window', async () => {
     const addonPath = toNoticePath({
       userConfigId: uuidV4(),
+      installCode: UNKNOWN_INSTALL_CODE,
       noticeName: SubtitleNotice.OPENSUBTITLES_ACCOUNT,
     });
 
@@ -241,14 +284,17 @@ describe('the subtitle notice rate limits', () => {
 
 describe('the global rate limit on addon routes', () => {
   it('answers the rate limited subtitle once one address spends the global window', async () => {
-    const userConfigId = uuidV4();
+    const installParams = {
+      userConfigId: uuidV4(),
+      installCode: UNKNOWN_INSTALL_CODE,
+    };
     const filePath = toFilePath({
-      userConfigId,
+      ...installParams,
       videoId: MOVIE_ID,
       urlCode: UNKNOWN_URL_CODE,
     });
     const noticePath = toNoticePath({
-      userConfigId,
+      ...installParams,
       noticeName: SubtitleNotice.OPENSUBTITLES_ACCOUNT,
     });
 
@@ -273,7 +319,7 @@ describe('the global rate limit on addon routes', () => {
 describe('the manifest rate limits', () => {
   it('refuses with too many requests once one user config spends its window', async () => {
     const userConfig = await createAddonUserConfig();
-    const addonPath = toManifestPath(userConfig.id);
+    const addonPath = toManifestPath(toInstallParams(userConfig));
 
     const responses = await requestTimes(MANIFEST_USER_CONFIG_MAX + 1, () => ({
       addonPath,
@@ -286,9 +332,31 @@ describe('the manifest rate limits', () => {
     ]);
   });
 
+  it('never spends the user config window under a wrong install code', async () => {
+    const userConfig = await createAddonUserConfig();
+
+    await requestTimes(MANIFEST_USER_CONFIG_MAX + 1, requestIndex => ({
+      addonPath: toManifestPath({
+        userConfigId: userConfig.id,
+        installCode: UNKNOWN_INSTALL_CODE,
+      }),
+      headers: asClientIp(requestIndex),
+    }));
+    const installed = await requestAddonPath(
+      toManifestPath(toInstallParams(userConfig)),
+      asClientIp(MANIFEST_USER_CONFIG_MAX + 1),
+    );
+
+    expect(installed.statusCode).toBe(StatusCodes.OK);
+    expect(installed.json().behaviorHints.configurationRequired).toBe(false);
+  });
+
   it('refuses with too many requests once one address spends its window', async () => {
     const responses = await requestTimes(MANIFEST_IP_MAX + 1, () => ({
-      addonPath: toManifestPath(uuidV4()),
+      addonPath: toManifestPath({
+        userConfigId: uuidV4(),
+        installCode: UNKNOWN_INSTALL_CODE,
+      }),
       headers: asClientIp(0),
     }));
 

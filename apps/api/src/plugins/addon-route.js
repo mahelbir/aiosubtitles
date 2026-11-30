@@ -4,7 +4,7 @@ import {StatusCodes, getReasonPhrase} from 'http-status-codes';
 
 const ROUTE_PARAM_PATTERN = /(:\w+)/;
 const ADDON_ORIGIN = '*';
-const USER_CONFIG_SEGMENT = ':userConfigId';
+const PLACEHOLDER_SEGMENTS = new Set([':userConfigId', ':installCode']);
 const QUERY_SEPARATOR = '?';
 const PATH_SEPARATOR = '/';
 const URL_FRAMEWORK_ERROR_CODES = new Set([
@@ -93,8 +93,8 @@ function toPlaceholderPath(request) {
   return rawPath
     .split(PATH_SEPARATOR)
     .map((pathSegment, segmentIndex) =>
-      routeSegments[segmentIndex] === USER_CONFIG_SEGMENT
-        ? USER_CONFIG_SEGMENT
+      PLACEHOLDER_SEGMENTS.has(routeSegments[segmentIndex])
+        ? routeSegments[segmentIndex]
         : pathSegment,
     )
     .join(PATH_SEPARATOR);

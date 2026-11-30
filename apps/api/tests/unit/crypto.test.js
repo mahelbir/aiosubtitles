@@ -7,6 +7,7 @@ import {
   fingerprintPasswordHash,
   hashPassword,
   isSameSecret,
+  toInstallCode,
   verifyPassword,
 } from '../../src/lib/crypto.js';
 
@@ -236,5 +237,26 @@ describe('fingerprintPasswordHash', () => {
         .digest('base64url')
         .slice(0, fingerprint.length),
     );
+  });
+});
+
+describe('toInstallCode', () => {
+  it('gives the same hash the same install code', () => {
+    expect(toInstallCode(STORED_PASSWORD_HASH)).toBe(
+      toInstallCode(STORED_PASSWORD_HASH),
+    );
+  });
+
+  it('changes when the password hash changes', () => {
+    expect(toInstallCode(STORED_PASSWORD_HASH)).not.toBe(
+      toInstallCode(`${STORED_PASSWORD_HASH.slice(0, -1)}b`),
+    );
+  });
+
+  it('is a url path segment apart from the session fingerprint', () => {
+    const installCode = toInstallCode(STORED_PASSWORD_HASH);
+    expect(installCode).toMatch(/^[\w-]{22}$/);
+    expect(STORED_PASSWORD_HASH).not.toContain(installCode);
+    expect(installCode).not.toBe(fingerprintPasswordHash(STORED_PASSWORD_HASH));
   });
 });

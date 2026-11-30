@@ -8,6 +8,7 @@ import {buildStremioSubtitles} from '../../../src/lib/stremio-row/build-stremio-
 import {SubtitleSyncState} from '../../../src/lib/subtitle-sync/subtitle-sync-enums.js';
 import {
   BASE_URL,
+  INSTALL_CODE,
   makeRankedRow,
   URL_CODE,
   USER_CONFIG_ID,
@@ -23,13 +24,14 @@ const build = (rankedRows, {shouldKeepAssStyling = false} = {}) =>
   buildStremioSubtitles({
     baseUrl: BASE_URL,
     userConfigId: USER_CONFIG_ID,
+    installCode: INSTALL_CODE,
     videoId: VIDEO_ID,
     rankedRows,
     shouldKeepAssStyling,
   });
 
 const toFileUrl = fileExtension =>
-  `${BASE_URL}/addon/${USER_CONFIG_ID}/subtitle-files/${VIDEO_ID}/${URL_CODE}.${fileExtension}`;
+  `${BASE_URL}/addon/${USER_CONFIG_ID}/${INSTALL_CODE}/subtitle-files/${VIDEO_ID}/${URL_CODE}.${fileExtension}`;
 
 describe('buildStremioSubtitles', () => {
   it.each([
@@ -148,6 +150,7 @@ describe('buildStremioSubtitles', () => {
     const rows = buildStremioSubtitles({
       baseUrl: BASE_URL,
       userConfigId: USER_CONFIG_ID,
+      installCode: INSTALL_CODE,
       videoId: 't'.repeat(129),
       rankedRows: [makeRankedRow({urlCode: URL_CODE})],
     });
@@ -223,6 +226,7 @@ describe('buildStremioSubtitles with sync slots', () => {
     buildStremioSubtitles({
       baseUrl: BASE_URL,
       userConfigId: USER_CONFIG_ID,
+      installCode: INSTALL_CODE,
       videoId: VIDEO_ID,
       rankedRows,
       shouldKeepAssStyling: true,
@@ -241,7 +245,7 @@ describe('buildStremioSubtitles with sync slots', () => {
 
       expect(slotRow).toEqual({
         id: `${stateWord} · ${OPENSUBTITLES_NAME} · ${OWN_RELEASE_NAME} · 3fa9c2d1`,
-        url: `${BASE_URL}/addon/${USER_CONFIG_ID}/subtitle-sync-files/${VIDEO_ID}/${URL_CODE}/${SYNC_REFERENCE.urlCode}.ass`,
+        url: `${BASE_URL}/addon/${USER_CONFIG_ID}/${INSTALL_CODE}/subtitle-sync-files/${VIDEO_ID}/${URL_CODE}/${SYNC_REFERENCE.urlCode}.ass`,
         lang: 'eng',
         label: `$ · ${stateWord} · ${OPENSUBTITLES_NAME} · ${CLOSEST_RELEASE_NAME}`,
         subtitleFileName: CLOSEST_RELEASE_NAME,

@@ -2,7 +2,7 @@ import {compact, noop} from 'es-toolkit';
 import {z} from 'zod';
 import {StatusCodes} from 'http-status-codes';
 import {config} from '../../config/index.js';
-import {ADDON_ROUTE_PREFIX} from '../../lib/addon-url.js';
+import {ADDON_INSTALL_ROUTE_PREFIX} from '../../lib/addon-url.js';
 import {RateLimitKey} from '../../lib/rate-limit.js';
 import {buildNoticeRow} from '../../lib/stremio-row/build-notice-row.js';
 import {buildStremioSubtitles} from '../../lib/stremio-row/build-stremio-subtitles.js';
@@ -38,7 +38,10 @@ import {getRequestBaseUrl} from '../_request-base-url.js';
 import {getSubtitleSourceRegistry} from '../_subtitle-source-registry.js';
 import {getVideoCatalog} from '../_video-catalog.js';
 import {AddonVideoType} from './_addon-video-type.js';
-import {readCachedUserConfig} from './_cached-user-config.js';
+import {
+  identifyInstalledUserConfig,
+  readInstalledUserConfig,
+} from './_cached-user-config.js';
 import {stremioVideoIdField} from './_stremio-video-id.js';
 import {
   collectVideoCandidates,
@@ -61,17 +64,18 @@ const EMPTY_SUBTITLE_LIST = Object.freeze({subtitles: []});
 
 const listParamsSchema = z.object({
   userConfigId: z.string(),
+  installCode: z.string(),
   type: z.enum(AddonVideoType.values),
   videoId: stremioVideoIdField,
 });
 
 const SUBTITLE_LIST_ROUTES = [
   {
-    listUrl: `${ADDON_ROUTE_PREFIX}/subtitles/:type/:videoId.json`,
+    listUrl: `${ADDON_INSTALL_ROUTE_PREFIX}/subtitles/:type/:videoId.json`,
     listParamsSchema,
   },
   {
-    listUrl: `${ADDON_ROUTE_PREFIX}/subtitles/:type/:videoId/:extra.json`,
+    listUrl: `${ADDON_INSTALL_ROUTE_PREFIX}/subtitles/:type/:videoId/:extra.json`,
     listParamsSchema: listParamsSchema.extend({extra: z.string()}),
   },
 ];
@@ -104,6 +108,7 @@ const SUBTITLE_LIST_ROUTE_CONFIG = {
       key: RateLimitKey.USER_CONFIG,
       max: config.rateLimitSubtitleListUserConfigMax,
       timeWindow: config.rateLimitWindow,
+      identify: identifyInstalledUserConfig,
     },
   ],
   replyAddonFallback: (request, reply) => sendEmptySubtitleList(reply),
@@ -130,8 +135,17 @@ export default async function (fastify, opts) {
           Date.now() - reply.elapsedTime + config.subtitleSearchDeadline,
         );
         reply.header('cache-control', LIST_CACHE_CONTROL);
-        const {userConfigId, type: videoType, videoId, extra} = request.params;
-        const cachedUserConfig = await readCachedUserConfig(userConfigId);
+        const {
+          userConfigId,
+          installCode,
+          type: videoType,
+          videoId,
+          extra,
+        } = request.params;
+        const cachedUserConfig = await readInstalledUserConfig({
+          userConfigId,
+          installCode,
+        });
         if (!cachedUserConfig) {
           return EMPTY_SUBTITLE_LIST;
         }
@@ -241,6 +255,7 @@ export default async function (fastify, opts) {
           rankedRows,
           baseUrl,
           userConfigId,
+          installCode,
           videoId,
           shouldKeepAssStyling,
           syncReference,
@@ -272,6 +287,7 @@ export default async function (fastify, opts) {
             buildNoticeRow({
               baseUrl,
               userConfigId,
+              installCode,
               subtitleNotice: readOpensubtitlesNotice(cachedUserConfig),
               languageCode: languageCodes[0],
               hiddenSubtitleCount,

@@ -31,6 +31,7 @@ import {SubtitleVideoCandidate} from '../../src/db/models/subtitle-video-candida
 import {Subtitle} from '../../src/db/models/subtitle.js';
 import {VideoVariant} from '../../src/db/models/video-variant.js';
 import {markCredentialStatus} from '../../src/lib/credential-secret.js';
+import {hashPassword} from '../../src/lib/crypto.js';
 import {computeUrlCode} from '../../src/lib/stremio-row/url-code.js';
 import {drainPendingSearches} from '../../src/lib/subtitle-search/search-subtitle-source.js';
 import {SubtitleAliasSource} from '../../src/lib/subtitle-sources/subtitle-alias-source.js';
@@ -50,6 +51,12 @@ import {createCatalogMetaReader} from '../../src/lib/video-catalog/catalog-meta.
 import {CatalogService} from '../../src/lib/video-catalog/catalog-service.js';
 import {createKitsuVideoResolver} from '../../src/lib/video-catalog/kitsu-mapping.js';
 import {redis} from '../../src/redis/index.js';
+import {
+  UNKNOWN_INSTALL_CODE,
+  toFilePath,
+  toInstallParams,
+  toInstallPath,
+} from '../helpers/addon-requests.js';
 import {
   getTestApp,
   getTestAppBasePath,
@@ -266,8 +273,14 @@ async function createListUserConfig({
   });
 }
 
-function toListPath({userConfigId, videoType = 'movie', videoId, extra}) {
-  const videoPath = `/addon/${userConfigId}/subtitles/${videoType}/${videoId}`;
+function toListPath({
+  userConfigId,
+  installCode,
+  videoType = 'movie',
+  videoId,
+  extra,
+}) {
+  const videoPath = `${toInstallPath({userConfigId, installCode})}/subtitles/${videoType}/${videoId}`;
   return extra === undefined
     ? `${videoPath}.json`
     : `${videoPath}/${extra}.json`;
@@ -275,6 +288,7 @@ function toListPath({userConfigId, videoType = 'movie', videoId, extra}) {
 
 async function requestSubtitleList({
   userConfigId,
+  installCode,
   videoType,
   videoId = MOVIE_ID,
   extra,
@@ -283,7 +297,7 @@ async function requestSubtitleList({
   const app = await getTestApp();
   return app.inject({
     method: 'GET',
-    url: `${getTestAppBasePath()}${toListPath({userConfigId, videoType, videoId, extra})}`,
+    url: `${getTestAppBasePath()}${toListPath({userConfigId, installCode, videoType, videoId, extra})}`,
     headers,
   });
 }
@@ -422,14 +436,14 @@ describe('the subtitle list route', () => {
     const urlCode = toUrlCode(searchHit);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
     });
 
     expect(subtitles).toEqual([
       {
         id: `TheSubtitleDB · ${MOVIE_RELEASE} · ${urlCode.slice(0, 8)}`,
-        url: `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-files/${MOVIE_ID}/${urlCode}.srt`,
+        url: `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(userConfig))}/subtitle-files/${MOVIE_ID}/${urlCode}.srt`,
         lang: 'tur',
         label: `TheSubtitleDB · ${MOVIE_RELEASE}`,
         subtitleFileName: MOVIE_RELEASE,
@@ -464,12 +478,12 @@ describe('the subtitle list route', () => {
     const app = await getTestApp();
 
     const response = await requestSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       headers: {origin: STREMIO_ORIGIN},
     });
     const preflight = await app.inject({
       method: 'OPTIONS',
-      url: `${getTestAppBasePath()}${toListPath({userConfigId: userConfig.id, videoId: MOVIE_ID})}`,
+      url: `${getTestAppBasePath()}${toListPath({...toInstallParams(userConfig), videoId: MOVIE_ID})}`,
       headers: {
         origin: config.corsOrigins[0],
         'access-control-request-method': 'GET',
@@ -488,16 +502,18 @@ describe('the subtitle list route', () => {
     await storeHits(MOVIE_ID, [makeHit()]);
 
     const knownSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
     });
     for (const client of fixtureClients) {
       client.searchSubtitles.mockClear();
     }
     const unknownSubtitles = await getSubtitleList({
       userConfigId: '00000000-0000-4000-8000-000000000000',
+      installCode: UNKNOWN_INSTALL_CODE,
     });
     const malformedSubtitles = await getSubtitleList({
       userConfigId: 'not-a-uuid',
+      installCode: UNKNOWN_INSTALL_CODE,
     });
 
     expect(knownSubtitles).toHaveLength(1);
@@ -508,16 +524,43 @@ describe('the subtitle list route', () => {
     }
   });
 
+  it('returns an empty list for a wrong install code without searching', async () => {
+    const {userConfig} = await createListUserConfig();
+    await storeHits(MOVIE_ID, [makeHit()]);
+
+    const subtitles = await getSubtitleList({
+      userConfigId: userConfig.id,
+      installCode: UNKNOWN_INSTALL_CODE,
+    });
+
+    expect(subtitles).toEqual([]);
+    for (const client of fixtureClients) {
+      expect(client.searchSubtitles).not.toHaveBeenCalled();
+    }
+  });
+
+  it('returns an empty list for the old install code once the password changes', async () => {
+    const {userConfig} = await createListUserConfig();
+    await storeHits(MOVIE_ID, [makeHit()]);
+    const oldInstallParams = toInstallParams(userConfig);
+    await userConfigCache.get(userConfig.id);
+
+    await userConfig.update({passwordHash: hashPassword('a-new-password')});
+
+    expect(await getSubtitleList(oldInstallParams)).toEqual([]);
+    expect(await getSubtitleList(toInstallParams(userConfig))).toHaveLength(1);
+  });
+
   it('answers an empty list for a type the manifest does not declare', async () => {
     const {userConfig} = await createListUserConfig();
     await storeHits(MOVIE_ID, [makeHit()]);
 
     const movieSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
     });
     thesubtitledbClient.searchSubtitles.mockClear();
     const channelSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'channel',
     });
 
@@ -539,7 +582,7 @@ describe('the subtitle list route', () => {
     ]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: toExtra({
         videoHash: VIDEO_HASH.toUpperCase(),
         videoSizeBytes: VIDEO_SIZE_BYTES,
@@ -571,7 +614,7 @@ describe('the subtitle list route', () => {
       makeHit({languageCode: 'fre'}),
     ]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(subtitles.map(({lang}) => lang)).toEqual(['eng', 'tur', 'tur']);
   });
@@ -588,7 +631,7 @@ describe('the subtitle list route', () => {
       makeV3Hit({siteFileId: '654321'}),
     ]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles)).toEqual([thesubtitledbUrlCode]);
     expect(thesubtitledbClient.searchSubtitles).toHaveBeenCalledTimes(1);
@@ -605,7 +648,7 @@ describe('the subtitle list route', () => {
     const searchHit = makeHit();
     thesubtitledbClient.searchSubtitles.mockResolvedValue([searchHit]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles)).toEqual([toUrlCode(searchHit)]);
     expect(altyazidbClient.searchSubtitles).not.toHaveBeenCalled();
@@ -628,12 +671,12 @@ describe('the subtitle list route', () => {
     await storeFile(storedUrlCode);
 
     const keylessSubtitles = await getSubtitleList({
-      userConfigId: keylessUserConfig.id,
+      ...toInstallParams(keylessUserConfig),
     });
     const keylessSearchCount =
       altyazidbClient.searchSubtitles.mock.calls.length;
     const keyedSubtitles = await getSubtitleList({
-      userConfigId: keyedUserConfig.id,
+      ...toInstallParams(keyedUserConfig),
     });
 
     expect(listUrlCodes(keylessSubtitles)).toEqual([storedUrlCode]);
@@ -654,7 +697,7 @@ describe('the subtitle list route', () => {
     ]);
     await Promise.all(urlCodes.map(urlCode => storeFile(urlCode)));
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(subtitles).toHaveLength(1);
     expect(urlCodes).toContain(listUrlCodes(subtitles)[0]);
@@ -669,7 +712,7 @@ describe('the subtitle list route', () => {
     await storeFile(urlCodes[0], TURKISH_SRT);
     await storeFile(urlCodes[1], OTHER_TURKISH_SRT);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles).toSorted()).toEqual(urlCodes.toSorted());
   });
@@ -688,7 +731,7 @@ describe('the subtitle list route', () => {
       {where: {}},
     );
 
-    await getSubtitleList({userConfigId: userConfig.id});
+    await getSubtitleList({...toInstallParams(userConfig)});
 
     await vi.waitFor(async () => {
       const subtitleFiles = await SubtitleFile.findAll({
@@ -718,7 +761,7 @@ describe('the subtitle list route', () => {
       fittingHit,
     ]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles)).toEqual([
       toUrlCode(fittingHit),
@@ -743,7 +786,7 @@ describe('the subtitle list route', () => {
       makeHit({hashMatchVideoHashes: [VIDEO_HASH]}),
     ]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles)).toEqual([variantUrlCode, popularUrlCode]);
   });
@@ -769,10 +812,10 @@ describe('the subtitle list route', () => {
       videoFilename,
     });
 
-    await getSubtitleList({userConfigId: userConfig.id, extra: hashExtra});
-    await getSubtitleList({userConfigId: userConfig.id, extra: hashExtra});
+    await getSubtitleList({...toInstallParams(userConfig), extra: hashExtra});
+    await getSubtitleList({...toInstallParams(userConfig), extra: hashExtra});
     const sizeOnlySubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: toExtra({videoSizeBytes: VIDEO_SIZE_BYTES}),
     });
 
@@ -818,7 +861,7 @@ describe('the subtitle list route', () => {
     ]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: toExtra({videoSizeBytes: VIDEO_SIZE_BYTES}),
     });
 
@@ -834,7 +877,7 @@ describe('the subtitle list route', () => {
     thesubtitledbClient.searchSubtitles.mockResolvedValue([searchHit]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'anime',
       videoId: kitsuVideoId,
     });
@@ -859,7 +902,7 @@ describe('the subtitle list route', () => {
       expect.objectContaining({url: KITSU_META_URL}),
     );
     expect(subtitles.map(({url}) => url)).toEqual([
-      `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-files/${kitsuVideoId}/${toUrlCode(searchHit)}.srt`,
+      `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(userConfig))}/subtitle-files/${kitsuVideoId}/${toUrlCode(searchHit)}.srt`,
     ]);
     const candidates = await SubtitleVideoCandidate.findAll({
       attributes: ['videoId'],
@@ -872,7 +915,7 @@ describe('the subtitle list route', () => {
     const {userConfig} = await createListUserConfig();
 
     await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: `${ANIME_IMDB_ID}:2:3`,
     });
@@ -906,7 +949,7 @@ describe('the subtitle list route', () => {
     ]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: `${ANIME_IMDB_ID}:2:3`,
     });
@@ -921,7 +964,7 @@ describe('the subtitle list route', () => {
     thesubtitledbClient.searchSubtitles.mockResolvedValue([searchHit]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'anime',
       videoId: malVideoId,
     });
@@ -938,7 +981,7 @@ describe('the subtitle list route', () => {
       }),
     ]);
     expect(subtitles.map(({url}) => url)).toEqual([
-      `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-files/${malVideoId}/${toUrlCode(searchHit)}.srt`,
+      `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(userConfig))}/subtitle-files/${malVideoId}/${toUrlCode(searchHit)}.srt`,
     ]);
   });
 
@@ -954,7 +997,7 @@ describe('the subtitle list route', () => {
     const {userConfig} = await createListUserConfig();
 
     await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'anime',
       videoId,
     });
@@ -968,7 +1011,7 @@ describe('the subtitle list route', () => {
     const {userConfig} = await createListUserConfig();
 
     await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: 'filename=Tom%20%26%20Jerry.1999.mkv',
     });
 
@@ -983,11 +1026,11 @@ describe('the subtitle list route', () => {
     thesubtitledbClient.searchSubtitles.mockResolvedValue([searchHit]);
 
     const malformedSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: 'videoHash=xyz&videoSize=abc&filename=The.Matrix.1999.mkv',
     });
     const garbageSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: 'not-an-extra',
     });
 
@@ -1028,7 +1071,7 @@ describe('the subtitle list route', () => {
     });
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: episodeId,
     });
@@ -1054,7 +1097,7 @@ describe('the subtitle list route', () => {
     ]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: episodeId,
       extra: toExtra({videoFilename: 'Dizi.Adi.S01E04.1080p.WEB.mkv'}),
@@ -1070,7 +1113,7 @@ describe('the subtitle list route', () => {
     ]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: toExtra({videoFilename: `${MOVIE_RELEASE}.mkv`}),
     });
 
@@ -1093,10 +1136,10 @@ describe('the subtitle list route', () => {
       );
 
     const plainSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
     });
     const extraSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: toExtra({
         videoHash: VIDEO_HASH,
         videoSizeBytes: VIDEO_SIZE_BYTES,
@@ -1123,7 +1166,7 @@ describe('the subtitle list options', () => {
     ]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: toExtra({videoHash: VIDEO_HASH}),
     });
 
@@ -1158,7 +1201,7 @@ describe('the subtitle list options', () => {
       plainHit,
     ]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles)).toEqual([
       toUrlCode(machineTranslatedHit),
@@ -1179,17 +1222,17 @@ describe('the subtitle list options', () => {
     ]);
 
     const [convertedRow] = await getSubtitleList({
-      userConfigId: convertingUserConfig.id,
+      ...toInstallParams(convertingUserConfig),
     });
     const [keptRow] = await getSubtitleList({
-      userConfigId: keepingUserConfig.id,
+      ...toInstallParams(keepingUserConfig),
     });
 
     expect(convertedRow.url).toBe(
-      `${getTestAppBaseUrl()}/addon/${convertingUserConfig.id}/subtitle-files/${MOVIE_ID}/${toUrlCode(assHit)}.srt`,
+      `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(convertingUserConfig))}/subtitle-files/${MOVIE_ID}/${toUrlCode(assHit)}.srt`,
     );
     expect(keptRow.url).toBe(
-      `${getTestAppBaseUrl()}/addon/${keepingUserConfig.id}/subtitle-files/${MOVIE_ID}/${toUrlCode(assHit)}.ass`,
+      `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(keepingUserConfig))}/subtitle-files/${MOVIE_ID}/${toUrlCode(assHit)}.ass`,
     );
   });
 });
@@ -1207,7 +1250,7 @@ describe('a malformed subtitle list url', () => {
     await storeHits(MOVIE_ID, [makeHit()]);
 
     const response = await requestSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra,
       headers: {origin: STREMIO_ORIGIN},
     });
@@ -1226,7 +1269,7 @@ describe('a malformed subtitle list url', () => {
 
     const response = await app.inject({
       method: 'GET',
-      url: `${getTestAppBasePath()}/addon/${userConfig.id}/subtitles/movie/${MOVIE_ID}/bad%zz`,
+      url: `${getTestAppBasePath()}${toInstallPath(toInstallParams(userConfig))}/subtitles/movie/${MOVIE_ID}/bad%zz`,
     });
 
     expect(response.statusCode).toBe(StatusCodes.BAD_REQUEST);
@@ -1255,7 +1298,7 @@ describe('a malformed subtitle list url', () => {
     const {userConfig} = await createListUserConfig();
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: 'not-a-video',
       extra: toExtra({videoHash: VIDEO_HASH, videoSizeBytes: VIDEO_SIZE_BYTES}),
     });
@@ -1275,6 +1318,7 @@ describe('the subtitle list rate limit', () => {
     for (let attempt = 0; attempt <= config.rateLimitIpMax; attempt += 1) {
       refusedResponse = await requestSubtitleList({
         userConfigId: unknownUserConfigId,
+        installCode: UNKNOWN_INSTALL_CODE,
         headers: {origin: STREMIO_ORIGIN},
       });
       expectListResponse(refusedResponse);
@@ -1344,7 +1388,7 @@ describe('the subtitle list pack entries', () => {
     );
 
     await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: episodeId,
     });
@@ -1382,7 +1426,7 @@ describe('the subtitle list pack entries', () => {
     });
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: episodeId,
     });
@@ -1396,7 +1440,7 @@ describe('the subtitle list pack entries', () => {
     const {episodeId, packUrlCode, sdhUrlCode} = await storeOpenedPack();
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: episodeId,
     });
@@ -1427,14 +1471,14 @@ describe('the subtitle list pack entries', () => {
     });
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'anime',
       videoId: kitsuVideoId,
     });
     const app = await getTestApp();
     const fileResponse = await app.inject({
       method: 'GET',
-      url: `${getTestAppBasePath()}/addon/${userConfig.id}/subtitle-files/${kitsuVideoId}/${packUrlCode}.srt`,
+      url: `${getTestAppBasePath()}${toInstallPath(toInstallParams(userConfig))}/subtitle-files/${kitsuVideoId}/${packUrlCode}.srt`,
     });
 
     expect(listUrlCodes(subtitles)).toEqual([packUrlCode]);
@@ -1462,7 +1506,7 @@ describe('the subtitle list pack entries', () => {
     });
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: episodeId,
     });
@@ -1523,7 +1567,7 @@ describe('the subtitle list reference comparison', () => {
       await storeReferenceFamily({isSameTimeFamily: true});
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: toExtra({videoHash: VIDEO_HASH, videoSizeBytes: VIDEO_SIZE_BYTES}),
     });
 
@@ -1545,7 +1589,7 @@ describe('the subtitle list reference comparison', () => {
       });
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: toExtra({videoHash: VIDEO_HASH, videoSizeBytes: VIDEO_SIZE_BYTES}),
     });
 
@@ -1569,7 +1613,7 @@ describe('the subtitle list reference comparison', () => {
       isSameTimeFamily: true,
     });
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     const urlCodes = listUrlCodes(subtitles);
     expect(urlCodes.indexOf(familyUrlCode)).toBeLessThan(
@@ -1589,7 +1633,9 @@ describe('the subtitle list deadline', () => {
     opensubtitlesV3Client.searchSubtitles.mockResolvedValue([v3Hit]);
     const startedAt = Date.now();
 
-    const response = await requestSubtitleList({userConfigId: userConfig.id});
+    const response = await requestSubtitleList({
+      ...toInstallParams(userConfig),
+    });
 
     expect(Date.now() - startedAt).toBeLessThan(
       config.subtitleSearchDeadline + 500,
@@ -1610,7 +1656,9 @@ describe('the subtitle list deadline', () => {
     });
     const startedAt = Date.now();
 
-    const response = await requestSubtitleList({userConfigId: userConfig.id});
+    const response = await requestSubtitleList({
+      ...toInstallParams(userConfig),
+    });
 
     expect(Date.now() - startedAt).toBeLessThan(
       config.subtitleSearchDeadline + 500,
@@ -1626,7 +1674,7 @@ describe('the subtitle list deadline', () => {
     });
 
     await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'anime',
       videoId: `mal:${KITSU_MAL_ID}:5`,
     });
@@ -1650,10 +1698,12 @@ describe('the subtitle list deadline', () => {
     });
 
     const firstSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
     });
     await drainPendingSearches();
-    const nextSubtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const nextSubtitles = await getSubtitleList({
+      ...toInstallParams(userConfig),
+    });
 
     expect(firstSubtitles).toEqual([]);
     expect(listUrlCodes(nextSubtitles)).toEqual([toUrlCode(lateHit)]);
@@ -1670,7 +1720,7 @@ describe('a failing dependency of the subtitle list', () => {
     );
     opensubtitlesV3Client.searchSubtitles.mockResolvedValue([v3Hit]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles)).toEqual([toUrlCode(v3Hit)]);
   });
@@ -1683,7 +1733,7 @@ describe('a failing dependency of the subtitle list', () => {
       new SourceUnavailableError({subtitleSource: CatalogService.CINEMETA}),
     );
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(catalogRequest).toHaveBeenCalled();
     expect(listUrlCodes(subtitles)).toEqual([toUrlCode(searchHit)]);
@@ -1699,7 +1749,7 @@ describe('a failing dependency of the subtitle list', () => {
     const {userConfig} = await createListUserConfig();
 
     await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'anime',
       videoId: `kitsu:${KITSU_ID}:99`,
     });
@@ -1738,7 +1788,7 @@ describe('a failing dependency of the subtitle list', () => {
       answerLikeAnImdbSource(thesubtitledbClient);
 
       await getSubtitleList({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoType: 'anime',
         videoId: `kitsu:${KITSU_ID}:99`,
       });
@@ -1758,7 +1808,7 @@ describe('a failing dependency of the subtitle list', () => {
       answerLikeAnImdbSource(thesubtitledbClient);
 
       await getSubtitleList({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoType: 'anime',
         videoId: 'kitsu:9999:5',
       });
@@ -1780,7 +1830,9 @@ describe('a failing dependency of the subtitle list', () => {
       new Error('The configuration store is down.'),
     );
 
-    const response = await requestSubtitleList({userConfigId: userConfig.id});
+    const response = await requestSubtitleList({
+      ...toInstallParams(userConfig),
+    });
 
     expectListResponse(response);
     expect(response.json()).toEqual({subtitles: []});
@@ -1801,10 +1853,10 @@ describe('the subtitle list search credentials', () => {
     });
     const {userConfig: keylessUserConfig} = await createListUserConfig();
 
-    await getSubtitleList({userConfigId: invalidKeyUserConfig.id});
+    await getSubtitleList({...toInstallParams(invalidKeyUserConfig)});
     const invalidKeyCredentials = searchCredentials(thesubtitledbClient);
     const invalidKeyV3Credentials = searchCredentials(opensubtitlesV3Client);
-    await getSubtitleList({userConfigId: keylessUserConfig.id});
+    await getSubtitleList({...toInstallParams(keylessUserConfig)});
 
     expect(invalidKeyCredentials).toEqual([]);
     expect(invalidKeyV3Credentials).toEqual([null]);
@@ -1823,7 +1875,7 @@ describe('the subtitle list search credentials', () => {
       credentialStatus: CredentialStatus.INVALID,
     });
 
-    await getSubtitleList({userConfigId: userConfig.id});
+    await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(opensubtitlesClient.searchSubtitles).not.toHaveBeenCalled();
     expect(searchCredentials(thesubtitledbClient)).toEqual([null]);
@@ -1838,12 +1890,12 @@ describe('the subtitle list search credentials', () => {
       }),
     ]);
     const shownSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
     });
     opensubtitlesClient.isAvailable.mockResolvedValue(false);
 
     const hiddenSubtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
     });
 
     expect(shownSubtitles.map(({id}) => id)).toContain(NOTICE_ID);
@@ -1858,7 +1910,7 @@ describe('the subtitle list search credentials', () => {
     });
     opensubtitlesClient.isAvailable.mockResolvedValue(false);
 
-    await getSubtitleList({userConfigId: userConfig.id});
+    await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(opensubtitlesClient.searchSubtitles).not.toHaveBeenCalled();
     expect(searchCredentials(thesubtitledbClient)).toEqual([null]);
@@ -1878,7 +1930,7 @@ describe('the subtitle list search credentials', () => {
     await storeFile(storedUrlCode);
     opensubtitlesClient.isAvailable.mockResolvedValue(false);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles)).toEqual([storedUrlCode]);
   });
@@ -1888,7 +1940,7 @@ describe('the subtitle list search credentials', () => {
       credentials: [makeAccountCredential('account-user')],
     });
 
-    await getSubtitleList({userConfigId: userConfig.id});
+    await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(searchCredentials(opensubtitlesClient)).toEqual([
       expect.objectContaining({
@@ -1906,7 +1958,7 @@ describe('the subtitle list search credentials', () => {
       ],
     });
 
-    await getSubtitleList({userConfigId: userConfig.id});
+    await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(searchCredentials(opensubtitlesClient)).toEqual([
       expect.objectContaining({
@@ -1937,7 +1989,7 @@ describe('the OpenSubtitles account notice', () => {
     ]);
     opensubtitlesV3Client.searchSubtitles.mockResolvedValue([v3Hit]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     const listedRows = subtitles.slice(0, -1);
     expect(listedRows.length).toBeGreaterThan(0);
@@ -1951,7 +2003,7 @@ describe('the OpenSubtitles account notice', () => {
       id: NOTICE_ID,
       lang: 'tur',
       label: 'Add an OpenSubtitles account to see 2 more',
-      url: `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-notices/opensubtitles-account.srt`,
+      url: `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(userConfig))}/subtitle-notices/opensubtitles-account.srt`,
     });
   });
 
@@ -1980,7 +2032,7 @@ describe('the OpenSubtitles account notice', () => {
       }),
     ]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(subtitles.map(({lang}) => lang)).toEqual(['tur', 'eng']);
     expect(subtitles.at(-1)).toMatchObject({
@@ -2001,7 +2053,7 @@ describe('the OpenSubtitles account notice', () => {
       }),
     ]);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(subtitles).toEqual([
       expect.objectContaining({
@@ -2046,8 +2098,8 @@ describe('the OpenSubtitles account notice', () => {
     await storeHits(MOVIE_ID, opensubtitlesHits);
     const app = await getTestApp();
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
-    const noticeUrl = `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-notices/${subtitleNotice}.srt`;
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
+    const noticeUrl = `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(userConfig))}/subtitle-notices/${subtitleNotice}.srt`;
     const noticeResponse = await app.inject(
       noticeUrl.slice('http://localhost:80'.length),
     );
@@ -2081,7 +2133,7 @@ describe('the OpenSubtitles account notice', () => {
     await storeHits(MOVIE_ID, [storedHit]);
     await storeFile(toUrlCode(storedHit));
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     const labelByUrlCode = Object.fromEntries(
       subtitles.map(subtitle => [
@@ -2113,10 +2165,10 @@ describe('the OpenSubtitles account notice', () => {
     await storeHits(MOVIE_ID, [quotaHit]);
 
     const keylessSubtitles = await getSubtitleList({
-      userConfigId: keylessUserConfig.id,
+      ...toInstallParams(keylessUserConfig),
     });
     const keyedSubtitles = await getSubtitleList({
-      userConfigId: keyedUserConfig.id,
+      ...toInstallParams(keyedUserConfig),
     });
 
     expect(keylessSubtitles.map(({label}) => label)).toEqual([
@@ -2141,7 +2193,7 @@ describe('the subtitle list privacy', () => {
     thesubtitledbClient.searchSubtitles.mockResolvedValue([makeHit()]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: toExtra({
         videoHash: VIDEO_HASH,
         videoSizeBytes: VIDEO_SIZE_BYTES,
@@ -2176,7 +2228,7 @@ describe('the subtitle list privacy', () => {
     expect(linkedTables).toEqual([]);
     const cachedKeys = (await redis.keys('*')).filter(
       redisKey =>
-        !redisKey.startsWith('user-config-cache:v2:') &&
+        !redisKey.startsWith('user-config-cache:v4:') &&
         !redisKey.startsWith('cache-generation:'),
     );
     expect(cachedKeys.length).toBeGreaterThan(0);
@@ -2200,13 +2252,13 @@ describe('the subtitle list privacy', () => {
     thesubtitledbClient.searchSubtitles.mockRejectedValue(
       new Error('The fixture source broke.'),
     );
-    await getSubtitleList({userConfigId: userConfig.id, videoId: MOVIE_ID});
+    await getSubtitleList({...toInstallParams(userConfig), videoId: MOVIE_ID});
     vi.spyOn(userConfigCache, 'get').mockRejectedValue(
       new Error('The configuration store is down.'),
     );
 
     const response = await requestSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
     });
 
@@ -2283,7 +2335,7 @@ describe('a kitsu pack served after the list', () => {
     );
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'anime',
       videoId: kitsuVideoId,
     });
@@ -2309,7 +2361,7 @@ describe('a kitsu pack served after the list', () => {
     );
 
     const fileResponse = await requestFile(
-      `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-files/${malVideoId}/${packUrlCode}.srt`,
+      `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(userConfig))}/subtitle-files/${malVideoId}/${packUrlCode}.srt`,
     );
 
     expect(fileResponse.statusCode).toBe(StatusCodes.OK);
@@ -2331,7 +2383,7 @@ describe('a kitsu pack served after the list', () => {
     );
 
     const fileResponse = await requestFile(
-      `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-files/${kitsuVideoId}/${packUrlCode}.srt`,
+      `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(userConfig))}/subtitle-files/${kitsuVideoId}/${packUrlCode}.srt`,
     );
 
     expect(fileResponse.statusCode).toBe(StatusCodes.FAILED_DEPENDENCY);
@@ -2343,11 +2395,16 @@ describe('a kitsu pack served after the list', () => {
 describe('a file for a kitsu id', () => {
   const UNMAPPED_KITSU_VIDEO_ID = 'kitsu:9999:5';
 
-  async function requestKitsuFile({userConfigId, videoId, urlCode}) {
+  async function requestKitsuFile({
+    userConfigId,
+    installCode,
+    videoId,
+    urlCode,
+  }) {
     const app = await getTestApp();
     return app.inject({
       method: 'GET',
-      url: `${getTestAppBasePath()}/addon/${userConfigId}/subtitle-files/${videoId}/${urlCode}.srt`,
+      url: `${getTestAppBasePath()}${toFilePath({userConfigId, installCode, videoId, urlCode})}`,
     });
   }
 
@@ -2377,7 +2434,7 @@ describe('a file for a kitsu id', () => {
     );
 
     const response = await requestKitsuFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: UNMAPPED_KITSU_VIDEO_ID,
       urlCode,
     });
@@ -2398,7 +2455,7 @@ describe('a file for a kitsu id', () => {
     });
 
     const response = await requestKitsuFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -2418,7 +2475,7 @@ describe('a file for a kitsu id', () => {
     );
 
     const response = await requestKitsuFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: UNMAPPED_KITSU_VIDEO_ID,
       urlCode,
     });
@@ -2438,7 +2495,7 @@ describe('a file for a kitsu id', () => {
       .mockRejectedValue(new Error('The Kitsu lookup broke.'));
 
     const response = await requestKitsuFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: kitsuVideoId,
       urlCode,
     });
@@ -2466,7 +2523,7 @@ describe('a keyless source with only an invalid own key', () => {
     ]);
     await storeFile(storedUrlCode);
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles)).toEqual([storedUrlCode]);
   });
@@ -2479,7 +2536,7 @@ describe('a failing best-effort step of the subtitle list', () => {
     thesubtitledbClient.searchSubtitles.mockResolvedValue([searchHit]);
 
     const subtitles = await getSubtitleList({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       extra: `videoHash=${VIDEO_HASH}&videoSize=${VIDEO_SIZE_BYTES}&filename=Bad%00Name.mkv`,
     });
     await drainPendingSearches();
@@ -2509,7 +2566,7 @@ describe('a failing best-effort step of the subtitle list', () => {
       },
     );
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles).toSorted()).toEqual(urlCodes.toSorted());
   });
@@ -2522,7 +2579,7 @@ describe('a failing best-effort step of the subtitle list', () => {
       new Error('The catalog seam broke.'),
     );
 
-    const subtitles = await getSubtitleList({userConfigId: userConfig.id});
+    const subtitles = await getSubtitleList({...toInstallParams(userConfig)});
 
     expect(listUrlCodes(subtitles)).toEqual([toUrlCode(searchHit)]);
   });

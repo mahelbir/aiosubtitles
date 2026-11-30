@@ -28,6 +28,7 @@ import {
   expect,
   getConfigurationIdField,
   getLanguage,
+  getManifestUrlField,
   getOpenConfigurationLink,
   getPasswordDialog,
   getPasswordField,
@@ -38,6 +39,7 @@ import {
   openConfigure,
   openSection,
   openSignedIn,
+  readManifestUrl,
   readSessionToken,
   saveAndSettle,
   submitPassword,
@@ -139,6 +141,18 @@ function getDeleteButton(page) {
 
 function getDeleteDialog(page) {
   return page.getByRole('alertdialog');
+}
+
+async function acknowledgePasswordChange(page) {
+  const alert = page.getByRole('alertdialog', {name: 'Password changed.'});
+  await expect(
+    alert.getByText(
+      'Your addon URL has been updated. To continue receiving subtitles, reinstall the addon on every device where it is installed.',
+    ),
+  ).toBeVisible();
+  await expect(getToasts(page)).toHaveCount(0);
+  await alert.getByRole('button', {name: 'OK', exact: true}).click();
+  await expect(alert).toHaveCount(0);
 }
 
 async function fillChangePassword(page, {currentPassword, newPassword}) {
@@ -595,7 +609,7 @@ test.describe('manage', () => {
 
       await getChangePasswordButton(page).click();
 
-      await expectToasts(page, ['Password changed.']);
+      await acknowledgePasswordChange(page);
       userConfigs.setPassword({userConfigId, password: NEW_PASSWORD});
       await expect
         .poll(() => readSessionToken(page, userConfigId))
@@ -619,6 +633,37 @@ test.describe('manage', () => {
       await otherContext.close();
     });
 
+    test('shows the new addon URL once the password changes', async ({
+      page,
+      request,
+      userConfigs,
+    }) => {
+      const userConfig = await userConfigs.create({
+        password: PASSWORD,
+        languageCodes: STORED_LANGUAGE_CODES,
+      });
+      const {userConfigId} = userConfig;
+      const oldManifestUrl = await readManifestUrl(request, userConfig);
+      await openSignedIn(page, userConfig, MANAGE_TAB);
+      await fillChangePassword(page, {
+        currentPassword: PASSWORD,
+        newPassword: NEW_PASSWORD,
+      });
+
+      await getChangePasswordButton(page).click();
+
+      await acknowledgePasswordChange(page);
+      userConfigs.setPassword({userConfigId, password: NEW_PASSWORD});
+      const newManifestUrl = await readManifestUrl(request, {
+        userConfigId,
+        sessionToken: await readSessionToken(page, userConfigId),
+      });
+      expect(newManifestUrl).not.toBe(oldManifestUrl);
+      await openSection(page, 'Install');
+      await expect(getManifestUrlField(page)).toHaveValue(newManifestUrl);
+      await expect(getPasswordDialog(page)).toHaveCount(0);
+    });
+
     test('sends a second browser holding the old token back to the password prompt', async ({
       page,
       browser,
@@ -636,7 +681,7 @@ test.describe('manage', () => {
         newPassword: NEW_PASSWORD,
       });
       await getChangePasswordButton(page).click();
-      await expectToasts(page, ['Password changed.']);
+      await acknowledgePasswordChange(page);
       userConfigs.setPassword({userConfigId, password: NEW_PASSWORD});
 
       const otherContext = await browser.newContext({baseURL});

@@ -1,3 +1,4 @@
+import {sha256} from 'melperjs/node';
 import {describe, expect, it} from 'vitest';
 import {
   CredentialKind,
@@ -12,6 +13,7 @@ import {
   sealCredentialSecret,
 } from '../../src/lib/credential-secret.js';
 import {uuidV4} from '../../src/lib/common.js';
+import {hashPassword, toInstallCode} from '../../src/lib/crypto.js';
 import {userConfigCache} from '../../src/lib/user-config-cache.js';
 import {redis} from '../../src/redis/index.js';
 import {
@@ -65,6 +67,7 @@ describe('the configuration cache', () => {
     const cached = await userConfigCache.peek(userConfig.id);
     expect(cached).toEqual({
       userConfigId: userConfig.id,
+      installCodeDigest: sha256(toInstallCode(userConfig.passwordHash)),
       languageCodes: DEFAULT_LANGUAGE_CODES,
       subtitleLanguageLimit: 15,
       subtitleSourceSwitchStates: {[SubtitleSource.ALTYAZIDB]: true},
@@ -88,6 +91,10 @@ describe('the configuration cache', () => {
       ],
     });
     expect(JSON.stringify(cached)).not.toContain(PLAIN_API_KEY);
+    expect(JSON.stringify(cached)).not.toContain(userConfig.passwordHash);
+    expect(JSON.stringify(cached)).not.toContain(
+      toInstallCode(userConfig.passwordHash),
+    );
     expect(
       openCredentialSecret({
         userConfigId: userConfig.id,
@@ -97,14 +104,28 @@ describe('the configuration cache', () => {
     ).toEqual(altyazidbCredential.credentialSecret);
   });
 
-  it('keys a cached configuration under the shape that carries the sync settings', async () => {
+  it('keys a cached configuration under the shape that carries the install code digest', async () => {
     const {userConfig} = await createUserConfig();
 
     await primeUserConfigCache(userConfig.id);
 
     expect(await redis.keys('user-config-cache:*')).toEqual([
-      `user-config-cache:v2:${userConfig.id}`,
+      `user-config-cache:v4:${userConfig.id}`,
     ]);
+  });
+
+  it('drops the cached install code digest when the password changes', async () => {
+    const {userConfig} = await createUserConfig();
+    await primeUserConfigCache(userConfig.id);
+    const oldDigest = sha256(toInstallCode(userConfig.passwordHash));
+
+    await userConfig.update({passwordHash: hashPassword('a-new-password')});
+    const reloaded = await userConfigCache.get(userConfig.id);
+
+    expect(reloaded.installCodeDigest).toBe(
+      sha256(toInstallCode(userConfig.passwordHash)),
+    );
+    expect(reloaded.installCodeDigest).not.toBe(oldDigest);
   });
 
   it('caches an unknown id as null', async () => {

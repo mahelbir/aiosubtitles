@@ -11,13 +11,17 @@ import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placeme
 import {getUuidField} from '@repo/shared/schemas/common.js';
 import {config} from '../../../config/index.js';
 import {UserConfig} from '../../../db/models/user-config.js';
-import {getAddonUrl} from '../../../lib/addon-url.js';
+import {getAddonInstallUrl} from '../../../lib/addon-url.js';
 import {
   markCredentialStatus,
   openCredentialSecret,
   sealCredentialSecret,
 } from '../../../lib/credential-secret.js';
-import {hashPassword, verifyPassword} from '../../../lib/crypto.js';
+import {
+  hashPassword,
+  toInstallCode,
+  verifyPassword,
+} from '../../../lib/crypto.js';
 import {
   tooManyRequests,
   unauthorized,
@@ -141,15 +145,19 @@ export function toCredentialRow({
   };
 }
 
-export function toManifestUrl(request, userConfigId) {
-  return `${getAddonUrl({baseUrl: getRequestBaseUrl(request), userConfigId})}/manifest.json`;
+export function toManifestUrl(request, {userConfigId, passwordHash}) {
+  const addonInstallUrl = getAddonInstallUrl({
+    baseUrl: getRequestBaseUrl(request),
+    userConfigId,
+    installCode: toInstallCode(passwordHash),
+  });
+  return `${addonInstallUrl}/manifest.json`;
 }
 
 export function readUserConfigWithCredentials(userConfigId, options = {}) {
-  return UserConfig.withScope('withCredentials').findByPk(
-    userConfigId,
-    options,
-  );
+  return UserConfig.withScope('withCredentials')
+    .withScope('withInstallCode')
+    .findByPk(userConfigId, options);
 }
 
 export async function readMaskedUserConfig(request, userConfigId) {
@@ -236,7 +244,10 @@ async function checkCredential({
 function toMaskedUserConfig(request, userConfig) {
   return {
     userConfigId: userConfig.id,
-    manifestUrl: toManifestUrl(request, userConfig.id),
+    manifestUrl: toManifestUrl(request, {
+      userConfigId: userConfig.id,
+      passwordHash: userConfig.passwordHash,
+    }),
     languageCodes: userConfig.languageCodes,
     subtitleLanguageLimit: userConfig.subtitleLanguageLimit,
     subtitleSourceSwitchStates: Object.fromEntries(

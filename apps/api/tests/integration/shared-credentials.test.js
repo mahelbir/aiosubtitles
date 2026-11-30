@@ -18,7 +18,11 @@ import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subti
 import {toSubtitleSourceStatusError} from '../../src/lib/subtitle-sources/subtitle-source-request.js';
 import {userConfigCache} from '../../src/lib/user-config-cache.js';
 import {redis} from '../../src/redis/index.js';
-import {requestAddonPath, toListPath} from '../helpers/addon-requests.js';
+import {
+  requestAddonPath,
+  toInstallParams,
+  toListPath,
+} from '../helpers/addon-requests.js';
 import {getTestAppBasePath, setTestAppOptions} from '../helpers/app.js';
 import {readEnvelope} from '../helpers/assertions.js';
 import {createUserConfig} from '../helpers/factories.js';
@@ -154,9 +158,9 @@ function listRequestsTo(sitePrefix) {
     .filter(({url}) => url.startsWith(sitePrefix));
 }
 
-async function readSubtitleList({userConfigId, videoType, videoId}) {
+async function readSubtitleList({userConfig, videoType, videoId}) {
   const response = await requestAddonPath(
-    toListPath({userConfigId, videoType, videoId}),
+    toListPath({...toInstallParams(userConfig), videoType, videoId}),
   );
   expect(response.statusCode).toBe(StatusCodes.OK);
   await drainBackgroundQueues();
@@ -240,7 +244,7 @@ describe('Jimaku with a shared server key', () => {
     const {userConfig} = await createUserConfig({languageCodes: ['jpn']});
 
     const response = await readSubtitleList({
-      userConfigId: userConfig.id,
+      userConfig,
       videoType: 'anime',
       videoId: KITSU_VIDEO_ID,
     });
@@ -258,7 +262,7 @@ describe('Jimaku with a shared server key', () => {
     const {userConfig} = await createUserConfig({languageCodes: ['jpn']});
 
     const response = await readSubtitleList({
-      userConfigId: userConfig.id,
+      userConfig,
       videoType: 'anime',
       videoId: KITSU_VIDEO_ID,
     });
@@ -276,7 +280,7 @@ describe('Jimaku with a shared server key', () => {
     });
 
     const response = await readSubtitleList({
-      userConfigId: userConfig.id,
+      userConfig,
       videoType: 'anime',
       videoId: KITSU_VIDEO_ID,
     });
@@ -305,7 +309,7 @@ describe('Jimaku with a shared server key', () => {
 
     try {
       const response = await readSubtitleList({
-        userConfigId: userConfig.id,
+        userConfig,
         videoType: 'anime',
         videoId: KITSU_VIDEO_ID,
       });
@@ -404,7 +408,7 @@ describe('BetaSeries with a shared server key', () => {
     const {userConfig} = await createUserConfig({languageCodes: ['fre']});
 
     const response = await readSubtitleList({
-      userConfigId: userConfig.id,
+      userConfig,
       videoType: 'series',
       videoId: BETASERIES_VIDEO_ID,
     });
@@ -442,9 +446,9 @@ describe('AniSub with a shared server token', () => {
     );
   }
 
-  async function readFirstFile(userConfigId) {
+  async function readFirstFile(userConfig) {
     const listResponse = await readSubtitleList({
-      userConfigId,
+      userConfig,
       videoType: 'movie',
       videoId: ANISUB_VIDEO_ID,
     });
@@ -473,7 +477,7 @@ describe('AniSub with a shared server token', () => {
     answerSite(ANISUB_CDN_FILE_URL, toFileAnswer);
     const {userConfig} = await createUserConfig({languageCodes: ['tur']});
 
-    const fileResponse = await readFirstFile(userConfig.id);
+    const fileResponse = await readFirstFile(userConfig);
 
     expect(fileResponse.statusCode).toBe(StatusCodes.OK);
     expect(fileResponse.body).toContain('Merhaba dünya.');
@@ -501,7 +505,7 @@ describe('AniSub with a shared server token', () => {
     });
 
     await readSubtitleList({
-      userConfigId: userConfig.id,
+      userConfig,
       videoType: 'movie',
       videoId: ANISUB_VIDEO_ID,
     });
@@ -524,7 +528,7 @@ describe('AniSub with a shared server token', () => {
     });
 
     await readSubtitleList({
-      userConfigId: userConfig.id,
+      userConfig,
       videoType: 'movie',
       videoId: ANISUB_VIDEO_ID,
     });
@@ -542,7 +546,7 @@ describe('AniSub with a shared server token', () => {
     answerSite(ANISUB_SITE_FILE_URL, toFileAnswer);
     const {userConfig} = await createUserConfig({languageCodes: ['tur']});
 
-    const fileResponse = await readFirstFile(userConfig.id);
+    const fileResponse = await readFirstFile(userConfig);
 
     expect(fileResponse.statusCode).toBe(StatusCodes.OK);
     expect(fileResponse.body).toContain('Merhaba dünya.');
@@ -628,7 +632,7 @@ describe('OpenSubtitles with server app keys', () => {
 
     for (let listIndex = 0; listIndex < 2; listIndex += 1) {
       await readSubtitleList({
-        userConfigId: userConfig.id,
+        userConfig,
         videoType: 'movie',
         videoId: ANISUB_VIDEO_ID,
       });
@@ -676,7 +680,7 @@ describe('OpenSubtitles with server app keys', () => {
     });
 
     await readSubtitleList({
-      userConfigId: userConfig.id,
+      userConfig,
       videoType: 'movie',
       videoId: ANISUB_VIDEO_ID,
     });
@@ -692,7 +696,7 @@ describe('OpenSubtitles with server app keys', () => {
     const {userConfig} = await createUserConfig({languageCodes: ['tur']});
 
     await readSubtitleList({
-      userConfigId: userConfig.id,
+      userConfig,
       videoType: 'movie',
       videoId: ANISUB_VIDEO_ID,
     });

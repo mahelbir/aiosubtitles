@@ -13,6 +13,7 @@ import {UserConfigCredential} from './user-config-credential.js';
 
 export class UserConfig extends BaseModel {
   static sensitiveAttributes = ['passwordHash'];
+  static installCodeAttributes = ['passwordHash'];
   static credentialsInclude = {
     association: 'credentials',
     attributes: UserConfigCredential.embeddedAttributes,

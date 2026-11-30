@@ -22,6 +22,7 @@ import {SubtitleVideoBinding} from '../../src/db/models/subtitle-video-binding.j
 import {Subtitle} from '../../src/db/models/subtitle.js';
 import {uuidV4} from '../../src/lib/common.js';
 import {markCredentialStatus} from '../../src/lib/credential-secret.js';
+import {hashPassword} from '../../src/lib/crypto.js';
 import {SubtitleMessage} from '../../src/lib/stremio-row/stremio-row-enums.js';
 import {computeUrlCode} from '../../src/lib/stremio-row/url-code.js';
 import {
@@ -43,6 +44,12 @@ import {persistSearchHits} from '../../src/lib/subtitle-store/persist-search-hit
 import {readSubtitleFile} from '../../src/lib/subtitle-store/read-subtitle-file.js';
 import {userConfigCache} from '../../src/lib/user-config-cache.js';
 import {redis} from '../../src/redis/index.js';
+import {
+  UNKNOWN_INSTALL_CODE,
+  toFilePath,
+  toInstallParams,
+  toNoticePath,
+} from '../helpers/addon-requests.js';
 import {
   getTestApp,
   getTestAppBasePath,
@@ -276,6 +283,7 @@ function makeApiKeyCredential(subtitleSource, apiKey) {
 
 async function getSubtitleFile({
   userConfigId,
+  installCode = UNKNOWN_INSTALL_CODE,
   videoId,
   urlCode,
   fileExtension = SubtitleFileExtension.SRT,
@@ -284,16 +292,21 @@ async function getSubtitleFile({
   const app = await getTestApp();
   return app.inject({
     method: 'GET',
-    url: `${getTestAppBasePath()}/addon/${userConfigId}/subtitle-files/${videoId}/${urlCode}.${fileExtension}`,
+    url: `${getTestAppBasePath()}${toFilePath({userConfigId, installCode, videoId, urlCode, fileExtension})}`,
     headers,
   });
 }
 
-async function getSubtitleNotice({userConfigId, noticeName, headers = {}}) {
+async function getSubtitleNotice({
+  userConfigId,
+  installCode = UNKNOWN_INSTALL_CODE,
+  noticeName,
+  headers = {},
+}) {
   const app = await getTestApp();
   return app.inject({
     method: 'GET',
-    url: `${getTestAppBasePath()}/addon/${userConfigId}/subtitle-notices/${noticeName}.srt`,
+    url: `${getTestAppBasePath()}${toNoticePath({userConfigId, installCode, noticeName})}`,
     headers,
   });
 }
@@ -372,7 +385,7 @@ describe('the subtitle file route', () => {
     const {userConfig} = await createUserConfig();
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode: '0'.repeat(64),
     });
@@ -384,7 +397,7 @@ describe('the subtitle file route', () => {
     const {userConfig} = await createUserConfig();
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode: 'not-a-url-code',
       headers: {origin: STREMIO_ORIGIN},
@@ -403,7 +416,7 @@ describe('the subtitle file route', () => {
     });
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -420,7 +433,7 @@ describe('the subtitle file route', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
       headers: {origin: STREMIO_ORIGIN},
@@ -455,7 +468,7 @@ describe('the subtitle file route', () => {
     const {urlCode} = await storeHit(MOVIE_ID);
     yifyClient.downloadSubtitle.mockResolvedValue(toDownload(MOVIE_SRT));
     const firstResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -479,7 +492,7 @@ describe('the subtitle file route', () => {
     const {urlCode} = await storeHit(MOVIE_ID);
     yifyClient.downloadSubtitle.mockResolvedValue(toDownload(MOVIE_SRT));
     await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -491,7 +504,7 @@ describe('the subtitle file route', () => {
     );
 
     const storedResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -515,13 +528,13 @@ describe('the subtitle file route', () => {
     );
 
     const srtResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
       fileExtension: SubtitleFileExtension.SRT,
     });
     const assResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
       fileExtension: SubtitleFileExtension.ASS,
@@ -545,7 +558,7 @@ describe('the subtitle file route', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -562,7 +575,7 @@ describe('the subtitle file route', () => {
     const {userConfig} = await createUserConfig();
 
     const response = await getSubtitleNotice({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       noticeName: 'opensubtitles-account',
       headers: {origin: STREMIO_ORIGIN},
     });
@@ -632,7 +645,7 @@ describe('an OpenSubtitles download', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode: opensubtitlesUrlCode,
     });
@@ -674,7 +687,7 @@ describe('an OpenSubtitles download', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -707,7 +720,7 @@ describe('an OpenSubtitles download', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -752,7 +765,7 @@ describe('an OpenSubtitles download', () => {
     const {urlCode} = await storeHit(MOVIE_ID, makeOpensubtitlesHit());
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -806,7 +819,7 @@ describe('an OpenSubtitles download', () => {
     const {urlCode} = await storeHit(MOVIE_ID, makeOpensubtitlesHit());
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -845,7 +858,7 @@ describe('an OpenSubtitles download', () => {
     const {urlCode} = await storeHit(MOVIE_ID, makeOpensubtitlesHit());
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -883,7 +896,7 @@ describe('an OpenSubtitles download', () => {
     const {urlCode} = await storeHit(MOVIE_ID, makeOpensubtitlesHit());
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -910,7 +923,7 @@ describe('an OpenSubtitles download', () => {
     const {urlCode} = await storeHit(MOVIE_ID, makeOpensubtitlesHit());
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -928,7 +941,7 @@ describe('an OpenSubtitles download', () => {
     const {urlCode} = await storeHit(MOVIE_ID, makeOpensubtitlesHit());
 
     const deletedResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -940,6 +953,24 @@ describe('an OpenSubtitles download', () => {
 
     expectFailure(deletedResponse, StatusCodes.GONE);
     expectFailure(unknownResponse, StatusCodes.GONE);
+    expect(opensubtitlesClient.downloadSubtitle).not.toHaveBeenCalled();
+  });
+
+  it('never spends the account through an old install code once the password changes', async () => {
+    const {userConfig} = await createUserConfig({
+      credentials: [makeAccountCredential('account-user')],
+    });
+    const oldInstallParams = toInstallParams(userConfig);
+    await userConfig.update({passwordHash: hashPassword('a-new-password')});
+    const {urlCode} = await storeHit(MOVIE_ID, makeOpensubtitlesHit());
+
+    const response = await getSubtitleFile({
+      ...oldInstallParams,
+      videoId: MOVIE_ID,
+      urlCode,
+    });
+
+    expectFailure(response, StatusCodes.GONE);
     expect(opensubtitlesClient.downloadSubtitle).not.toHaveBeenCalled();
   });
 });
@@ -975,7 +1006,7 @@ describe('a download for another source', () => {
     altyazidbClient.downloadSubtitle.mockResolvedValue(toDownload(MOVIE_SRT));
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -1005,7 +1036,7 @@ describe('a download for another source', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -1040,7 +1071,7 @@ describe('a download for another source', () => {
     });
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -1078,7 +1109,7 @@ describe('a download for another source', () => {
     });
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -1111,7 +1142,7 @@ describe('a download for another source', () => {
       });
 
       const response = await getSubtitleFile({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoId: MOVIE_ID,
         urlCode,
       });
@@ -1146,7 +1177,7 @@ describe('a download for another source', () => {
       );
 
       const response = await getSubtitleFile({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoId: MOVIE_ID,
         urlCode,
       });
@@ -1165,7 +1196,7 @@ describe('a download for another source', () => {
       );
 
       const response = await getSubtitleFile({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoId: MOVIE_ID,
         urlCode,
       });
@@ -1212,7 +1243,11 @@ describe('a download for another source', () => {
     const {urlCode} = await storeHit(MOVIE_ID);
     const sourceAnswer = Promise.withResolvers();
     yifyClient.downloadSubtitle.mockImplementation(() => sourceAnswer.promise);
-    const request = {userConfigId: userConfig.id, videoId: MOVIE_ID, urlCode};
+    const request = {
+      ...toInstallParams(userConfig),
+      videoId: MOVIE_ID,
+      urlCode,
+    };
     const configLookup = vi.spyOn(userConfigCache, 'get');
 
     const responses = Promise.all([
@@ -1263,7 +1298,7 @@ describe('a download for another source', () => {
     const configLookup = vi.spyOn(userConfigCache, 'get');
 
     const rejectedResponse = getSubtitleFile({
-      userConfigId: rejectedConfig.id,
+      ...toInstallParams(rejectedConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -1271,7 +1306,7 @@ describe('a download for another source', () => {
       expect(opensubtitlesClient.downloadSubtitle).toHaveBeenCalledTimes(1);
     });
     const workingResponse = getSubtitleFile({
-      userConfigId: workingConfig.id,
+      ...toInstallParams(workingConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -1295,7 +1330,11 @@ describe('a download for another source', () => {
         toDownload('<!DOCTYPE html><html><body>Server error</body></html>'),
       )
       .mockResolvedValueOnce(toDownload(TURKISH_SRT));
-    const request = {userConfigId: userConfig.id, videoId: MOVIE_ID, urlCode};
+    const request = {
+      ...toInstallParams(userConfig),
+      videoId: MOVIE_ID,
+      urlCode,
+    };
 
     const firstResponse = await getSubtitleFile(request);
     const subtitle = await findSubtitleByUrlCode(urlCode);
@@ -1325,7 +1364,7 @@ describe('a download for another source', () => {
     );
 
     await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -1342,7 +1381,7 @@ describe('a download for another source', () => {
     const {urlCode} = await storeHit(MOVIE_ID);
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: 'x'.repeat(200),
       urlCode,
     });
@@ -1363,7 +1402,7 @@ describe('a download for another source', () => {
     altyazidbClient.downloadSubtitle.mockResolvedValue(toDownload(MOVIE_SRT));
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -1371,7 +1410,7 @@ describe('a download for another source', () => {
     expectFile(response, {body: MOVIE_SRT});
     const cachedKeys = (await redis.keys('*')).filter(
       redisKey =>
-        !redisKey.startsWith('user-config-cache:v2:') &&
+        !redisKey.startsWith('user-config-cache:v4:') &&
         !redisKey.startsWith('cache-generation:'),
     );
     const cachedEntries = await Promise.all(
@@ -1411,12 +1450,12 @@ describe('an archive download', () => {
     );
 
     const firstResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: firstEpisodeId,
       urlCode,
     });
     const secondResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: secondEpisodeId,
       urlCode,
     });
@@ -1476,7 +1515,7 @@ describe('an archive download', () => {
       ),
     );
     await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: episodeId,
       urlCode,
     });
@@ -1487,7 +1526,7 @@ describe('an archive download', () => {
     );
 
     const storedResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: episodeId,
       urlCode,
     });
@@ -1515,7 +1554,7 @@ describe('an archive download', () => {
       ),
     );
     const boundResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: episodeId,
       urlCode,
     });
@@ -1531,7 +1570,7 @@ describe('an archive download', () => {
       fileOrigin: SubtitleFileOrigin.DIRECT,
     });
     const laterResponse = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: episodeId,
       urlCode,
     });
@@ -1569,7 +1608,7 @@ describe('an archive download', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: episodeId,
       urlCode,
     });
@@ -1592,7 +1631,7 @@ describe('an archive download', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: episodeId,
       urlCode,
     });
@@ -1633,7 +1672,11 @@ describe('an archive download', () => {
         }),
       ),
     );
-    const request = {userConfigId: userConfig.id, videoId: episodeId, urlCode};
+    const request = {
+      ...toInstallParams(userConfig),
+      videoId: episodeId,
+      urlCode,
+    };
 
     const firstResponse = await getSubtitleFile(request);
     const secondResponse = await getSubtitleFile(request);
@@ -1669,12 +1712,12 @@ describe('an archive download', () => {
 
     const responses = Promise.all([
       getSubtitleFile({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoId: firstEpisodeId,
         urlCode,
       }),
       getSubtitleFile({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoId: secondEpisodeId,
         urlCode,
       }),
@@ -1700,7 +1743,7 @@ describe('an archive download', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: toEpisodeId(1, 1),
       urlCode,
     });
@@ -1720,7 +1763,7 @@ describe('an archive download', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: SERIES_ID,
       urlCode,
     });
@@ -1741,7 +1784,7 @@ describe('an archive download', () => {
     );
 
     const response = await getSubtitleFile({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode,
     });
@@ -1771,7 +1814,7 @@ describe('an archive download', () => {
       yifyClient.downloadSubtitle.mockResolvedValue(toDownload(buildArchive()));
 
       const response = await getSubtitleFile({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoId: MOVIE_ID,
         urlCode,
       });

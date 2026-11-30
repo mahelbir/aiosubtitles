@@ -60,6 +60,27 @@ export async function callApi(
   return (await response.json()).data;
 }
 
+export async function readManifestUrl(request, {userConfigId, sessionToken}) {
+  const {manifestUrl} = await callApi(
+    request,
+    'GET',
+    getUserConfigPath(userConfigId),
+    {sessionToken},
+  );
+  return manifestUrl;
+}
+
+export function getManifestUrlField(page) {
+  return getMain(page).getByRole('textbox', {
+    name: 'Addon URL',
+    exact: true,
+  });
+}
+
+export function getManifestUrlPattern(userConfigId) {
+  return new RegExp(`/addon/${userConfigId}/[\\w-]+/manifest\\.json$`);
+}
+
 export function openUserConfigSession(
   request,
   {userConfigId, password},

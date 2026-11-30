@@ -18,6 +18,9 @@ export function applyScopes() {
       [UserConfig.credentialsInclude.association, 'credentialPosition', 'ASC'],
     ],
   });
+  UserConfig.addScope('withInstallCode', {
+    attributes: {include: UserConfig.installCodeAttributes},
+  });
   Subtitle.addScope('download', {attributes: Subtitle.downloadAttributes});
   Subtitle.addScope('withStoredFile', {
     attributes: Subtitle.downloadAttributes,

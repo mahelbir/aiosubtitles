@@ -24,6 +24,8 @@ const cipherKey = deriveSecretKey('secret');
 
 const passwordFingerprintKey = deriveSecretKey('password-fingerprint');
 
+const installCodeKey = deriveSecretKey('install-code');
+
 /**
  * @param {string|Uint8Array} plain
  * @param {{context?: string, encoding?: CipherEncoding}} [options]
@@ -140,6 +142,10 @@ export function fingerprintSecret(secret, fingerprintKey) {
 
 export function fingerprintPasswordHash(passwordHash) {
   return fingerprintSecret(passwordHash, passwordFingerprintKey);
+}
+
+export function toInstallCode(passwordHash) {
+  return fingerprintSecret(passwordHash, installCodeKey);
 }
 
 export function isSameSecret(presented, expected) {

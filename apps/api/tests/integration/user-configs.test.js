@@ -17,6 +17,7 @@ import {sealCredentialSecret} from '../../src/lib/credential-secret.js';
 import {hashPassword} from '../../src/lib/crypto.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
+import {toInstallParams, toManifestPath} from '../helpers/addon-requests.js';
 import {
   getTestApp,
   getTestAppBasePath,
@@ -158,8 +159,11 @@ describe('creating a configuration', () => {
 
     expect(response.statusCode).toBe(StatusCodes.CREATED);
     const {data} = readEnvelope(response);
+    const created = await UserConfig.findByPk(data.userConfigId, {
+      attributes: ['id', 'passwordHash'],
+    });
     expect(data.manifestUrl).toBe(
-      `${getTestAppBaseUrl()}/addon/${data.userConfigId}/manifest.json`,
+      `${getTestAppBaseUrl()}${toManifestPath(toInstallParams(created))}`,
     );
     const stored = await UserConfigCredential.findOne({
       attributes: ['credentialSecret', 'credentialStatus'],
@@ -264,7 +268,7 @@ describe('reading a configuration', () => {
     const {data} = readEnvelope(response);
     expect(data).toEqual({
       userConfigId: userConfig.id,
-      manifestUrl: `${getTestAppBaseUrl()}/addon/${userConfig.id}/manifest.json`,
+      manifestUrl: `${getTestAppBaseUrl()}${toManifestPath(toInstallParams(userConfig))}`,
       languageCodes: ['tur'],
       subtitleLanguageLimit: userConfig.subtitleLanguageLimit,
       subtitleSourceSwitchStates: SWITCH_STATES,
@@ -1049,6 +1053,30 @@ describe('changing the password', () => {
     );
     expect((await login(userConfig.id, 'battery staple')).statusCode).toBe(
       StatusCodes.OK,
+    );
+  });
+
+  it('gives the configuration a new install link', async () => {
+    const {userConfig} = await seedUserConfig();
+    const oldManifestUrl = `${getTestAppBaseUrl()}${toManifestPath(toInstallParams(userConfig))}`;
+
+    const response = await callUserConfigApi({
+      method: 'PUT',
+      url: `${USER_CONFIGS_URL}/${userConfig.id}/password`,
+      payload: {currentPassword: PASSWORD, newPassword: 'battery staple'},
+      sessionToken: await openSession(userConfig.id),
+    });
+    const read = await callUserConfigApi({
+      method: 'GET',
+      url: `${USER_CONFIGS_URL}/${userConfig.id}`,
+      sessionToken: readEnvelope(response).data.sessionToken,
+    });
+
+    await userConfig.reload({attributes: ['id', 'passwordHash']});
+    const {manifestUrl} = readEnvelope(read).data;
+    expect(manifestUrl).not.toBe(oldManifestUrl);
+    expect(manifestUrl).toBe(
+      `${getTestAppBaseUrl()}${toManifestPath(toInstallParams(userConfig))}`,
     );
   });
 

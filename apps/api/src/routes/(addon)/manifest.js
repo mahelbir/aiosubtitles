@@ -6,12 +6,15 @@ import {
   ADDON_NAME,
 } from '@repo/shared/constants/app.js';
 import {config} from '../../config/index.js';
-import {ADDON_ROUTE_PREFIX} from '../../lib/addon-url.js';
+import {ADDON_INSTALL_ROUTE_PREFIX} from '../../lib/addon-url.js';
 import {RateLimitKey} from '../../lib/rate-limit.js';
 import {VIDEO_ID_PREFIXES} from '../../lib/video-catalog/parse-video-id.js';
 import {getRequestBaseUrl} from '../_request-base-url.js';
 import {AddonVideoType} from './_addon-video-type.js';
-import {readCachedUserConfig} from './_cached-user-config.js';
+import {
+  identifyInstalledUserConfig,
+  readInstalledUserConfig,
+} from './_cached-user-config.js';
 
 const ADDON_LOGO_PATH = '/logo.png';
 
@@ -61,6 +64,7 @@ const ADDON_ROUTE_CONFIG = {
       key: RateLimitKey.USER_CONFIG,
       max: MANIFEST_RATE_LIMIT_USER_CONFIG_MAX,
       timeWindow: config.rateLimitWindow,
+      identify: identifyInstalledUserConfig,
     },
   ],
   replyAddonFallback: (request, reply) =>
@@ -75,18 +79,16 @@ export default async function (fastify) {
   );
 
   fastify.get(
-    `${ADDON_ROUTE_PREFIX}/manifest.json`,
+    `${ADDON_INSTALL_ROUTE_PREFIX}/manifest.json`,
     {
       schema: {
         ...MANIFEST_SCHEMA,
-        params: z.object({userConfigId: z.string()}),
+        params: z.object({userConfigId: z.string(), installCode: z.string()}),
       },
       config: ADDON_ROUTE_CONFIG,
     },
     async request => {
-      const userConfig = await readCachedUserConfig(
-        request.params.userConfigId,
-      );
+      const userConfig = await readInstalledUserConfig(request.params);
       return toManifest(request, {isConfigurationRequired: !userConfig});
     },
   );

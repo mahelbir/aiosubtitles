@@ -14,6 +14,10 @@ import clientExport from '../../src/plugins/client-export.js';
 import {redis} from '../../src/redis/index.js';
 import configurePageRoutes from '../../src/routes/configure-page.js';
 import {
+  UNKNOWN_INSTALL_CODE,
+  toInstallPath,
+} from '../helpers/addon-requests.js';
+import {
   getTestApp,
   getTestAppBasePath,
   setTestAppPlugins,
@@ -39,6 +43,10 @@ const rateLimitStub = fp(async function rateLimitStub() {}, {
 });
 
 setTestAppPlugins([clientExportFixture]);
+
+function toConfigurePath(userConfigId) {
+  return `${toInstallPath({userConfigId, installCode: UNKNOWN_INSTALL_CODE})}/configure`;
+}
 
 const configureHtml = readFileSync(fixturePath('configure.html'), 'utf8');
 
@@ -175,7 +183,7 @@ describe('the configure page redirects', () => {
   });
 
   it("sends Stremio's configure link to the page with the config's id", async () => {
-    const response = await get(`/addon/${UUID_V4}/configure`);
+    const response = await get(toConfigurePath(UUID_V4));
 
     expect(response.statusCode).toBe(StatusCodes.MOVED_TEMPORARILY);
     expect(response.headers.location).toBe(
@@ -190,7 +198,7 @@ describe('the configure page redirects', () => {
       '00000000-0000-0000-0000-000000000000',
     ];
     const responses = await Promise.all(
-      ids.map(id => get(`/addon/${id}/configure`)),
+      ids.map(id => get(toConfigurePath(id))),
     );
 
     for (const response of responses) {
@@ -200,7 +208,7 @@ describe('the configure page redirects', () => {
   });
 
   it('drops an id that is not a UUID', async () => {
-    const response = await get('/addon/not-a-uuid/configure');
+    const response = await get(toConfigurePath('not-a-uuid'));
 
     expect(response.statusCode).toBe(StatusCodes.MOVED_TEMPORARILY);
     expect(response.headers.location).toBe('/configure');
@@ -225,7 +233,7 @@ describe('an API booted for development', () => {
       const [root, page, stored, asset] = await Promise.all([
         app.inject({method: 'GET', url: '/'}),
         app.inject({method: 'GET', url: `/configure?userConfigId=${UUID_V4}`}),
-        app.inject({method: 'GET', url: `/addon/${UUID_V4}/configure`}),
+        app.inject({method: 'GET', url: toConfigurePath(UUID_V4)}),
         app.inject({method: 'GET', url: CLIENT_EXPORT_ASSET_PATH}),
       ]);
 

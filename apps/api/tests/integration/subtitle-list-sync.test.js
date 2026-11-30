@@ -27,6 +27,8 @@ import {SubtitleSyncVerdict} from '../../src/lib/subtitle-sync/subtitle-sync-enu
 import {
   createStubVideoCatalog,
   requestAddonPath,
+  toInstallParams,
+  toInstallPath,
 } from '../helpers/addon-requests.js';
 import {getTestAppBaseUrl, setTestAppOptions} from '../helpers/app.js';
 import {createSubtitleSyncMap, createUserConfig} from '../helpers/factories.js';
@@ -202,8 +204,8 @@ async function storeSyncVideo({
   return {reference, corroborators, eligibles, rest};
 }
 
-function toListPath({userConfigId, videoType, videoId, videoHash}) {
-  const videoPath = `/addon/${userConfigId}/subtitles/${videoType}/${videoId}`;
+function toListPath({userConfig, videoType, videoId, videoHash}) {
+  const videoPath = `${toInstallPath(toInstallParams(userConfig))}/subtitles/${videoType}/${videoId}`;
   return videoHash
     ? `${videoPath}/videoHash=${videoHash}.json`
     : `${videoPath}.json`;
@@ -216,7 +218,7 @@ async function getSubtitleList({
   videoHash = VIDEO_HASH,
 }) {
   const response = await requestAddonPath(
-    toListPath({userConfigId: userConfig.id, videoType, videoId, videoHash}),
+    toListPath({userConfig, videoType, videoId, videoHash}),
   );
   expect(response.statusCode).toBe(StatusCodes.OK);
   return response.json().subtitles;
@@ -587,7 +589,7 @@ describe('the sync slots of the subtitle list', () => {
     const [slotRow] = await getSubtitleList({userConfig});
 
     expect(slotRow.url).toBe(
-      `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-sync-files/${MOVIE_ID}/${eligibles[0].urlCode}/${reference.urlCode}.ass`,
+      `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(userConfig))}/subtitle-sync-files/${MOVIE_ID}/${eligibles[0].urlCode}/${reference.urlCode}.ass`,
     );
   });
 
@@ -665,7 +667,7 @@ describe('the sync slots of the subtitle list', () => {
     ]);
     expect(readStateWord(subtitles[0])).toBe('Syncing');
     expect(subtitles[0].url).toBe(
-      `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-sync-files/${EPISODE_ID}/${rest[0].urlCode}/${reference.urlCode}.srt`,
+      `${getTestAppBaseUrl()}${toInstallPath(toInstallParams(userConfig))}/subtitle-sync-files/${EPISODE_ID}/${rest[0].urlCode}/${reference.urlCode}.srt`,
     );
   });
 });
@@ -683,7 +685,10 @@ describe('the subtitle list without sync slots', () => {
     const withoutConfigId = (subtitles, userConfig) =>
       subtitles.map(subtitle => ({
         ...subtitle,
-        url: subtitle.url.replace(userConfig.id, 'user-config'),
+        url: subtitle.url.replace(
+          toInstallPath(toInstallParams(userConfig)),
+          '/addon/user-config',
+        ),
       }));
     return {
       syncedSubtitles: withoutConfigId(syncedSubtitles, syncedConfig),

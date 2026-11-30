@@ -26,6 +26,7 @@ import {
   createStubVideoCatalog,
   requestAddonPath,
   toFilePath,
+  toInstallParams,
   toSyncFilePath,
 } from '../helpers/addon-requests.js';
 import {setTestAppOptions} from '../helpers/app.js';
@@ -117,7 +118,7 @@ function setCredentialBudget(windowMs) {
   ];
 }
 
-async function readAccountUserConfig(values = {}) {
+async function createAccountUserConfig(values = {}) {
   const {userConfig} = await createUserConfig({
     ...values,
     credentials: [
@@ -128,6 +129,11 @@ async function readAccountUserConfig(values = {}) {
       },
     ],
   });
+  return userConfig;
+}
+
+async function readAccountUserConfig(values = {}) {
+  const userConfig = await createAccountUserConfig(values);
   return userConfigCache.get(userConfig.id);
 }
 
@@ -406,12 +412,12 @@ describe('the sync job of a CD1 + CD2 candidate', () => {
 
 describe('the original file route', () => {
   it('serves no CD1 + CD2 candidate, which only sync rows serve', async () => {
-    const userConfig = await readAccountUserConfig();
+    const userConfig = await createAccountUserConfig();
     const candidateSubtitle = await createMergedSubtitle();
 
     const response = await requestAddonPath(
       toFilePath({
-        userConfigId: userConfig.userConfigId,
+        ...toInstallParams(userConfig),
         videoId: MOVIE_ID,
         urlCode: candidateSubtitle.urlCode,
       }),
@@ -424,12 +430,12 @@ describe('the original file route', () => {
 
 describe('the sync file route', () => {
   it('serves a CD1 + CD2 candidate synced against its reference', async () => {
-    const userConfig = await readAccountUserConfig();
+    const userConfig = await createAccountUserConfig();
     const pair = await createSyncPair();
 
     const response = await requestAddonPath(
       toSyncFilePath({
-        userConfigId: userConfig.userConfigId,
+        ...toInstallParams(userConfig),
         videoId: MOVIE_ID,
         urlCode: pair.candidateSubtitle.urlCode,
         referenceUrlCode: pair.referenceSubtitle.urlCode,
@@ -441,7 +447,7 @@ describe('the sync file route', () => {
   });
 
   it('takes no CD1 + CD2 candidate as a reference', async () => {
-    const userConfig = await readAccountUserConfig();
+    const userConfig = await createAccountUserConfig();
     const [candidateSubtitle, mergedSubtitle] = await Promise.all([
       createSubtitle({subtitleSource: SubtitleSource.YIFY}),
       createMergedSubtitle(),
@@ -449,7 +455,7 @@ describe('the sync file route', () => {
 
     const response = await requestAddonPath(
       toSyncFilePath({
-        userConfigId: userConfig.userConfigId,
+        ...toInstallParams(userConfig),
         videoId: MOVIE_ID,
         urlCode: candidateSubtitle.urlCode,
         referenceUrlCode: mergedSubtitle.urlCode,

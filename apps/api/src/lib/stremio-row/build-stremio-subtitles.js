@@ -37,6 +37,7 @@ export const buildStremioSubtitles = ({
   rankedRows,
   baseUrl,
   userConfigId,
+  installCode,
   videoId,
   shouldKeepAssStyling,
   syncReference = null,
@@ -50,6 +51,7 @@ export const buildStremioSubtitles = ({
       const fileUrlParts = {
         baseUrl,
         userConfigId,
+        installCode,
         videoId,
         urlCode: row.urlCode,
         fileExtension: shouldKeepAssStyling

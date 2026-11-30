@@ -14,11 +14,10 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {appAlert} from '@/lib/app-alert';
 import {useAppForm} from '@/lib/form';
 import {useChangeUserConfigPassword} from '../../api';
-import {useLoadedUserConfig} from '../../hooks/use-loaded-user-config';
 import {getRepeatPasswordCheck} from '../../lib/repeat-password-check';
-import {writeUserConfigSessionToken} from '../../lib/user-config-session';
 
 const changePasswordSchema = changeUserConfigPasswordSchema
   .extend({repeatNewPassword: z.string()})
@@ -27,13 +26,14 @@ const changePasswordSchema = changeUserConfigPasswordSchema
 const HALF_FIELD_CLASS = 'col-span-12 @md/field-group:col-span-6';
 
 export function ChangePasswordCard() {
-  const {userConfigId} = useLoadedUserConfig();
   const changeMutation = useChangeUserConfigPassword({
-    toast: true,
     onSuccess: changed => {
       if (changed) {
-        writeUserConfigSessionToken(userConfigId, changed.data.sessionToken);
         form.reset();
+        void appAlert.warning(changed.message, {
+          description:
+            'Your addon URL has been updated. To continue receiving subtitles, reinstall the addon on every device where it is installed.',
+        });
       }
     },
   });

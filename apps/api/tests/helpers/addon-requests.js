@@ -1,7 +1,10 @@
 import {vi} from 'vitest';
+import {toInstallCode} from '../../src/lib/crypto.js';
 import {getTestApp, getTestAppBasePath} from './app.js';
 
 const CLIENT_IP_PREFIX = '203.0.113.';
+
+export const UNKNOWN_INSTALL_CODE = 'unknown-install-code';
 
 export function toClientIp(callerIndex) {
   return `${CLIENT_IP_PREFIX}${callerIndex + 1}`;
@@ -11,35 +14,53 @@ export function asClientIp(callerIndex) {
   return {'x-real-ip': toClientIp(callerIndex)};
 }
 
-export function toListPath({userConfigId, videoType = 'movie', videoId}) {
-  return `/addon/${userConfigId}/subtitles/${videoType}/${videoId}.json`;
+export function toInstallParams(userConfig) {
+  return {
+    userConfigId: userConfig.id,
+    installCode: toInstallCode(userConfig.passwordHash),
+  };
+}
+
+export function toInstallPath({userConfigId, installCode}) {
+  return `/addon/${userConfigId}/${installCode}`;
+}
+
+export function toListPath({
+  userConfigId,
+  installCode,
+  videoType = 'movie',
+  videoId,
+}) {
+  return `${toInstallPath({userConfigId, installCode})}/subtitles/${videoType}/${videoId}.json`;
 }
 
 export function toFilePath({
   userConfigId,
+  installCode,
   videoId,
   urlCode,
   fileExtension = 'srt',
 }) {
-  return `/addon/${userConfigId}/subtitle-files/${videoId}/${urlCode}.${fileExtension}`;
+  return `${toInstallPath({userConfigId, installCode})}/subtitle-files/${videoId}/${urlCode}.${fileExtension}`;
 }
 
 export function toSyncFilePath({
   userConfigId,
+  installCode,
   videoId,
   urlCode,
   referenceUrlCode,
   fileExtension = 'srt',
 }) {
-  return `/addon/${userConfigId}/subtitle-sync-files/${videoId}/${urlCode}/${referenceUrlCode}.${fileExtension}`;
+  return `${toInstallPath({userConfigId, installCode})}/subtitle-sync-files/${videoId}/${urlCode}/${referenceUrlCode}.${fileExtension}`;
 }
 
-export function toNoticePath({userConfigId, noticeName}) {
-  return `/addon/${userConfigId}/subtitle-notices/${noticeName}.srt`;
+export function toNoticePath({userConfigId, installCode, noticeName}) {
+  return `${toInstallPath({userConfigId, installCode})}/subtitle-notices/${noticeName}.srt`;
 }
 
-export function toManifestPath(userConfigId) {
-  return `/addon/${userConfigId}/manifest.json`;
+export function toManifestPath({userConfigId, installCode}) {
+  return `${toInstallPath({userConfigId, installCode})}/manifest.json`;
 }
 
 export async function requestAddonPath(addonPath, headers = {}) {

@@ -42,13 +42,13 @@ export default async function (fastify, opts) {
         assertSubtitleSourcesRegistered(subtitleSourceRegistry, credentials),
       );
       const userConfigId = uuidV4();
+      const passwordHash = hashPassword(password);
       const manifestUrl = createdUserConfigSchema.shape.manifestUrl.safeParse(
-        toManifestUrl(request, userConfigId),
+        toManifestUrl(request, {userConfigId, passwordHash}),
       );
       if (!manifestUrl.success) {
         return reply.validationError(manifestUrl.error);
       }
-      const passwordHash = hashPassword(password);
       const userConfigCredentials = await sequelize.transaction(
         async transaction => {
           await UserConfig.create(

@@ -10,6 +10,7 @@ import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subti
 import {
   createStubVideoCatalog,
   requestAddonPath,
+  toInstallParams,
   toListPath,
 } from '../helpers/addon-requests.js';
 import {setTestAppOptions} from '../helpers/app.js';
@@ -61,9 +62,9 @@ function makeCommunityHit(siteFileId) {
   });
 }
 
-async function listUrlCodes(userConfigId) {
+async function listUrlCodes(userConfig) {
   const response = await requestAddonPath(
-    toListPath({userConfigId, videoId: MOVIE_ID}),
+    toListPath({...toInstallParams(userConfig), videoId: MOVIE_ID}),
   );
   expect(response.statusCode).toBe(StatusCodes.OK);
   return response
@@ -86,8 +87,8 @@ describe('a credential-scoped source in the list', () => {
     const {userConfig: firstUser} = await createTokenUserConfig('token-one');
     const {userConfig: secondUser} = await createTokenUserConfig('token-two');
 
-    const firstUrlCodes = await listUrlCodes(firstUser.id);
-    const secondUrlCodes = await listUrlCodes(secondUser.id);
+    const firstUrlCodes = await listUrlCodes(firstUser);
+    const secondUrlCodes = await listUrlCodes(secondUser);
 
     expect(firstUrlCodes).toEqual([toUrlCode(firstHit)]);
     expect(secondUrlCodes).toEqual([toUrlCode(secondHit)]);

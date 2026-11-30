@@ -1,4 +1,4 @@
-import {getAddonUrl} from '../addon-url.js';
+import {getAddonInstallUrl} from '../addon-url.js';
 
 export const VIDEO_ID_LENGTH_MAX = 128;
 const NON_PCHAR_PATTERN = /[^A-Za-z0-9\-._~!$&'()*+,;=:@]/gu;
@@ -17,6 +17,7 @@ const isVideoIdTooLong = (videoId, encodedVideoId) => {
 const buildVideoFileUrl = ({
   baseUrl,
   userConfigId,
+  installCode,
   videoId,
   fileRoute,
   filePath,
@@ -25,12 +26,13 @@ const buildVideoFileUrl = ({
   if (isVideoIdTooLong(videoId, encodedVideoId)) {
     return null;
   }
-  return `${getAddonUrl({baseUrl, userConfigId})}/${fileRoute}/${encodedVideoId}/${filePath}`;
+  return `${getAddonInstallUrl({baseUrl, userConfigId, installCode})}/${fileRoute}/${encodedVideoId}/${filePath}`;
 };
 
 export const buildSubtitleUrl = ({
   baseUrl,
   userConfigId,
+  installCode,
   videoId,
   urlCode,
   fileExtension,
@@ -38,6 +40,7 @@ export const buildSubtitleUrl = ({
   buildVideoFileUrl({
     baseUrl,
     userConfigId,
+    installCode,
     videoId,
     fileRoute: 'subtitle-files',
     filePath: `${urlCode}.${fileExtension}`,
@@ -46,6 +49,7 @@ export const buildSubtitleUrl = ({
 export const buildSubtitleSyncUrl = ({
   baseUrl,
   userConfigId,
+  installCode,
   videoId,
   urlCode,
   referenceUrlCode,
@@ -54,6 +58,7 @@ export const buildSubtitleSyncUrl = ({
   buildVideoFileUrl({
     baseUrl,
     userConfigId,
+    installCode,
     videoId,
     fileRoute: 'subtitle-sync-files',
     filePath: `${urlCode}/${referenceUrlCode}.${fileExtension}`,

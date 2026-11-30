@@ -579,7 +579,7 @@ describe('searchSubtitleSource', () => {
 
     const searchKeys = (await redis.keys('*')).filter(
       redisKey =>
-        !redisKey.startsWith('user-config-cache:v2:') &&
+        !redisKey.startsWith('user-config-cache:v4:') &&
         !redisKey.startsWith('cache-generation:'),
     );
     expect(searchKeys).toEqual(

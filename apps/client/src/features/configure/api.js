@@ -6,6 +6,7 @@ import {useLoadedUserConfig} from './hooks/use-loaded-user-config';
 import {
   isUserConfigSessionExpired,
   requestWithUserConfigSession,
+  writeUserConfigSessionToken,
 } from './lib/user-config-session';
 
 const USER_CONFIGS_PATH = '/api/user-configs';
@@ -197,8 +198,15 @@ function useLoadedUserConfigMutation(request, selfOptions, options) {
 
 export function useChangeUserConfigPassword(options) {
   return useLoadedUserConfigMutation(
-    changeUserConfigPassword,
-    FORM_MUTATION_OPTIONS,
+    async variables => {
+      const changed = await changeUserConfigPassword(variables);
+      writeUserConfigSessionToken(
+        variables.userConfigId,
+        changed.data.sessionToken,
+      );
+      return changed;
+    },
+    {...FORM_MUTATION_OPTIONS, invalidates: userConfigKeys.details()},
     options,
   );
 }

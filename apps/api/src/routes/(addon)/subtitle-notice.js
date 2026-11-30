@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {ADDON_ROUTE_PREFIX} from '../../lib/addon-url.js';
+import {ADDON_INSTALL_ROUTE_PREFIX} from '../../lib/addon-url.js';
 import {
   SubtitleMessage,
   SubtitleNotice,
@@ -13,13 +13,14 @@ import {
 const SUBTITLE_NOTICE_SCHEMA = {
   params: z.object({
     userConfigId: z.string(),
+    installCode: z.string(),
     noticeName: z.string(),
   }),
 };
 
 export default async function (fastify) {
   fastify.get(
-    `${ADDON_ROUTE_PREFIX}/subtitle-notices/:noticeName.srt`,
+    `${ADDON_INSTALL_ROUTE_PREFIX}/subtitle-notices/:noticeName.srt`,
     {
       schema: SUBTITLE_NOTICE_SCHEMA,
       config: toSubtitleFileRouteConfig(),

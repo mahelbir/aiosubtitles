@@ -1,16 +1,19 @@
 import {compact, isNil, pickBy} from 'es-toolkit';
+import {toInstallPath} from './addon-requests.js';
 
 const EXTRA_NAMES = ['videoHash', 'videoSize', 'filename'];
 const URI_COMPONENT_SUB_DELIM_PATTERN = /[!'()*]/g;
 
 export function buildStremioListUrl({
   userConfigId,
+  installCode,
   videoType,
   videoId,
   extras = {},
 }) {
   return toListUrl({
     userConfigId,
+    installCode,
     videoType,
     videoId: encodeURIComponent(videoId),
     extraSegment: toExtraSegment(
@@ -22,12 +25,14 @@ export function buildStremioListUrl({
 
 export function buildNuvioDesktopListUrl({
   userConfigId,
+  installCode,
   videoType,
   videoId,
   extras = {},
 }) {
   return toListUrl({
     userConfigId,
+    installCode,
     videoType,
     videoId: encodeUnreserved(videoId),
     extraSegment: toExtraSegment(toNuvioExtras(extras), encodeUnreserved),
@@ -36,19 +41,27 @@ export function buildNuvioDesktopListUrl({
 
 export function buildNuvioLegacyRequests({
   userConfigId,
+  installCode,
   videoType,
   videoId,
   extras = {},
 }) {
   const extraSegment = toExtraSegment(toNuvioExtras(extras), encodeUnreserved);
+  const listRequest = {userConfigId, installCode, videoType, videoId};
   return compact([
-    toListUrl({userConfigId, videoType, videoId, extraSegment: ''}),
-    extraSegment && toListUrl({userConfigId, videoType, videoId, extraSegment}),
+    toListUrl({...listRequest, extraSegment: ''}),
+    extraSegment && toListUrl({...listRequest, extraSegment}),
   ]);
 }
 
-function toListUrl({userConfigId, videoType, videoId, extraSegment}) {
-  const videoPath = `/addon/${userConfigId}/subtitles/${videoType}/${videoId}`;
+function toListUrl({
+  userConfigId,
+  installCode,
+  videoType,
+  videoId,
+  extraSegment,
+}) {
+  const videoPath = `${toInstallPath({userConfigId, installCode})}/subtitles/${videoType}/${videoId}`;
   return extraSegment
     ? `${videoPath}/${extraSegment}.json`
     : `${videoPath}.json`;

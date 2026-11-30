@@ -1,4 +1,3 @@
-import {attemptAsync} from 'es-toolkit';
 import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {buildMessageSrt} from '@repo/subtitle-core/file-format/message-srt.js';
 import {renderSubtitleFile} from '@repo/subtitle-core/file-format/render-subtitle.js';
@@ -7,7 +6,7 @@ import {RATE_LIMIT_HEADER_VALUE, RateLimitKey} from '../../lib/rate-limit.js';
 import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
 import {renderSyncedSubtitleFile} from '../../lib/subtitle-sync/render-synced-subtitle.js';
 import {SubtitleSyncVerdict} from '../../lib/subtitle-sync/subtitle-sync-enums.js';
-import {readCachedUserConfig} from './_cached-user-config.js';
+import {identifyInstalledUserConfig} from './_cached-user-config.js';
 
 const SUBTITLE_CONTENT_TYPES = Object.freeze({
   [SubtitleFileExtension.SRT]: 'application/x-subrip; charset=utf-8',
@@ -35,7 +34,7 @@ const SUBTITLE_FILE_RATE_LIMITS = [
     key: RateLimitKey.USER_CONFIG,
     max: config.rateLimitSubtitleFileUserConfigMax,
     timeWindow: config.rateLimitWindow,
-    identify: identifyStoredUserConfig,
+    identify: identifyInstalledUserConfig,
   },
 ];
 
@@ -119,11 +118,4 @@ function writeFileHeaders(reply, {fileExtension, cacheControl}) {
   return reply
     .type(SUBTITLE_CONTENT_TYPES[fileExtension])
     .header('cache-control', cacheControl);
-}
-
-async function identifyStoredUserConfig(request) {
-  const [, cachedUserConfig] = await attemptAsync(() =>
-    readCachedUserConfig(request.params.userConfigId),
-  );
-  return cachedUserConfig?.userConfigId ?? null;
 }

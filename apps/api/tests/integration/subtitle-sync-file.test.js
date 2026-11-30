@@ -24,6 +24,7 @@ import {SubtitleSyncMap} from '../../src/db/models/subtitle-sync-map.js';
 import {SubtitleVideoBinding} from '../../src/db/models/subtitle-video-binding.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
 import {uuidV4} from '../../src/lib/common.js';
+import {hashPassword} from '../../src/lib/crypto.js';
 import {computeUrlCode} from '../../src/lib/stremio-row/url-code.js';
 import {
   drainBackgroundQueues,
@@ -44,9 +45,11 @@ import {
 import {userConfigCache} from '../../src/lib/user-config-cache.js';
 import {redis} from '../../src/redis/index.js';
 import {
+  UNKNOWN_INSTALL_CODE,
   asClientIp,
   createStubVideoCatalog,
   requestAddonPath,
+  toInstallParams,
   toSyncFilePath,
 } from '../helpers/addon-requests.js';
 import {setTestAppOptions} from '../helpers/app.js';
@@ -193,7 +196,7 @@ function requestSyncFile({
 }) {
   return requestAddonPath(
     toSyncFilePath({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: MOVIE_ID,
       urlCode: candidateSubtitle.urlCode,
       referenceUrlCode: referenceSubtitle.urlCode,
@@ -694,7 +697,7 @@ describe('a sync file for a season pack', () => {
   function requestEpisodeSyncFile(pair, episodeNumber) {
     return requestAddonPath(
       toSyncFilePath({
-        userConfigId: pair.userConfig.id,
+        ...toInstallParams(pair.userConfig),
         videoId: `${SERIES_ID}:1:${episodeNumber}`,
         urlCode: pair.candidateSubtitle.urlCode,
         referenceUrlCode: pair.referenceSubtitle.urlCode,
@@ -750,7 +753,7 @@ describe('a sync file for a season pack', () => {
 
       const response = await requestAddonPath(
         toSyncFilePath({
-          userConfigId: pair.userConfig.id,
+          ...toInstallParams(pair.userConfig),
           videoId: `${SERIES_ID}:1:1`,
           urlCode: pair.candidateSubtitle.urlCode,
           referenceUrlCode: pair.referenceSubtitle.urlCode,
@@ -842,7 +845,7 @@ describe('a sync file that cannot be served', () => {
 
     const response = await requestAddonPath(
       toSyncFilePath({
-        userConfigId: pair.userConfig.id,
+        ...toInstallParams(pair.userConfig),
         videoId: MOVIE_ID,
         urlCode: pair.candidateSubtitle.urlCode,
         referenceUrlCode: pair.referenceSubtitle.urlCode,
@@ -902,9 +905,44 @@ describe('a sync file that cannot be served', () => {
     expect(opensubtitlesClient.downloadSubtitle).not.toHaveBeenCalled();
   });
 
+  it('never spends the account through an old install code once the password changes', async () => {
+    const [{userConfig}, candidateSubtitle, referenceSubtitle] =
+      await Promise.all([
+        createUserConfig({
+          credentials: [
+            {
+              subtitleSource: SubtitleSource.OPENSUBTITLES,
+              credentialKind: CredentialKind.ACCOUNT,
+              credentialSecret: {
+                username: 'account-user',
+                password: 'account-user-password',
+              },
+            },
+          ],
+        }),
+        createSubtitle({subtitleSource: SubtitleSource.OPENSUBTITLES}),
+        createStoredSubtitle({fileText: REFERENCE_SRT}),
+      ]);
+    const oldInstallParams = toInstallParams(userConfig);
+    await userConfig.update({passwordHash: hashPassword('a-new-password')});
+
+    const response = await requestAddonPath(
+      toSyncFilePath({
+        ...oldInstallParams,
+        videoId: MOVIE_ID,
+        urlCode: candidateSubtitle.urlCode,
+        referenceUrlCode: referenceSubtitle.urlCode,
+      }),
+    );
+
+    expectFailure(response, StatusCodes.GONE);
+    expect(opensubtitlesClient.downloadSubtitle).not.toHaveBeenCalled();
+  });
+
   it('answers 429 with Retry-After once one address spends its window', async () => {
     const addonPath = toSyncFilePath({
       userConfigId: uuidV4(),
+      installCode: UNKNOWN_INSTALL_CODE,
       videoId: MOVIE_ID,
       urlCode: UNKNOWN_URL_CODE,
       referenceUrlCode: UNKNOWN_URL_CODE,
@@ -932,7 +970,7 @@ describe('a sync file that cannot be served', () => {
 
       const response = await requestAddonPath(
         toSyncFilePath({
-          userConfigId: pair.userConfig.id,
+          ...toInstallParams(pair.userConfig),
           videoId: MOVIE_ID,
           urlCode: pair.candidateSubtitle.urlCode,
           referenceUrlCode: pair.referenceSubtitle.urlCode,

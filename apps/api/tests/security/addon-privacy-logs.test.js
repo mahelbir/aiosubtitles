@@ -18,6 +18,7 @@ import {
   createStubVideoCatalog,
   requestAddonPath,
   toFilePath,
+  toInstallParams,
   toListPath,
   toNoticePath,
 } from '../helpers/addon-requests.js';
@@ -28,6 +29,7 @@ import {makeSwitchStatesOnly} from '../helpers/user-config-factories.js';
 
 const MOVIE_ID = 'tt0133093';
 const USER_CONFIG_PLACEHOLDER = ':userConfigId';
+const INSTALL_CODE_PLACEHOLDER = ':installCode';
 const ERROR_LOG_LEVEL = 50;
 const MOVIE_SRT = '1\n00:00:01,000 --> 00:00:03,000\nMerhaba dünya.\n';
 
@@ -97,7 +99,7 @@ async function storeHit(hitOverrides) {
   return computeUrlCode({...searchHit, archiveEntryPath: ''});
 }
 
-async function runAddonRequests(userConfigId) {
+async function runAddonRequests(userConfig) {
   const [servedUrlCode, failingUrlCode] = await Promise.all([
     storeHit({subtitleSource: SubtitleSource.THESUBTITLEDB}),
     storeHit({subtitleSource: SubtitleSource.OPENSUBTITLES_V3}),
@@ -105,12 +107,13 @@ async function runAddonRequests(userConfigId) {
   thesubtitledbClient.searchSubtitles.mockResolvedValue([
     makeSubtitleSourceHit(),
   ]);
+  const installParams = toInstallParams(userConfig);
   const addonPaths = [
-    toListPath({userConfigId, videoId: MOVIE_ID}),
-    toFilePath({userConfigId, videoId: MOVIE_ID, urlCode: servedUrlCode}),
-    toFilePath({userConfigId, videoId: MOVIE_ID, urlCode: failingUrlCode}),
+    toListPath({...installParams, videoId: MOVIE_ID}),
+    toFilePath({...installParams, videoId: MOVIE_ID, urlCode: servedUrlCode}),
+    toFilePath({...installParams, videoId: MOVIE_ID, urlCode: failingUrlCode}),
     toNoticePath({
-      userConfigId,
+      ...installParams,
       noticeName: SubtitleNotice.OPENSUBTITLES_ACCOUNT,
     }),
   ];
@@ -121,12 +124,12 @@ async function runAddonRequests(userConfigId) {
   return responses;
 }
 
-async function failSubtitleList(userConfigId) {
+async function failSubtitleList(userConfig) {
   vi.spyOn(userConfigCache, 'get').mockRejectedValue(
     new Error('The configuration store is down.'),
   );
   return requestAddonPath(
-    toListPath({userConfigId, videoId: MOVIE_ID}),
+    toListPath({...toInstallParams(userConfig), videoId: MOVIE_ID}),
     asClientIp(0),
   );
 }
@@ -138,11 +141,12 @@ function readErrorLines() {
 }
 
 describe('the addon route logs', () => {
-  it('never write the user config id', async () => {
+  it('never write the user config id or the install code', async () => {
     const userConfig = await createAddonUserConfig();
+    const {installCode} = toInstallParams(userConfig);
 
-    const responses = await runAddonRequests(userConfig.id);
-    responses.push(await failSubtitleList(userConfig.id));
+    const responses = await runAddonRequests(userConfig);
+    responses.push(await failSubtitleList(userConfig));
     await drainPendingSearches();
 
     expect(responses.map(response => response.statusCode)).toEqual([
@@ -156,6 +160,9 @@ describe('the addon route logs', () => {
     expect(logLines.filter(logLine => logLine.includes(userConfig.id))).toEqual(
       [],
     );
+    expect(logLines.filter(logLine => logLine.includes(installCode))).toEqual(
+      [],
+    );
     expect(
       logLines.some(
         logLine =>
@@ -167,11 +174,20 @@ describe('the addon route logs', () => {
   it('write the request url with the user config placeholder', async () => {
     const userConfig = await createAddonUserConfig();
 
-    await runAddonRequests(userConfig.id);
+    await runAddonRequests(userConfig);
 
     expect(
       logLines.filter(logLine =>
-        logLine.includes(`/addon/${USER_CONFIG_PLACEHOLDER}/subtitle-files/`),
+        logLine.includes(
+          `/addon/${USER_CONFIG_PLACEHOLDER}/${INSTALL_CODE_PLACEHOLDER}/subtitle-files/`,
+        ),
+      ),
+    ).not.toEqual([]);
+    expect(
+      logLines.filter(logLine =>
+        logLine.includes(
+          `/addon/${USER_CONFIG_PLACEHOLDER}/${INSTALL_CODE_PLACEHOLDER}/subtitles/`,
+        ),
       ),
     ).not.toEqual([]);
   });
@@ -179,7 +195,7 @@ describe('the addon route logs', () => {
   it('write a failed list with the user config placeholder and without the video', async () => {
     const userConfig = await createAddonUserConfig();
 
-    const response = await failSubtitleList(userConfig.id);
+    const response = await failSubtitleList(userConfig);
     const errorLines = readErrorLines();
 
     expect(response.statusCode).toBe(StatusCodes.OK);
@@ -187,7 +203,9 @@ describe('the addon route logs', () => {
     expect(errorLines).not.toEqual([]);
     expect(
       errorLines.filter(errorLine =>
-        errorLine.includes(`/addon/${USER_CONFIG_PLACEHOLDER}/subtitles/`),
+        errorLine.includes(
+          `/addon/${USER_CONFIG_PLACEHOLDER}/${INSTALL_CODE_PLACEHOLDER}/subtitles/`,
+        ),
       ),
     ).not.toEqual([]);
     expect(

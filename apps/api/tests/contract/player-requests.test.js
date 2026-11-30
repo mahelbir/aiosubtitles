@@ -14,6 +14,9 @@ import {
   createStubVideoCatalog,
   requestAddonPath,
   toFilePath,
+  toInstallParams,
+  toInstallPath,
+  toManifestPath,
   toNoticePath,
 } from '../helpers/addon-requests.js';
 import {getTestAppBasePath, setTestAppOptions} from '../helpers/app.js';
@@ -267,7 +270,7 @@ describe('a Stremio player request', () => {
     const userConfig = await createPlayerUserConfig();
 
     const listUrl = buildStremioListUrl({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: EPISODE_ID,
       extras: PLAYER_EXTRAS,
@@ -275,7 +278,7 @@ describe('a Stremio player request', () => {
     const response = await requestAddonPath(listUrl, ORIGIN_HEADERS);
 
     expect(listUrl).toBe(
-      `/addon/${userConfig.id}/subtitles/series/${ENCODED_EPISODE_ID}/videoHash=${VIDEO_HASH}&videoSize=${VIDEO_SIZE_BYTES}&filename=${VIDEO_FILENAME}.json`,
+      `${toInstallPath(toInstallParams(userConfig))}/subtitles/series/${ENCODED_EPISODE_ID}/videoHash=${VIDEO_HASH}&videoSize=${VIDEO_SIZE_BYTES}&filename=${VIDEO_FILENAME}.json`,
     );
     const subtitles = readSubtitleRows(response);
     expectStremioRows(subtitles);
@@ -299,7 +302,7 @@ describe('a Stremio player request', () => {
 
     const response = await requestAddonPath(
       buildStremioListUrl({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoType: 'tv',
         videoId: EPISODE_ID,
         extras: PLAYER_EXTRAS,
@@ -316,7 +319,7 @@ describe('a Stremio player request', () => {
   it('keeps error-path log lines free of the config id and video', async () => {
     const userConfig = await createPlayerUserConfig();
     const listRequest = {
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoId: EPISODE_ID,
       extras: PLAYER_EXTRAS,
     };
@@ -327,7 +330,7 @@ describe('a Stremio player request', () => {
         ORIGIN_HEADERS,
       ),
       requestAddonPath(
-        `/addon/${userConfig.id}/subtitles/series/${EPISODE_ID}/videoHash=${VIDEO_HASH}&filename=${VIDEO_FILENAME}%zz.json`,
+        `${toInstallPath(listRequest)}/subtitles/series/${EPISODE_ID}/videoHash=${VIDEO_HASH}&filename=${VIDEO_FILENAME}%zz.json`,
         ORIGIN_HEADERS,
       ),
     ]);
@@ -351,7 +354,7 @@ describe('the request log of each player', () => {
 
       const responses = [];
       for (const listUrl of buildListUrls({
-        userConfigId: userConfig.id,
+        ...toInstallParams(userConfig),
         videoType: 'series',
         videoId: EPISODE_ID,
         extras: PLAYER_EXTRAS,
@@ -375,7 +378,7 @@ describe('a Nuvio desktop player request', () => {
     const userConfig = await createPlayerUserConfig();
 
     const listUrl = buildNuvioDesktopListUrl({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: EPISODE_ID,
       extras: {videoHash: VIDEO_HASH, videoSize: VIDEO_SIZE_BYTES},
@@ -383,7 +386,7 @@ describe('a Nuvio desktop player request', () => {
     const response = await requestAddonPath(listUrl, ORIGIN_HEADERS);
 
     expect(listUrl).toBe(
-      `/addon/${userConfig.id}/subtitles/series/${ENCODED_EPISODE_ID}/videoHash=${VIDEO_HASH}&videoSize=${VIDEO_SIZE_BYTES}.json`,
+      `${toInstallPath(toInstallParams(userConfig))}/subtitles/series/${ENCODED_EPISODE_ID}/videoHash=${VIDEO_HASH}&videoSize=${VIDEO_SIZE_BYTES}.json`,
     );
     const subtitles = readSubtitleRows(response);
     expectStremioRows(subtitles);
@@ -402,7 +405,7 @@ describe('a Nuvio native player request pair', () => {
   it('keeps every first-answer row url and id in the answer with extras', async () => {
     const userConfig = await createPlayerUserConfig();
     const listUrls = buildNuvioLegacyRequests({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: EPISODE_ID,
       extras: PLAYER_EXTRAS,
@@ -432,7 +435,7 @@ describe('a Nuvio native player request pair', () => {
   it('keeps every row inside the native player limits', async () => {
     const userConfig = await createPlayerUserConfig();
     const listUrls = buildNuvioLegacyRequests({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: EPISODE_ID,
       extras: PLAYER_EXTRAS,
@@ -466,11 +469,14 @@ describe('a Nuvio native player request pair', () => {
     expect(
       buildNuvioLegacyRequests({
         userConfigId: 'user-config',
+        installCode: 'install-code',
         videoType: 'series',
         videoId: EPISODE_ID,
         extras: {videoHash: '', videoSize: 0, filename: ''},
       }),
-    ).toEqual([`/addon/user-config/subtitles/series/${EPISODE_ID}.json`]);
+    ).toEqual([
+      `/addon/user-config/install-code/subtitles/series/${EPISODE_ID}.json`,
+    ]);
   });
 });
 
@@ -498,7 +504,7 @@ describe('the sync rows a player lists', () => {
         : defaultDownload(hit),
     );
     const [plainUrl, extraUrl] = buildNuvioLegacyRequests({
-      userConfigId: userConfig.id,
+      ...toInstallParams(userConfig),
       videoType: 'series',
       videoId: EPISODE_ID,
       extras: PLAYER_EXTRAS,
@@ -521,7 +527,7 @@ describe('the sync rows a player lists', () => {
     expect(syncRows.length).toBeGreaterThan(0);
     expect(subtitles.slice(0, syncRows.length)).toEqual(syncRows);
     expect(syncRows.map(({url}) => new URL(url).pathname)).toContain(
-      `${getTestAppBasePath()}/addon/${userConfig.id}/subtitle-sync-files/${EPISODE_ID}/${toHitUrlCode(driftedHit)}/${toHitUrlCode(HASH_HIT)}.srt`,
+      `${getTestAppBasePath()}${toInstallPath(toInstallParams(userConfig))}/subtitle-sync-files/${EPISODE_ID}/${toHitUrlCode(driftedHit)}/${toHitUrlCode(HASH_HIT)}.srt`,
     );
     for (const syncRow of syncRows) {
       expect(syncRow.id).toMatch(SYNC_ROW_PATTERN);
@@ -550,7 +556,7 @@ describe('the extras encoding of each player', () => {
 
       const response = await requestAddonPath(
         buildListUrl({
-          userConfigId: userConfig.id,
+          ...toInstallParams(userConfig),
           videoType: 'series',
           videoId: EPISODE_ID,
           extras: {...PLAYER_EXTRAS, filename: ENCODED_VIDEO_FILENAME},
@@ -573,14 +579,14 @@ describe('the extras encoding of each player', () => {
 describe('the manifest a player installs', () => {
   it.each([
     ['general', () => '/manifest.json'],
-    ['configured', userConfigId => `/addon/${userConfigId}/manifest.json`],
+    ['configured', userConfig => toManifestPath(toInstallParams(userConfig))],
   ])(
     'carries every required field in the %s manifest',
-    async (_, toManifestPath) => {
+    async (_, toPlayerManifestPath) => {
       const userConfig = await createPlayerUserConfig();
 
       const response = await requestAddonPath(
-        toManifestPath(userConfig.id),
+        toPlayerManifestPath(userConfig),
         ORIGIN_HEADERS,
       );
 
@@ -615,7 +621,7 @@ describe('the file links a player follows', () => {
     const subtitles = readSubtitleRows(
       await requestAddonPath(
         buildStremioListUrl({
-          userConfigId: userConfig.id,
+          ...toInstallParams(userConfig),
           videoType: 'series',
           videoId: EPISODE_ID,
           extras: PLAYER_EXTRAS,
@@ -652,14 +658,14 @@ describe('the file links a player follows', () => {
     const [unknownFileResponse, unknownNoticeResponse] = await Promise.all([
       requestAddonPath(
         toFilePath({
-          userConfigId: userConfig.id,
+          ...toInstallParams(userConfig),
           videoId: EPISODE_ID,
           urlCode: UNKNOWN_URL_CODE,
         }),
         ORIGIN_HEADERS,
       ),
       requestAddonPath(
-        toNoticePath({userConfigId: userConfig.id, noticeName: 'no-such'}),
+        toNoticePath({...toInstallParams(userConfig), noticeName: 'no-such'}),
         ORIGIN_HEADERS,
       ),
     ]);

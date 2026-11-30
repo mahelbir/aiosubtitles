@@ -28,6 +28,8 @@ import {
   getAllSourcesCheckbox,
   getConfigurationIdField,
   getLanguage,
+  getManifestUrlField,
+  getManifestUrlPattern,
   getOpenConfigurationLink,
   getPasswordDialog,
   getPasswordField,
@@ -38,6 +40,7 @@ import {
   openConfigure,
   openSection,
   openSignedIn,
+  readManifestUrl,
   readSessionToken,
   saveAndSettle,
   submitPassword,
@@ -142,9 +145,9 @@ test.describe('configure', () => {
       const userConfigId = new URL(page.url()).searchParams.get('userConfigId');
       userConfigs.track({userConfigId, password: PASSWORD});
       await expectSearchParams(page).toEqual({userConfigId, tab: 'install'});
-      await expect(
-        getMain(page).getByRole('textbox', {name: 'Addon URL', exact: true}),
-      ).toHaveValue(new RegExp(`/addon/${userConfigId}/manifest\\.json$`));
+      await expect(getManifestUrlField(page)).toHaveValue(
+        getManifestUrlPattern(userConfigId),
+      );
       await expect(getVisibleText(page, SAVED_TEXT)).toBeVisible();
       await expect(getVisibleText(page, NOT_SAVED_YET_TEXT)).toHaveCount(0);
       expect(await readSessionToken(page, userConfigId)).toEqual(
@@ -205,12 +208,14 @@ test.describe('configure', () => {
       request,
       userConfigs,
     }) => {
-      const {userConfigId} = await userConfigs.create({
+      const userConfig = await userConfigs.create({
         password: PASSWORD,
         languageCodes: STORED_LANGUAGE_CODES,
       });
+      const {userConfigId} = userConfig;
+      const manifestUrl = await readManifestUrl(request, userConfig);
       const redirect = await request.get(
-        getApiUrl(`/addon/${userConfigId}/configure`),
+        manifestUrl.replace(/manifest\.json$/, 'configure'),
         {maxRedirects: 0},
       );
       expect(redirect.status()).toBe(StatusCodes.MOVED_TEMPORARILY);

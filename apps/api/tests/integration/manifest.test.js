@@ -1,7 +1,14 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {StatusCodes} from 'http-status-codes';
 import {uuidV4} from '../../src/lib/common.js';
+import {hashPassword} from '../../src/lib/crypto.js';
 import {userConfigCache} from '../../src/lib/user-config-cache.js';
+import {
+  UNKNOWN_INSTALL_CODE,
+  toInstallParams,
+  toInstallPath,
+  toManifestPath,
+} from '../helpers/addon-requests.js';
 import {
   getTestApp,
   getTestAppBasePath,
@@ -37,6 +44,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function toUnknownManifestPath(userConfigId) {
+  return toManifestPath({userConfigId, installCode: UNKNOWN_INSTALL_CODE});
+}
+
 async function get(url, headers = {}) {
   const app = await getTestApp();
   return app.inject({
@@ -58,7 +69,7 @@ describe('the manifest', () => {
   it('serves a stored configuration a manifest that needs no configuration', async () => {
     const {userConfig} = await createUserConfig();
 
-    const response = await get(`/addon/${userConfig.id}/manifest.json`, {
+    const response = await get(toManifestPath(toInstallParams(userConfig)), {
       origin: STREMIO_ORIGIN,
     });
 
@@ -68,18 +79,50 @@ describe('the manifest', () => {
   });
 
   it('serves an unknown configuration the general manifest', async () => {
-    const response = await get(`/addon/${uuidV4()}/manifest.json`);
+    const response = await get(toUnknownManifestPath(uuidV4()));
 
     expect(response.statusCode).toBe(StatusCodes.OK);
     expect(response.json()).toEqual(GENERAL_MANIFEST);
   });
 
+  it('serves a wrong install code the general manifest', async () => {
+    const {userConfig} = await createUserConfig();
+
+    const response = await get(toUnknownManifestPath(userConfig.id));
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    expect(response.json()).toEqual(GENERAL_MANIFEST);
+  });
+
+  it('serves the old install link the general manifest once the password changes', async () => {
+    const {userConfig} = await createUserConfig();
+    const oldManifestPath = toManifestPath(toInstallParams(userConfig));
+    const stored = await get(oldManifestPath);
+
+    await userConfig.update({passwordHash: hashPassword('a-new-password')});
+
+    expect(stored.json()).toEqual(USER_MANIFEST);
+    expect((await get(oldManifestPath)).json()).toEqual(GENERAL_MANIFEST);
+    expect(
+      (await get(toManifestPath(toInstallParams(userConfig)))).json(),
+    ).toEqual(USER_MANIFEST);
+  });
+
+  it('answers the id-only manifest path of an earlier install with not found', async () => {
+    const {userConfig} = await createUserConfig();
+
+    const response = await get(`/addon/${userConfig.id}/manifest.json`);
+
+    expect(response.statusCode).toBe(StatusCodes.NOT_FOUND);
+  });
+
   it('serves a deleted configuration the general manifest', async () => {
     const {userConfig} = await createUserConfig();
-    const stored = await get(`/addon/${userConfig.id}/manifest.json`);
+    const manifestPath = toManifestPath(toInstallParams(userConfig));
+    const stored = await get(manifestPath);
     await userConfig.destroy();
 
-    const deleted = await get(`/addon/${userConfig.id}/manifest.json`);
+    const deleted = await get(manifestPath);
 
     expect(stored.json()).toEqual(USER_MANIFEST);
     expect(deleted.statusCode).toBe(StatusCodes.OK);
@@ -89,7 +132,7 @@ describe('the manifest', () => {
   it('serves a malformed id the general manifest without asking the cache', async () => {
     const lookup = vi.spyOn(userConfigCache, 'get');
 
-    const response = await get('/addon/not-a-uuid/manifest.json');
+    const response = await get(toUnknownManifestPath('not-a-uuid'));
 
     expect(response.statusCode).toBe(StatusCodes.OK);
     expect(response.json()).toEqual(GENERAL_MANIFEST);
@@ -101,7 +144,7 @@ describe('the manifest', () => {
       new Error('the cache fell over'),
     );
 
-    const response = await get(`/addon/${uuidV4()}/manifest.json`, {
+    const response = await get(toUnknownManifestPath(uuidV4()), {
       origin: STREMIO_ORIGIN,
     });
 
@@ -126,7 +169,9 @@ describe('the manifest', () => {
   it("keeps Stremio's configure link beside a user's manifest", async () => {
     const {userConfig} = await createUserConfig();
 
-    const response = await get(`/addon/${userConfig.id}/configure`);
+    const response = await get(
+      `${toInstallPath(toInstallParams(userConfig))}/configure`,
+    );
 
     expect(response.statusCode).toBe(StatusCodes.MOVED_TEMPORARILY);
     expect(response.headers.location).toContain(
