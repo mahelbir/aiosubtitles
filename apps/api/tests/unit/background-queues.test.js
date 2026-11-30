@@ -1,4 +1,4 @@
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {
   drainBackgroundQueues,
@@ -6,6 +6,13 @@ import {
   stopBackgroundWork,
   trackBackgroundJob,
 } from '../../src/lib/subtitle-background/background-queues.js';
+
+const logger = vi.hoisted(() => ({
+  debug: vi.fn(),
+  warn: vi.fn(),
+}));
+
+vi.mock('../../src/lib/logger.js', () => ({createLogger: () => logger}));
 
 describe('background queues', () => {
   it('answers the result of a job run on the queue of its source', async () => {
@@ -45,6 +52,33 @@ describe('background queues', () => {
     await drainBackgroundQueues();
 
     expect(isJobDone).toBe(true);
+  });
+
+  it('logs no failure for a queued job the shutdown window clears', async () => {
+    const runningJob = runBackgroundJob({
+      subtitleSource: SubtitleSource.YIFY,
+      runJob: ({signal}) =>
+        new Promise(resolve => {
+          signal.addEventListener('abort', () => resolve(null), {once: true});
+        }),
+    });
+    const clearedJob = runBackgroundJob({
+      subtitleSource: SubtitleSource.YIFY,
+      runJob: async () => 'downloaded',
+    });
+    logger.warn.mockClear();
+
+    await drainBackgroundQueues({signal: AbortSignal.abort()});
+
+    await expect(clearedJob).resolves.toBeNull();
+    await expect(runningJob).resolves.toBeNull();
+    expect(logger.warn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Background job failed.',
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Background work stopped at the shutdown window.',
+    );
   });
 
   it('runs no queued or tracked job once background work stops', async () => {

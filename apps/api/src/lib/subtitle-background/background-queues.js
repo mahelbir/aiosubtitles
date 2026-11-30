@@ -69,24 +69,11 @@ export function trackBackgroundJob(runJob) {
 }
 
 export function enqueueBackgroundJob({subtitleSource, jobKey, runJob}) {
-  const backgroundJob = addBackgroundJob({subtitleSource, jobKey, runJob});
-  backgroundJob?.catch(error => {
-    logBackgroundJobFailure(subtitleSource, error);
-  });
-  return backgroundJob !== null;
+  return addBackgroundJob({subtitleSource, jobKey, runJob}) !== null;
 }
 
 export async function runBackgroundJob({subtitleSource, runJob}) {
-  const backgroundJob = addBackgroundJob({subtitleSource, runJob});
-  if (!backgroundJob) {
-    return null;
-  }
-  try {
-    return await backgroundJob;
-  } catch (error) {
-    logBackgroundJobFailure(subtitleSource, error);
-    return null;
-  }
+  return addBackgroundJob({subtitleSource, runJob});
 }
 
 function addBackgroundJob({subtitleSource, jobKey, runJob}) {
@@ -101,17 +88,21 @@ function addBackgroundJob({subtitleSource, jobKey, runJob}) {
   if (jobKey) {
     waitingJobKeys.add(jobKey);
   }
-  return backgroundQueue.add(() => {
-    waitingJobKeys.delete(jobKey);
-    return runJob({signal: jobController.signal});
-  });
-}
-
-function logBackgroundJobFailure(subtitleSource, error) {
-  logger.warn(
-    {subtitleSource, errorName: error?.name},
-    'Background job failed.',
-  );
+  const queuedController = jobController;
+  return backgroundQueue
+    .add(() => {
+      waitingJobKeys.delete(jobKey);
+      return runJob({signal: queuedController.signal});
+    })
+    .catch(error => {
+      if (!queuedController.signal.aborted) {
+        logger.warn(
+          {subtitleSource, errorName: error?.name},
+          'Background job failed.',
+        );
+      }
+      return null;
+    });
 }
 
 export function readBackgroundQueueSizes() {
