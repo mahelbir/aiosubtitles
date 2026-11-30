@@ -4,7 +4,7 @@ import {alignCuesEngine} from '@repo/subtitle-core/sync/align-cues.js';
 import {
   SubtitleSyncEngine,
   getSubtitleSyncEngine,
-} from '../../src/subtitle-sync/subtitle-sync-engines.js';
+} from '../../../src/sync/engines/subtitle-sync-engines.js';
 import {
   FAKE_ALASS_PATH,
   FAKE_LAPSE_PATH,

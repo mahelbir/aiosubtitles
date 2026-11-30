@@ -1,4 +1,4 @@
-import {SubtitleSyncEngine} from '@repo/tooling/subtitle-sync/subtitle-sync-engines.js';
+import {SubtitleSyncEngine} from '../sync/engines/subtitle-sync-engines.js';
 
 const BINARY_OPTION_BY_ENGINE = new Map([
   [SubtitleSyncEngine.ALASS, 'alass-binary'],

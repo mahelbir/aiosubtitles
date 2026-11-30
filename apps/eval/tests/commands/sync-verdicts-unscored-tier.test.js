@@ -15,7 +15,7 @@ const TIER_TWO_REFERENCE_START_MS =
 const TIER_FAILURE_MESSAGE = 'The alass sync engine timed out.';
 
 vi.mock(
-  '@repo/tooling/subtitle-sync/subtitle-sync-engines.js',
+  '../../src/sync/engines/subtitle-sync-engines.js',
   async importOriginal => ({
     ...(await importOriginal()),
     getSubtitleSyncEngine: () => async engineInput => {

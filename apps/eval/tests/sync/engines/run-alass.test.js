@@ -3,7 +3,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {TimingMapKind} from '@repo/shared/constants/timing-map.js';
 import {timingMapSchema} from '@repo/shared/schemas/timing-map.js';
 import {IDENTITY_TIMING_MAP} from '@repo/subtitle-core/sync/timing-map.js';
-import {createAlassEngine} from '../../src/subtitle-sync/run-alass.js';
+import {createAlassEngine} from '../../../src/sync/engines/run-alass.js';
 import {
   FAKE_ALASS_PATH,
   cueTrackOf,

@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {
   SUBTITLE_SYNC_BINARY_TIMEOUT_MS,
   runSyncBinary,
-} from '../../src/subtitle-sync/run-sync-binary.js';
+} from '../../../src/sync/engines/run-sync-binary.js';
 import {
   FAKE_LAPSE_PATH,
   useFakeSyncBinary,

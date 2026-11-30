@@ -59,7 +59,7 @@ describe('computeCorpusFingerprint', () => {
 const SOURCE_TREE_PATHS = [
   'apps/eval/src',
   'packages/subtitle-core/src',
-  'packages/tooling/src/subtitle-sync',
+  'apps/eval/src/sync/engines',
 ];
 
 const GIT_SAFE_ENV = omit(process.env, [
@@ -111,7 +111,7 @@ const createFixtureRepository = async () => {
     ),
     writeRepositoryFile(
       repositoryRoot,
-      'packages/tooling/src/subtitle-sync/run-alass.js',
+      'apps/eval/src/sync/engines/run-alass.js',
       'export {};\n',
     ),
     writeRepositoryFile(repositoryRoot, 'docs/notes.md', '# Notes\n'),
@@ -139,7 +139,7 @@ describe('getCodeFingerprint', () => {
     expect(getCodeFingerprint()).toEqual({
       evalSourceTree: gitTree('apps/eval/src'),
       subtitleCoreSourceTree: gitTree('packages/subtitle-core/src'),
-      syncEngineSourceTree: gitTree('packages/tooling/src/subtitle-sync'),
+      syncEngineSourceTree: gitTree('apps/eval/src/sync/engines'),
       hasUncommittedChanges: hasLiveUncommittedChanges(),
     });
   });
@@ -153,7 +153,7 @@ describe('getCodeFingerprint', () => {
       ),
       syncEngineSourceTree: fixtureTree(
         repositoryRoot,
-        'packages/tooling/src/subtitle-sync',
+        'apps/eval/src/sync/engines',
       ),
       hasUncommittedChanges: false,
     });
@@ -162,7 +162,7 @@ describe('getCodeFingerprint', () => {
   it('marks an edited sync engine adapter as an uncommitted change', async () => {
     await writeRepositoryFile(
       repositoryRoot,
-      'packages/tooling/src/subtitle-sync/run-alass.js',
+      'apps/eval/src/sync/engines/run-alass.js',
       'export const isEdited = true;\n',
     );
     expect(getCodeFingerprint({repositoryRoot}).hasUncommittedChanges).toBe(

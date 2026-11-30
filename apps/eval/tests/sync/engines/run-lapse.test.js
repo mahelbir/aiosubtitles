@@ -4,7 +4,7 @@ import {timingMapSchema} from '@repo/shared/schemas/timing-map.js';
 import {
   LapseMode,
   createLapseEngine,
-} from '../../src/subtitle-sync/run-lapse.js';
+} from '../../../src/sync/engines/run-lapse.js';
 import {
   FAKE_LAPSE_PATH,
   cueTrackOf,

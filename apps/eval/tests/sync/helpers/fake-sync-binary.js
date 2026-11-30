@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {afterEach, beforeEach, vi} from 'vitest';
 
 const FIXTURE_FOLDER = fileURLToPath(
-  new URL('../fixtures/subtitle-sync/', import.meta.url),
+  new URL('../../fixtures/sync-engines/', import.meta.url),
 );
 
 export const FAKE_ALASS_PATH = join(FIXTURE_FOLDER, 'fake-alass.js');
