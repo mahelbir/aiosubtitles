@@ -17,15 +17,11 @@ export function selectSyncSlots({
   );
 }
 
-export function isSyncOnly(row) {
-  return hasSiteParts(row);
-}
-
 function isSyncEligible(row, reference) {
   return (
     row.urlCode !== reference.urlCode &&
     row.fileSubtitleId !== reference.subtitleId &&
-    (isSyncOnly(row) || !isInReferenceFamily(row, reference)) &&
+    (hasSiteParts(row) || !isInReferenceFamily(row, reference)) &&
     row.isMachineTranslated !== true
   );
 }

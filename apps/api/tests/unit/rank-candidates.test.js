@@ -174,6 +174,20 @@ describe('rankVideoCandidates near-duplicate grouping', () => {
     expect(countPairRows(rankedRows, nearDuplicatePair)).toBe(1);
   });
 
+  it('counts no CD-merged file toward the limit and reads none of its cues', () => {
+    const fillers = makeFileFillers(NEAR_DUPLICATE_CANDIDATE_MAX);
+    const mergedFiles = Array.from({length: 2}, () =>
+      makeCandidate({
+        fileFacts: makeFileFacts(),
+        sitePartFileIds: ['7002', '7003'],
+      }),
+    );
+
+    expect(listNearDuplicateCandidates([...fillers, ...mergedFiles])).toEqual(
+      fillers,
+    );
+  });
+
   it('lists cue reads only for languages at or under the limit', () => {
     const turkishCandidates = makeFileFillers(NEAR_DUPLICATE_CANDIDATE_MAX + 1);
     const englishCandidates = [

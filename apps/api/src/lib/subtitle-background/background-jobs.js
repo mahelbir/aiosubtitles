@@ -20,12 +20,12 @@ import {
   readDownloadCredentials,
   readUsableCredentials,
 } from '../subtitle-source-credentials.js';
-import {isSyncOnly} from '../subtitle-sync/select-sync-slots.js';
 import {userConfigCache} from '../user-config-cache.js';
 import {
   isHashMatchVerified,
   readCandidateCues,
 } from '../subtitle-store/read-video-candidates.js';
+import {hasSiteParts} from '../subtitle-store/site-parts.js';
 import {
   downloadCandidate,
   isBackgroundDownloadAllowed,
@@ -61,7 +61,8 @@ export function scheduleListBackgroundWork({
   const isSourceOn = subtitleSource =>
     subtitleSourceSwitchStates[subtitleSource] !== false;
   const enabledCandidates = candidates.filter(
-    candidate => isSourceOn(candidate.subtitleSource) && !isSyncOnly(candidate),
+    candidate =>
+      isSourceOn(candidate.subtitleSource) && !hasSiteParts(candidate),
   );
   const references = listVideoReferences({
     candidates: enabledCandidates,

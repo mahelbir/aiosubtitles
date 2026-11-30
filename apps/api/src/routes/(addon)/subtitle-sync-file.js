@@ -7,6 +7,7 @@ import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
 import {URL_CODE_PATTERN} from '../../lib/stremio-row/url-code.js';
 import {readStoredSubtitleFile} from '../../lib/subtitle-store/download-subtitle-file.js';
 import {isPackWithoutEpisode} from '../../lib/subtitle-store/pack-binding.js';
+import {hasSiteParts} from '../../lib/subtitle-store/site-parts.js';
 import {
   holdSubtitleSync,
   toSubtitleSyncHoldDeadlineMs,
@@ -15,7 +16,6 @@ import {
   readSubtitleSyncMaps,
   toSubtitleSyncPairKey,
 } from '../../lib/subtitle-sync/read-subtitle-sync-maps.js';
-import {isSyncOnly} from '../../lib/subtitle-sync/select-sync-slots.js';
 import {getSubtitleSourceRegistry} from '../_subtitle-source-registry.js';
 import {getVideoCatalog} from '../_video-catalog.js';
 import {readCachedUserConfig} from './_cached-user-config.js';
@@ -71,7 +71,7 @@ export default async function (fastify, opts) {
         !subtitle ||
         !referenceSubtitle ||
         referenceSubtitle.isSitePack ||
-        isSyncOnly(referenceSubtitle)
+        hasSiteParts(referenceSubtitle)
       ) {
         return sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_NOT_FOUND);
       }

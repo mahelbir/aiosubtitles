@@ -19,6 +19,7 @@ import {
   readSubtitleSourceBreakers,
 } from '../subtitle-search/subtitle-source-breaker.js';
 import {
+  hasSubtitleSourceBudgetRoom,
   toBudgetRecoveryWindowMs,
   trySpendSubtitleSourceBudget,
   waitOutShortBudgetRefusals,
@@ -273,6 +274,14 @@ async function downloadSiteParts({
   subtitleRef,
   ...credentialDownload
 }) {
+  if (
+    !(await canSpendSiteParts({
+      ...credentialDownload,
+      callCount: sitePartFileIds.length,
+    }))
+  ) {
+    return STOPPED_REFUSAL;
+  }
   const partDownloads = [];
   for (const sitePartFileId of sitePartFileIds) {
     const partDownload = await waitOutShortBudgetRefusals(
@@ -296,6 +305,32 @@ async function downloadSiteParts({
       ? SubtitleFileOrigin.USER_CREDENTIAL
       : partDownloads[0].fileOrigin,
   };
+}
+
+async function canSpendSiteParts({
+  client,
+  candidateCredentials,
+  isBackground,
+  canSpendCredential,
+  callCount,
+}) {
+  if (canSpendCredential && !(await canSpendCredential({callCount}))) {
+    return false;
+  }
+  const budgetRooms = await Promise.all(
+    candidateCredentials.map(
+      credential =>
+        (credential === null &&
+          client.canDownloadWithSharedCredential === true) ||
+        hasSubtitleSourceBudgetRoom({
+          client,
+          credentialId: credential?.credentialId ?? null,
+          isBackground,
+          callCount,
+        }),
+    ),
+  );
+  return budgetRooms.some(Boolean);
 }
 
 async function downloadThroughV3({

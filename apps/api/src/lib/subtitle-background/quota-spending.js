@@ -30,25 +30,28 @@ const OPENSUBTITLES_REFERENCE_SOURCES = [
 
 const logger = createLogger('subtitle-background');
 
-export function isQuotaSpendAllowed({quotaChecks, quotaShare}) {
+export function isQuotaSpendAllowed({quotaChecks, quotaShare, callCount = 1}) {
   const quotaAllowedCount = sumBy(
     quotaChecks,
     quotaCheck => quotaCheck.quotaAllowedCount,
   );
-  const quotaSpentCount =
+  const lastCallSpentCount =
     quotaAllowedCount -
-    sumBy(quotaChecks, quotaCheck => quotaCheck.quotaRemainingCount);
+    sumBy(quotaChecks, quotaCheck => quotaCheck.quotaRemainingCount) +
+    callCount -
+    1;
   return (
-    quotaAllowedCount > 0 && quotaSpentCount / quotaAllowedCount < quotaShare
+    quotaAllowedCount > 0 && lastCallSpentCount / quotaAllowedCount < quotaShare
   );
 }
 
 export function createQuotaShareCheck({client, credentials, signal}) {
-  return async () =>
+  return async ({callCount} = {}) =>
     !signal?.aborted &&
     isQuotaSpendAllowed({
       quotaChecks: await readQuotaChecks(client, credentials),
       quotaShare: config.subtitleBackgroundQuotaShare,
+      callCount,
     });
 }
 
@@ -90,9 +93,9 @@ export function createBackgroundSpendCheck({
 }
 
 export function combineSpendChecks(spendChecks) {
-  return async () => {
+  return async spendCall => {
     for (const spendCheck of spendChecks) {
-      if (!(await spendCheck())) {
+      if (!(await spendCheck(spendCall))) {
         return false;
       }
     }

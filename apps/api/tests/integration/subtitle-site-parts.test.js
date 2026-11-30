@@ -2,15 +2,20 @@ import {sortBy} from 'es-toolkit';
 import {strToU8} from 'fflate';
 import {StatusCodes} from 'http-status-codes';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {CredentialKind} from '@repo/shared/constants/credential.js';
+import {
+  CredentialKind,
+  CredentialStatus,
+} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {SUBTITLE_PART_GAP_MS} from '@repo/subtitle-core/file-format/join-subtitle-parts.js';
 import {SubtitleFile} from '../../src/db/models/subtitle-file.js';
 import {SubtitleSyncMap} from '../../src/db/models/subtitle-sync-map.js';
+import {Subtitle} from '../../src/db/models/subtitle.js';
 import {drainBackgroundQueues} from '../../src/lib/subtitle-background/background-queues.js';
 import {SubtitleSourceBudgetScope} from '../../src/lib/subtitle-sources/subtitle-source-contract.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
+import {downloadSubtitleFile} from '../../src/lib/subtitle-store/download-subtitle-file.js';
 import {persistSearchHits} from '../../src/lib/subtitle-store/persist-search-hits.js';
 import {readSubtitleFile} from '../../src/lib/subtitle-store/read-subtitle-file.js';
 import {readVideoCandidates} from '../../src/lib/subtitle-store/read-video-candidates.js';
@@ -45,6 +50,7 @@ const SITE_PART_FILE_IDS = [FIRST_PART_FILE_ID, SECOND_PART_FILE_ID];
 const FIRST_PART_TAIL_MS = 3000;
 const LONG_BUDGET_WINDOW_MS = 60000;
 const SHORT_BUDGET_WINDOW_MS = 400;
+const QUOTA_ALLOWED_COUNT = 20;
 
 const firstPartCues = buildDialogueTrack({seed: 7, cueCount: 120});
 const secondPartCues = buildDialogueTrack({seed: 11, cueCount: 120});
@@ -75,6 +81,7 @@ setTestAppOptions({
 
 beforeEach(() => {
   opensubtitlesClient.downloadBudgets = [];
+  delete opensubtitlesClient.readQuota;
   opensubtitlesClient.downloadSubtitle
     .mockReset()
     .mockImplementation(async ({siteFileId}) => ({
@@ -206,16 +213,70 @@ describe('the sync job of a CD1 + CD2 candidate', () => {
     });
   });
 
-  it('spends a download budget on each part, so a budget of one stores no file and no map', async () => {
+  it('spends nothing when a long budget window has room for one part only', async () => {
     setCredentialBudget(LONG_BUDGET_WINDOW_MS);
     const userConfig = await readAccountUserConfig();
     const pair = await createSyncPair();
 
     await syncPair({...pair, userConfig});
 
-    expect(listDownloadedFileIds()).toEqual([FIRST_PART_FILE_ID]);
+    expect(listDownloadedFileIds()).toEqual([]);
     expect(await countStoredFiles(pair.candidateSubtitle)).toBe(0);
     expect(await SubtitleSyncMap.count()).toBe(0);
+  });
+
+  it.each([
+    ['spends nothing while the background share allows one download', 11, []],
+    [
+      'downloads both parts while the background share allows two',
+      12,
+      SITE_PART_FILE_IDS,
+    ],
+  ])('%s', async (_caseName, quotaRemainingCount, downloadedFileIds) => {
+    opensubtitlesClient.readQuota = vi.fn(async () => ({
+      credentialStatus: CredentialStatus.VALID,
+      quotaRemainingCount,
+      quotaAllowedCount: QUOTA_ALLOWED_COUNT,
+      quotaResetAt: null,
+    }));
+    const userConfig = await readAccountUserConfig({
+      listImprovementSwitchStates: {[SubtitleSource.OPENSUBTITLES]: true},
+    });
+    const pair = await createSyncPair();
+
+    await syncPair({...pair, userConfig, isViewerWaiting: false});
+    await drainBackgroundQueues();
+
+    expect(listDownloadedFileIds()).toEqual(downloadedFileIds);
+    expect(await countStoredFiles(pair.candidateSubtitle)).toBe(
+      downloadedFileIds.length === 0 ? 0 : 1,
+    );
+  });
+
+  it('checks every part up front and asks the spend check again before each part', async () => {
+    const userConfig = await readAccountUserConfig({
+      listImprovementSwitchStates: {[SubtitleSource.OPENSUBTITLES]: true},
+    });
+    const candidateSubtitle = await createMergedSubtitle();
+    const canSpendCredential = vi.fn(async () => true);
+
+    await downloadSubtitleFile({
+      subtitle: await Subtitle.withScope('withStoredFile').findByPk(
+        candidateSubtitle.id,
+      ),
+      videoContext: VIDEO_CONTEXT,
+      cachedUserConfig: userConfig,
+      isBackground: true,
+      subtitleSourceRegistry,
+      canSpendCredential,
+    });
+
+    expect(canSpendCredential.mock.calls).toEqual([
+      [{callCount: SITE_PART_FILE_IDS.length}],
+      [],
+      [],
+    ]);
+    expect(listDownloadedFileIds()).toEqual(SITE_PART_FILE_IDS);
   });
 
   it('waits out a short credential window between the parts', async () => {

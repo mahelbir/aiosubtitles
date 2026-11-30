@@ -14,12 +14,12 @@ import {readSubtitleNotePlacement} from '@repo/subtitle-core/scoring/subtitle-no
 import {orderSubtitleRows} from '../../../lib/stremio-row/order-subtitle-rows.js';
 import {hasFreeDownloadPath} from '../../../lib/subtitle-store/read-video-candidates.js';
 import {scoreVideoCandidate} from '../../../lib/subtitle-store/score-video-candidate.js';
-import {isSyncOnly} from '../../../lib/subtitle-sync/select-sync-slots.js';
+import {hasSiteParts} from '../../../lib/subtitle-store/site-parts.js';
 
 export const NEAR_DUPLICATE_CANDIDATE_MAX = 200;
 
 export function listNearDuplicateCandidates(candidates) {
-  const fileCandidates = candidates.filter(hasValidFile);
+  const fileCandidates = candidates.filter(isListedFileCandidate);
   const fileCounts = countBy(fileCandidates, ({languageCode}) => languageCode);
   const shapeGroups = groupBy(
     fileCandidates.filter(
@@ -35,6 +35,10 @@ export function listNearDuplicateCandidates(candidates) {
       ),
     ),
   );
+}
+
+function isListedFileCandidate(candidate) {
+  return hasValidFile(candidate) && !hasSiteParts(candidate);
 }
 
 function canBeNearDuplicates(candidate, otherCandidate) {
@@ -104,9 +108,11 @@ function rankLanguage({
 }) {
   const [syncOnlyCandidates, listedCandidates] = partition(
     languageCandidates,
-    isSyncOnly,
+    hasSiteParts,
   );
-  const validFileCount = listedCandidates.filter(hasValidFile).length;
+  const validFileCount = languageCandidates.filter(
+    isListedFileCandidate,
+  ).length;
   const groups = [
     ...groupDuplicates({
       candidates: listedCandidates,
@@ -124,7 +130,7 @@ function rankLanguage({
       ({isAccountHidden}) => !isAccountHidden,
     );
     const isHidden = visibleMembers.length === 0;
-    if (isHidden && isSyncOnly(group.representative)) {
+    if (isHidden && hasSiteParts(group.representative)) {
       continue;
     }
     const rankedRow = scoreGroup({

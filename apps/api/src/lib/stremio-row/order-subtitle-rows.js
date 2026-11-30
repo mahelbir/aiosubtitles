@@ -5,10 +5,8 @@ import {
   readShownPlacementRank,
   readSubtitleNotePlacement,
 } from '@repo/subtitle-core/scoring/subtitle-note-placement.js';
-import {
-  isSyncOnly,
-  selectSyncSlots,
-} from '../subtitle-sync/select-sync-slots.js';
+import {hasSiteParts} from '../subtitle-store/site-parts.js';
+import {selectSyncSlots} from '../subtitle-sync/select-sync-slots.js';
 
 const ROW_CRITERIA = [
   ({rowPlacement}) => readShownPlacementRank(rowPlacement),
@@ -54,7 +52,7 @@ export const orderSubtitleRows = ({
       return [
         ...slotRows.map(row => ({...row, isSyncSlot: true})),
         ...take(
-          languageRows.filter(row => !isSyncOnly(row)),
+          languageRows.filter(row => !hasSiteParts(row)),
           subtitleLanguageLimit - slotRows.length,
         ),
       ];

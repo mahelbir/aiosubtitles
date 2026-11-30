@@ -52,6 +52,26 @@ describe('chooseSyncReference', () => {
     ).toEqual({subtitleId: 'reference', urlCode: 'reference-code'});
   });
 
+  it('never picks a CD-merged candidate, even with a hash match', () => {
+    expect(
+      choose([
+        makeHashMatch('merged', {sitePartFileIds: ['7002', '7003']}),
+        makeCorroborator('copy', ['merged']),
+      ]),
+    ).toBeNull();
+  });
+
+  it('never counts a CD-merged file as a corroborator', () => {
+    expect(
+      choose([
+        makeHashMatch('reference'),
+        makeCorroborator('merged', ['reference'], {
+          sitePartFileIds: ['7002', '7003'],
+        }),
+      ]),
+    ).toBeNull();
+  });
+
   it('picks none without a corroborating candidate', () => {
     expect(
       choose([makeHashMatch('reference'), makeFileCandidate('plain')]),

@@ -10,6 +10,7 @@ import {cueOf, delayed, dialogueTrackOf} from '../helpers/sync-cues.js';
 
 const FIRST_PART_TAIL_MS = 3000;
 const JOIN_ERROR_MAX_MS = 100;
+const SMALL_JOIN_JUMP_MS = 270;
 
 const firstPartCues = dialogueTrackOf({seed: 23, cueCount: 700});
 const secondPartCues = dialogueTrackOf({
@@ -22,6 +23,13 @@ const referenceCues = [
   ...firstPartCues,
   ...delayed(secondPartCues, secondPartStartMs),
 ];
+
+const measureLargestErrorMs = (candidateCues, timingMap, truthCues) =>
+  Math.max(
+    ...applyTimingMap(candidateCues, timingMap).map((cue, cueIndex) =>
+      Math.abs(cue.startMs - truthCues[cueIndex].startMs),
+    ),
+  );
 
 describe('joinSubtitleParts', () => {
   it('starts the second part one second after the last cue of the first ends', () => {
@@ -61,11 +69,31 @@ describe('joinSubtitleParts', () => {
     });
 
     expect(timingMap.kind).toBe(TimingMapKind.PIECES);
-    const largestErrorMs = Math.max(
-      ...applyTimingMap(candidateCues, timingMap).map((cue, cueIndex) =>
-        Math.abs(cue.startMs - referenceCues[cueIndex].startMs),
-      ),
-    );
-    expect(largestErrorMs).toBeLessThanOrEqual(JOIN_ERROR_MAX_MS);
+    expect(
+      measureLargestErrorMs(candidateCues, timingMap, referenceCues),
+    ).toBeLessThanOrEqual(JOIN_ERROR_MAX_MS);
+  });
+
+  it('leaves a join jump under one second no worse than the jump itself', () => {
+    const closeSecondPartStartMs =
+      firstPartCues.at(-1).endMs +
+      SUBTITLE_PART_GAP_MS +
+      SMALL_JOIN_JUMP_MS -
+      secondPartCues[0].startMs;
+    const closeReferenceCues = [
+      ...firstPartCues,
+      ...delayed(secondPartCues, closeSecondPartStartMs),
+    ];
+    const candidateCues = joinSubtitleParts([firstPartCues, secondPartCues]);
+
+    const {timingMap} = alignCues({
+      candidateCues,
+      referenceCues: closeReferenceCues,
+      hasReferenceText: true,
+    });
+
+    expect(
+      measureLargestErrorMs(candidateCues, timingMap, closeReferenceCues),
+    ).toBeLessThanOrEqual(SMALL_JOIN_JUMP_MS);
   });
 });

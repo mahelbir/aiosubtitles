@@ -86,13 +86,7 @@ export async function spendSubtitleSourceBudget(spendOptions) {
   return isSpent;
 }
 
-export async function trySpendSubtitleSourceBudget({
-  client,
-  credentialId,
-  isBackground,
-  nowMs = Date.now(),
-}) {
-  const spentBudgets = listSpentBudgets(client.downloadBudgets, credentialId);
+async function readBudgetWindows({client, credentialId, isBackground, nowMs}) {
   const {budgetFactor} = pickCallBreaker(
     await readSubtitleSourceBreakers(
       client,
@@ -101,22 +95,39 @@ export async function trySpendSubtitleSourceBudget({
     ),
     {isKeylessCall: !credentialId},
   );
-  const budgetKeys = spentBudgets.map(({budgetScope, windowMs}) =>
-    toBudgetKey({
-      subtitleSource: client.subtitleSource,
-      budgetScope,
-      credentialId,
-      budgetWindow: Math.floor(nowMs / windowMs),
+  return listSpentBudgets(client.downloadBudgets, credentialId).map(
+    ({budgetScope, windowMs, requestMax}) => ({
+      budgetKey: toBudgetKey({
+        subtitleSource: client.subtitleSource,
+        budgetScope,
+        credentialId,
+        budgetWindow: Math.floor(nowMs / windowMs),
+      }),
+      windowMs,
+      requestMax: toBudgetRequestMax({requestMax, budgetFactor, isBackground}),
     }),
   );
-  const budgetArguments = spentBudgets.flatMap(({windowMs, requestMax}) => [
-    toBudgetRequestMax({requestMax, budgetFactor, isBackground}),
-    windowMs,
-  ]);
+}
+
+export async function trySpendSubtitleSourceBudget({
+  client,
+  credentialId,
+  isBackground,
+  nowMs = Date.now(),
+}) {
+  const budgetWindows = await readBudgetWindows({
+    client,
+    credentialId,
+    isBackground,
+    nowMs,
+  });
   const spendAnswer = await redis.spendSubtitleSourceBudget(
-    budgetKeys.length,
-    ...budgetKeys,
-    ...budgetArguments,
+    budgetWindows.length,
+    ...budgetWindows.map(({budgetKey}) => budgetKey),
+    ...budgetWindows.flatMap(({requestMax, windowMs}) => [
+      requestMax,
+      windowMs,
+    ]),
   );
   if (spendAnswer === 1) {
     return {
@@ -126,14 +137,36 @@ export async function trySpendSubtitleSourceBudget({
       retryAtMs: null,
     };
   }
-  const refusedIndex = -spendAnswer - 1;
-  const {windowMs} = spentBudgets[refusedIndex];
+  const {windowMs, requestMax} = budgetWindows[-spendAnswer - 1];
   return {
     isSpent: false,
     refusedWindowMs: windowMs,
-    refusedRequestMax: budgetArguments[refusedIndex * 2],
+    refusedRequestMax: requestMax,
     retryAtMs: (Math.floor(nowMs / windowMs) + 1) * windowMs,
   };
+}
+
+export async function hasSubtitleSourceBudgetRoom({
+  client,
+  credentialId,
+  isBackground,
+  callCount,
+  nowMs = Date.now(),
+}) {
+  const budgetWindows = await readBudgetWindows({
+    client,
+    credentialId,
+    isBackground,
+    nowMs,
+  });
+  const spentCounts = await redis.mget(
+    budgetWindows.map(({budgetKey}) => budgetKey),
+  );
+  return budgetWindows.every(({windowMs, requestMax}, budgetIndex) =>
+    windowMs <= SHORT_BUDGET_WINDOW_MAX_MS
+      ? requestMax > 0
+      : Number(spentCounts[budgetIndex] ?? 0) + callCount <= requestMax,
+  );
 }
 
 export async function waitOutShortBudgetRefusals(attemptCall, {signal} = {}) {
