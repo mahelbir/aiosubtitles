@@ -1,5 +1,5 @@
-import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-fit.js';
 import {ExpectedClass} from '../constants/expected-class.js';
+import {SUBLOCK_SYNC_FIT_THRESHOLDS} from '../constants/sublock-sync-fit-thresholds.js';
 import {SyncReferenceMode} from '../constants/sync-reference-mode.js';
 import {readReportPrivateValues} from '../corpus/private-values.js';
 import {REPORTS_DIR, SYNC_METRICS_PATH} from '../eval-paths.js';
@@ -238,7 +238,7 @@ export const runSyncVerdictsCommand = async ({
   }));
   const acceptedSet = pickAcceptedThresholdSet(setResults);
   const acceptedThresholds =
-    acceptedSet?.thresholds ?? SUBTITLE_SYNC_FIT_THRESHOLDS;
+    acceptedSet?.thresholds ?? SUBLOCK_SYNC_FIT_THRESHOLDS;
   const tierOneGoodKeys = new Set(
     judgeJobs(
       tierOneJobs.filter(

@@ -1,5 +1,5 @@
 import {minBy, orderBy} from 'es-toolkit';
-import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-fit.js';
+import {SUBLOCK_SYNC_FIT_THRESHOLDS} from '../constants/sublock-sync-fit-thresholds.js';
 import {
   countMatching,
   divideOrNull,
@@ -33,13 +33,13 @@ const expandGrid = (axes, thresholds) => {
 };
 
 export const SYNC_FIT_THRESHOLD_GRID = Object.freeze(
-  expandGrid(THRESHOLD_GRID_AXES, SUBTITLE_SYNC_FIT_THRESHOLDS).map(
+  expandGrid(THRESHOLD_GRID_AXES, SUBLOCK_SYNC_FIT_THRESHOLDS).map(
     (thresholds, gridIndex) => ({
       setName: toSetName(thresholds),
       gridIndex,
       changedFieldCount: THRESHOLD_GRID_AXES.filter(
         ({fieldName}) =>
-          thresholds[fieldName] !== SUBTITLE_SYNC_FIT_THRESHOLDS[fieldName],
+          thresholds[fieldName] !== SUBLOCK_SYNC_FIT_THRESHOLDS[fieldName],
       ).length,
       thresholds,
     }),

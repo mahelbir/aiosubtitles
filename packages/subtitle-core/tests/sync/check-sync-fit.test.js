@@ -17,13 +17,13 @@ const checkAgainstReference = correctedCues =>
   });
 
 describe('SUBTITLE_SYNC_FIT_THRESHOLDS', () => {
-  it('holds the SubLock threshold set', () => {
+  it('holds the strictest SubLock-derived set of the tied grid sets', () => {
     expect(SUBTITLE_SYNC_FIT_THRESHOLDS).toStrictEqual({
       dialogueLength: {lineCount: 20, durationMs: 60_000},
       activityFinal: 0.78,
       peakMargin: 0.02,
-      coverage: 0.84,
-      meanGroupCost: 2.35,
+      coverage: 0.88,
+      meanGroupCost: 2.0,
       slices: {
         sliceCount: 6,
         coverage: 0.72,

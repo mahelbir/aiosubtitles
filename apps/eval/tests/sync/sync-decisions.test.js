@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-fit.js';
+import {SUBLOCK_SYNC_FIT_THRESHOLDS} from '../../src/constants/sublock-sync-fit-thresholds.js';
 import {
   isTierShipped,
   pickAcceptedThresholdSet,
@@ -67,6 +68,17 @@ describe('pickSyncEngine', () => {
   });
 });
 
+describe('SUBLOCK_SYNC_FIT_THRESHOLDS', () => {
+  it('keeps the SubLock grid values and every other shipped field', () => {
+    expect(SUBLOCK_SYNC_FIT_THRESHOLDS).toStrictEqual({
+      ...SUBTITLE_SYNC_FIT_THRESHOLDS,
+      coverage: 0.84,
+      meanGroupCost: 2.35,
+      residualP90Ms: 500,
+    });
+  });
+});
+
 describe('SYNC_FIT_THRESHOLD_GRID', () => {
   it('holds 27 sets around SubLock set, SubLock set among them', () => {
     expect(SYNC_FIT_THRESHOLD_GRID).toHaveLength(27);
@@ -74,7 +86,7 @@ describe('SYNC_FIT_THRESHOLD_GRID', () => {
       ({changedFieldCount}) => changedFieldCount === 0,
     );
     expect(sublockSets).toHaveLength(1);
-    expect(sublockSets[0].thresholds).toEqual(SUBTITLE_SYNC_FIT_THRESHOLDS);
+    expect(sublockSets[0].thresholds).toEqual(SUBLOCK_SYNC_FIT_THRESHOLDS);
   });
 
   it('changes only coverage, mean group cost and residual p90', () => {
@@ -85,7 +97,7 @@ describe('SYNC_FIT_THRESHOLD_GRID', () => {
         meanGroupCost: 0,
         residualP90Ms: 0,
       }).toEqual({
-        ...SUBTITLE_SYNC_FIT_THRESHOLDS,
+        ...SUBLOCK_SYNC_FIT_THRESHOLDS,
         coverage: 0,
         meanGroupCost: 0,
         residualP90Ms: 0,
@@ -106,7 +118,7 @@ describe('pickAcceptedThresholdSet', () => {
     jobCount: 100,
     syncedCount: 50,
     confidentWrongCount: 0,
-    thresholds: {...SUBTITLE_SYNC_FIT_THRESHOLDS, ...thresholdFields},
+    thresholds: {...SUBLOCK_SYNC_FIT_THRESHOLDS, ...thresholdFields},
     ...fields,
   });
 
