@@ -63,7 +63,26 @@ describe('selectSyncSlots', () => {
     ).toEqual([]);
   });
 
-  it('skips the reference, its time family and machine translated rows', () => {
+  it('gives an uploaded machine translated row a slot and an AI translation row none', () => {
+    const slotRows = selectSyncSlots({
+      rows: [
+        makeRankedRow({urlCode: 'uploaded-machine', isMachineTranslated: true}),
+        makeRankedRow({
+          urlCode: 'ai-translation',
+          siteFileId: 'ai:tt0133093:en',
+          isMachineTranslated: true,
+        }),
+      ],
+      reference: REFERENCE,
+      subtitleSyncLanguageLimit: 5,
+      subtitleLanguageLimit: 15,
+      canDownloadInBackground: ({siteFileId}) => !siteFileId.startsWith('ai:'),
+    });
+
+    expect(urlCodesOf(slotRows)).toEqual(['uploaded-machine']);
+  });
+
+  it('skips the reference and its time family', () => {
     const rows = [
       makeRankedRow({
         urlCode: 'family',
@@ -75,7 +94,6 @@ describe('selectSyncSlots', () => {
       }),
       makeRankedRow({urlCode: REFERENCE.urlCode}),
       makeRankedRow({urlCode: 'bound-pack', fileSubtitleId: 'reference-id'}),
-      makeRankedRow({urlCode: 'machine', isMachineTranslated: true}),
       makeRankedRow({urlCode: 'close', confidenceWord: ConfidenceWord.CLOSE}),
       makeRankedRow({urlCode: 'pack', isSitePack: true}),
     ];
@@ -100,11 +118,6 @@ describe('selectSyncSlots', () => {
             isSameTimeFamily: true,
             familyReferenceSubtitleIds: [REFERENCE.subtitleId],
           },
-        }),
-        makeRankedRow({
-          urlCode: 'merged-machine',
-          sitePartFileIds: ['7004', '7005'],
-          isMachineTranslated: true,
         }),
       ],
       reference: REFERENCE,

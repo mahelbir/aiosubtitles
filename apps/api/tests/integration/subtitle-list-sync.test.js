@@ -1,5 +1,13 @@
 import {strToU8} from 'fflate';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import {StatusCodes} from 'http-status-codes';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
@@ -41,6 +49,7 @@ const SYNC_URL_PATTERN =
   /\/subtitle-sync-files\/([^/]+)\/([\da-f]{64})\/([\da-f]{64})\.(srt|ass)$/;
 const FILE_URL_PATTERN = /\/subtitle-files\/[^/]+\/([\da-f]{64})\.(?:srt|ass)$/;
 const DELAY_STEP_MS = 1300;
+const AI_TRANSLATION_SITE_FILE_ID = 'ai:tt0133093:en';
 const ENGLISH_LINES = [
   'I have to get home early tonight',
   'My mother must have made dinner already',
@@ -350,13 +359,25 @@ describe('the sync slots of the subtitle list', () => {
     );
   });
 
-  it('gives the reference, its family and machine translated rows no slot, and lists no account-only row at all', async () => {
+  it('gives the reference, its family and an AI translation row no slot, an uploaded machine translated row one, and lists no account-only row at all', async () => {
+    thesubtitledbClient.canDownloadInBackground = vi.fn(
+      ({siteFileId}) => !siteFileId.startsWith(AI_TRANSLATION_SITE_FILE_ID),
+    );
+    onTestFinished(() => {
+      delete thesubtitledbClient.canDownloadInBackground;
+    });
     const userConfig = await createListUserConfig();
     const {reference, corroborators, rest} = await storeSyncVideo({
       eligibleCount: 0,
       corroboratorCount: 2,
       machineTranslatedCount: 1,
       extraSpecs: [
+        {
+          hit: makeHit({
+            siteFileId: AI_TRANSLATION_SITE_FILE_ID,
+            isMachineTranslated: true,
+          }),
+        },
         {
           hit: makeHit({
             subtitleSource: SubtitleSource.OPENSUBTITLES,
@@ -366,17 +387,21 @@ describe('the sync slots of the subtitle list', () => {
         },
       ],
     });
+    const [uploadedMachineRow, translationRow, accountOnlyRow] = rest;
 
     const subtitles = await getSubtitleList({userConfig});
+    await waitForSyncMaps(1);
 
-    expect(listSyncRows(subtitles)).toEqual([]);
+    expect(listSyncRows(subtitles).map(({urlCode}) => urlCode)).toEqual([
+      uploadedMachineRow.urlCode,
+    ]);
     expect(listOriginalUrlCodes(subtitles).toSorted()).toEqual(
-      [reference, ...corroborators, rest[0]]
+      [reference, ...corroborators, uploadedMachineRow, translationRow]
         .map(({urlCode}) => urlCode)
         .toSorted(),
     );
     expect(subtitles.map(({url}) => url).join('\n')).not.toContain(
-      rest[1].urlCode,
+      accountOnlyRow.urlCode,
     );
   });
 
@@ -542,7 +567,10 @@ describe('the sync slots of the subtitle list', () => {
 
   it('shows every slot as Syncing and schedules each when its state cannot be read', async () => {
     const userConfig = await createListUserConfig();
-    const {reference, eligibles} = await storeSyncVideo({eligibleCount: 2});
+    const {reference, eligibles} = await storeSyncVideo({
+      eligibleCount: 2,
+      machineTranslatedCount: 0,
+    });
     await createSubtitleSyncMap(eligibles[0], reference);
     const withScope = SubtitleSyncMap.withScope.bind(SubtitleSyncMap);
     vi.spyOn(SubtitleSyncMap, 'withScope')

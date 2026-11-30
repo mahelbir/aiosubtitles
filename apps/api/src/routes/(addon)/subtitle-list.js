@@ -11,6 +11,7 @@ import {
   searchSubtitleSource,
 } from '../../lib/subtitle-search/search-subtitle-source.js';
 import {startShutdownDeadline} from '../../lib/shutdown-deadline.js';
+import {canClientDownloadInBackground} from '../../lib/subtitle-background/background-downloads.js';
 import {scheduleListBackgroundWork} from '../../lib/subtitle-background/background-jobs.js';
 import {
   readDownloadCredentials,
@@ -212,6 +213,13 @@ export default async function (fastify, opts) {
           ),
           syncReference,
           subtitleSyncLanguageLimit: cachedUserConfig.subtitleSyncLanguageLimit,
+          canDownloadInBackground: candidate =>
+            canClientDownloadInBackground({
+              client: subtitleSourceRegistry.getSubtitleSourceClient(
+                candidate.subtitleSource,
+              ),
+              candidate,
+            }),
         });
         const syncSlotRows = rankedRows.filter(({isSyncSlot}) => isSyncSlot);
         const syncStates =

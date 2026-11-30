@@ -23,6 +23,7 @@ export const orderSubtitleRows = ({
   subtitleNotePlacements,
   syncReference = null,
   subtitleSyncLanguageLimit = 0,
+  canDownloadInBackground,
 }) => {
   const notePlacements = readSubtitleNotePlacements(subtitleNotePlacements);
   const placedRows = rankedRows
@@ -48,6 +49,7 @@ export const orderSubtitleRows = ({
         reference: syncReference,
         subtitleSyncLanguageLimit,
         subtitleLanguageLimit,
+        canDownloadInBackground,
       });
       return [
         ...slotRows.map(row => ({...row, isSyncSlot: true})),

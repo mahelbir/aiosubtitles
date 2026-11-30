@@ -64,6 +64,7 @@ export function rankVideoCandidates({
   cuesByFileSubtitleId = new Map(),
   syncReference = null,
   subtitleSyncLanguageLimit = 0,
+  canDownloadInBackground,
 }) {
   const readCandidateRelease = memoize(
     ({releaseName, isSitePack}) => parseReleaseName(releaseName, {isSitePack}),
@@ -91,6 +92,7 @@ export function rankVideoCandidates({
       subtitleNotePlacements: notePlacements,
       syncReference,
       subtitleSyncLanguageLimit,
+      canDownloadInBackground,
     }),
     hiddenSubtitleCount: languageRankings.reduce(
       (hiddenCount, languageRanking) =>
@@ -106,7 +108,7 @@ function rankLanguage({
   readCandidateRelease,
   notePlacements,
 }) {
-  const [syncOnlyCandidates, listedCandidates] = partition(
+  const [sitePartCandidates, listedCandidates] = partition(
     languageCandidates,
     hasSiteParts,
   );
@@ -121,7 +123,7 @@ function rankLanguage({
           ? NEAR_DUPLICATE_TEXT_SIMILARITY_MIN
           : Infinity,
     }),
-    ...syncOnlyCandidates.map(toSingleGroup),
+    ...sitePartCandidates.map(toSingleGroup),
   ];
   const rankedRows = [];
   let hiddenSubtitleCount = 0;

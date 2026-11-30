@@ -7,12 +7,15 @@ export function selectSyncSlots({
   reference,
   subtitleSyncLanguageLimit,
   subtitleLanguageLimit,
+  canDownloadInBackground = () => true,
 }) {
   if (reference === null) {
     return [];
   }
   return take(
-    rows.filter(row => isSyncEligible(row, reference)),
+    rows.filter(
+      row => isSyncEligible(row, reference) && canDownloadInBackground(row),
+    ),
     Math.min(subtitleSyncLanguageLimit, subtitleLanguageLimit),
   );
 }
@@ -21,7 +24,6 @@ function isSyncEligible(row, reference) {
   return (
     row.urlCode !== reference.urlCode &&
     row.fileSubtitleId !== reference.subtitleId &&
-    (hasSiteParts(row) || !isInReferenceFamily(row, reference)) &&
-    row.isMachineTranslated !== true
+    (hasSiteParts(row) || !isInReferenceFamily(row, reference))
   );
 }

@@ -48,9 +48,12 @@ export function isBackgroundDownloadAllowed({
       subtitleSource: client.subtitleSource,
     });
   return (
-    canDownloadQuotaCostly &&
-    (client.canDownloadInBackground?.(candidate) ?? true)
+    canDownloadQuotaCostly && canClientDownloadInBackground({client, candidate})
   );
+}
+
+export function canClientDownloadInBackground({client, candidate}) {
+  return client?.canDownloadInBackground?.(candidate) ?? true;
 }
 
 export function isCandidateStored({fileFacts}) {
