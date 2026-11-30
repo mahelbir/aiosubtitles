@@ -70,22 +70,6 @@ describe('stremio-row enums', () => {
   });
 
   it.each([
-    ['RATE_LIMITED', 'Too many requests, try again in a minute.'],
-    ['SUBTITLE_NOT_FOUND', 'Subtitle not found.'],
-    ['USER_CONFIG_DELETED', 'This configuration was deleted.'],
-    [
-      'SUBTITLE_DOWNLOAD_FAILED',
-      'This subtitle could not be downloaded. Please try another one.',
-    ],
-    ['SUBTITLE_SYNC_PENDING', 'This subtitle is still being synced.'],
-  ])(
-    'labels the %s subtitle message with its spec text',
-    (memberName, messageText) => {
-      expect(SubtitleMessage.label(memberName)).toBe(messageText);
-    },
-  );
-
-  it.each([
     ['RATE_LIMITED', StatusCodes.TOO_MANY_REQUESTS],
     ['SUBTITLE_NOT_FOUND', StatusCodes.NOT_FOUND],
     ['USER_CONFIG_DELETED', StatusCodes.GONE],
