@@ -334,6 +334,7 @@ async function findSubtitleByUrlCode(urlCode) {
       'fileExtension',
       'siteLanguageCode',
       'isSitePack',
+      'sitePartFileIds',
       'siteFileUrl',
     ],
     where: {urlCode},

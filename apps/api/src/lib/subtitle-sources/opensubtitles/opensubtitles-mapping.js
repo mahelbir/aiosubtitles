@@ -1,4 +1,4 @@
-import {isNil} from 'es-toolkit';
+import {isEqual, isNil, sortBy} from 'es-toolkit';
 import {StatusCodes} from 'http-status-codes';
 import {
   CredentialKind,
@@ -7,7 +7,15 @@ import {
 import {SubtitleLanguage} from '@repo/shared/constants/subtitle-language.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {VideoType} from '@repo/shared/constants/video-type.js';
-import {dropFileExtension} from '@repo/subtitle-core/release-name/name-tokens.js';
+import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
+import {
+  dropFileExtension,
+  tokenizeReleaseName,
+} from '@repo/subtitle-core/release-name/name-tokens.js';
+import {
+  dropCdPart,
+  readCdPartNumber,
+} from '@repo/subtitle-core/release-name/parse-release-name.js';
 import {
   SiteLanguageCodeStyle,
   fromSiteLanguageCode,
@@ -47,6 +55,8 @@ const INVALID_PATTERN = /invalid/i;
 const SITE_URL_PROTOCOLS = new Set(['http:', 'https:']);
 const SITE_HOSTNAME = 'opensubtitles.com';
 const SPENT_QUOTA_REMAINING = -1;
+const SITE_PART_NUMBERS = [1, 2];
+const SITE_PART_SEPARATOR = '+';
 const CREDENTIAL_REJECTED_STATUSES = [
   StatusCodes.UNAUTHORIZED,
   StatusCodes.FORBIDDEN,
@@ -229,36 +239,108 @@ function toSubtitleAliases(legacySubtitleId) {
   }));
 }
 
-function toSearchHit(siteSubtitle, {videoHash}) {
+function toSearchHit(siteSubtitle, searchQuery) {
   const siteAttributes = siteSubtitle?.attributes;
   const siteFiles = siteAttributes?.files;
   const languageCode = fromSiteLanguageCode(
     siteAttributes?.language,
     OPENSUBTITLES_LANGUAGE_CODES,
   );
-  if (
-    languageCode === null ||
-    !Array.isArray(siteFiles) ||
-    siteFiles.length !== 1 ||
-    !isSiteFileId(siteFiles[0]?.file_id)
-  ) {
+  if (languageCode === null || !Array.isArray(siteFiles)) {
     return null;
   }
-  const [{file_id: siteFileId, file_name: siteFileName}] = siteFiles;
+  if (siteFiles.length === 1 && isSiteFileId(siteFiles[0]?.file_id)) {
+    return toFileHit(siteAttributes, {
+      languageCode,
+      siteFile: siteFiles[0],
+      videoHash: searchQuery.videoHash,
+    });
+  }
+  const siteParts = siteFiles.length === 2 ? toSiteParts(siteFiles) : null;
+  return siteParts && toPartHit(siteAttributes, {languageCode, siteParts});
+}
+
+function toFileHit(
+  siteAttributes,
+  {
+    languageCode,
+    siteFile: {file_id: siteFileId, file_name: siteFileName},
+    videoHash,
+  },
+) {
   const fileName = typeof siteFileName === 'string' ? siteFileName : '';
+  return {
+    ...toHitFacts(siteAttributes, languageCode),
+    siteFileId: String(siteFileId),
+    releaseNames: toHitReleaseNames([
+      readSiteRelease(siteAttributes),
+      dropFileExtension(fileName),
+    ]),
+    fileExtension: toHitFileExtension(fileName),
+    hashMatchVideoHashes:
+      siteAttributes.moviehash_match === true && videoHash
+        ? [videoHash.toLowerCase()]
+        : [],
+    subtitleAliases: toSubtitleAliases(siteAttributes.legacy_subtitle_id),
+  };
+}
+
+function toSiteParts(siteFiles) {
+  const siteParts = sortBy(
+    siteFiles.map(siteFile => ({
+      siteFileId: siteFile?.file_id,
+      cdNumber: siteFile?.cd_number,
+      partName:
+        typeof siteFile?.file_name === 'string'
+          ? dropFileExtension(siteFile.file_name)
+          : null,
+    })),
+    ['cdNumber'],
+  );
+  const isPartSet =
+    siteParts.every(
+      ({siteFileId, cdNumber, partName}, partIndex) =>
+        isSiteFileId(siteFileId) &&
+        cdNumber === SITE_PART_NUMBERS[partIndex] &&
+        partName !== null &&
+        readCdPartNumber(partName) === cdNumber,
+    ) &&
+    siteParts[0].siteFileId !== siteParts[1].siteFileId &&
+    isEqual(...siteParts.map(({partName}) => toPartNameTokens(partName)));
+  return isPartSet ? siteParts : null;
+}
+
+function toPartNameTokens(partName) {
+  return tokenizeReleaseName(dropCdPart(partName));
+}
+
+function toPartHit(siteAttributes, {languageCode, siteParts}) {
+  const sitePartFileIds = siteParts.map(({siteFileId}) => String(siteFileId));
+  return {
+    ...toHitFacts(siteAttributes, languageCode),
+    siteFileId: sitePartFileIds.join(SITE_PART_SEPARATOR),
+    sitePartFileIds,
+    releaseNames: toHitReleaseNames(
+      [readSiteRelease(siteAttributes), siteParts[0].partName].map(dropCdPart),
+    ),
+    fileExtension: SubtitleFileExtension.SRT,
+    hashMatchVideoHashes: [],
+    subtitleAliases: [],
+  };
+}
+
+function readSiteRelease({release}) {
+  return typeof release === 'string' ? release : '';
+}
+
+function toHitFacts(siteAttributes, languageCode) {
   const isMachineTranslated = [
     siteAttributes.machine_translated,
     siteAttributes.ai_translated,
   ].some(Boolean);
   return {
     subtitleSource: SubtitleSource.OPENSUBTITLES,
-    siteFileId: String(siteFileId),
     languageCode,
-    releaseNames: toHitReleaseNames([
-      typeof siteAttributes.release === 'string' ? siteAttributes.release : '',
-      dropFileExtension(fileName),
-    ]),
-    fileExtension: toHitFileExtension(fileName),
     isSitePack: false,
     isHearingImpaired: toNullableBoolean(siteAttributes.hearing_impaired),
     isForced: toNullableBoolean(siteAttributes.foreign_parts_only),
@@ -273,11 +355,6 @@ function toSearchHit(siteSubtitle, {videoHash}) {
     siteFileUrl: null,
     siteCueCount: null,
     siteDurationMs: null,
-    hashMatchVideoHashes:
-      siteAttributes.moviehash_match === true && videoHash
-        ? [videoHash.toLowerCase()]
-        : [],
-    subtitleAliases: toSubtitleAliases(siteAttributes.legacy_subtitle_id),
   };
 }
 

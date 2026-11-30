@@ -1,4 +1,4 @@
-import {countBy, groupBy, memoize, uniq} from 'es-toolkit';
+import {countBy, groupBy, memoize, partition, uniq} from 'es-toolkit';
 import {SubtitleNotePlacement} from '@repo/shared/constants/subtitle-note.js';
 import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
 import {SubtitleFileFormat} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
@@ -14,11 +14,12 @@ import {readSubtitleNotePlacement} from '@repo/subtitle-core/scoring/subtitle-no
 import {orderSubtitleRows} from '../../../lib/stremio-row/order-subtitle-rows.js';
 import {hasFreeDownloadPath} from '../../../lib/subtitle-store/read-video-candidates.js';
 import {scoreVideoCandidate} from '../../../lib/subtitle-store/score-video-candidate.js';
+import {hasSiteParts} from '../../../lib/subtitle-store/site-parts.js';
 
 export const NEAR_DUPLICATE_CANDIDATE_MAX = 200;
 
 export function listNearDuplicateCandidates(candidates) {
-  const fileCandidates = candidates.filter(hasValidFile);
+  const fileCandidates = candidates.filter(isListedFileCandidate);
   const fileCounts = countBy(fileCandidates, ({languageCode}) => languageCode);
   const shapeGroups = groupBy(
     fileCandidates.filter(
@@ -34,6 +35,10 @@ export function listNearDuplicateCandidates(candidates) {
       ),
     ),
   );
+}
+
+function isListedFileCandidate(candidate) {
+  return hasValidFile(candidate) && !hasSiteParts(candidate);
 }
 
 function canBeNearDuplicates(candidate, otherCandidate) {
@@ -101,14 +106,23 @@ function rankLanguage({
   readCandidateRelease,
   notePlacements,
 }) {
-  const validFileCount = languageCandidates.filter(hasValidFile).length;
-  const groups = groupDuplicates({
-    candidates: languageCandidates,
-    textSimilarityMin:
-      validFileCount <= NEAR_DUPLICATE_CANDIDATE_MAX
-        ? NEAR_DUPLICATE_TEXT_SIMILARITY_MIN
-        : Infinity,
-  });
+  const [syncOnlyCandidates, listedCandidates] = partition(
+    languageCandidates,
+    hasSiteParts,
+  );
+  const validFileCount = languageCandidates.filter(
+    isListedFileCandidate,
+  ).length;
+  const groups = [
+    ...groupDuplicates({
+      candidates: listedCandidates,
+      textSimilarityMin:
+        validFileCount <= NEAR_DUPLICATE_CANDIDATE_MAX
+          ? NEAR_DUPLICATE_TEXT_SIMILARITY_MIN
+          : Infinity,
+    }),
+    ...syncOnlyCandidates.map(toSingleGroup),
+  ];
   const rankedRows = [];
   let hiddenSubtitleCount = 0;
   for (const group of groups) {
@@ -116,6 +130,9 @@ function rankLanguage({
       ({isAccountHidden}) => !isAccountHidden,
     );
     const isHidden = visibleMembers.length === 0;
+    if (isHidden && hasSiteParts(group.representative)) {
+      continue;
+    }
     const rankedRow = scoreGroup({
       group: isHidden ? group : toVisibleGroup(group, visibleMembers),
       videoContext,
@@ -160,6 +177,10 @@ function scoreGroup({group, videoContext, readCandidateRelease}) {
   return hardRejectReason === null
     ? {...candidate, totalScore, confidenceWord}
     : null;
+}
+
+function toSingleGroup(candidate) {
+  return {representative: candidate, members: [candidate], duplicateTier: null};
 }
 
 function toVisibleGroup(group, visibleMembers) {

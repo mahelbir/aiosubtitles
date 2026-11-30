@@ -105,5 +105,6 @@ function toDownloadSubtitle(candidate) {
     siteFps: candidate.siteFps,
     siteFileUrl: candidate.siteFileUrl,
     isSitePack: candidate.isSitePack,
+    sitePartFileIds: candidate.sitePartFileIds,
   };
 }

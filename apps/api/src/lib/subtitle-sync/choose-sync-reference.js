@@ -1,9 +1,13 @@
 import {orderBy, uniqBy} from 'es-toolkit';
 import {hasVerifiedHashMatch} from '../subtitle-store/read-video-candidates.js';
+import {hasSiteParts} from '../subtitle-store/site-parts.js';
 
 export function chooseSyncReference({candidates, videoContext}) {
   const fileCandidates = uniqBy(
-    candidates.filter(({fileSubtitleId}) => fileSubtitleId !== null),
+    candidates.filter(
+      candidate =>
+        candidate.fileSubtitleId !== null && !hasSiteParts(candidate),
+    ),
     ({fileSubtitleId}) => fileSubtitleId,
   );
   const corroboratedReferences = candidates
@@ -43,6 +47,7 @@ export function isInReferenceFamily({referenceComparison}, reference) {
 function isReferenceCandidate(candidate, videoContext) {
   return (
     !candidate.isSitePack &&
+    !hasSiteParts(candidate) &&
     candidate.fileSubtitleId === candidate.subtitleId &&
     candidate.fileFacts?.isFileValid === true &&
     hasVerifiedHashMatch(candidate, videoContext)

@@ -1304,6 +1304,33 @@ describe('OpenSubtitles quota spending (rule A)', () => {
     );
   });
 
+  it('spends no list work quota on a CD1 + CD2 candidate, which only its sync slot downloads', async () => {
+    const {cachedUserConfig} = await readJobUser({
+      credentials: [makeAccountCredential('merged-quota-user')],
+    });
+    await storeReference();
+    const plainHit = makeOpensubtitlesHit();
+    await storeCandidates([
+      plainHit,
+      makeOpensubtitlesHit({
+        siteFileId: '7002+7003',
+        sitePartFileIds: ['7002', '7003'],
+      }),
+    ]);
+
+    await runListBackgroundWork({
+      candidates: await readVideoCandidates({
+        videoId: MOVIE_ID,
+        videoContext: makeVideoContext(),
+      }),
+      cachedUserConfig,
+    });
+
+    expect(downloadedSiteFileIds(opensubtitlesClient)).toEqual([
+      plainHit.siteFileId,
+    ]);
+  });
+
   it('spends no OpenSubtitles quota from the list work without a reference', async () => {
     const {cachedUserConfig} = await readJobUser({
       credentials: [makeAccountCredential('list-quota-user')],

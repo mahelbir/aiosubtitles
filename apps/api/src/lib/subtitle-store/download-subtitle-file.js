@@ -19,8 +19,10 @@ import {
   readSubtitleSourceBreakers,
 } from '../subtitle-search/subtitle-source-breaker.js';
 import {
+  hasSubtitleSourceBudgetRoom,
   toBudgetRecoveryWindowMs,
   trySpendSubtitleSourceBudget,
+  waitOutShortBudgetRefusals,
 } from '../subtitle-search/subtitle-source-budget.js';
 import {
   applyListImprovementSwitch,
@@ -39,6 +41,7 @@ import {
   storeExtractedEntry,
 } from './pack-binding.js';
 import {parseStoredSubtitleFile} from './read-subtitle-file.js';
+import {hasSiteParts, joinSitePartEntries} from './site-parts.js';
 import {
   isErrorPageFile,
   isServableSubtitleFile,
@@ -205,7 +208,10 @@ async function downloadFromSources({
   if (!client || !(await client.isAvailable())) {
     return DOWNLOAD_FAILED;
   }
-  if (subtitleSource === SubtitleSource.OPENSUBTITLES) {
+  if (
+    subtitleSource === SubtitleSource.OPENSUBTITLES &&
+    !hasSiteParts(subtitle)
+  ) {
     const aliasDownload = await downloadThroughV3({
       subtitle,
       videoContext,
@@ -246,15 +252,85 @@ async function downloadFromSources({
   if ((await readDownloadBreakers(client)).keyedCall.isOpen) {
     return STOPPED_REFUSAL;
   }
-  const sourceDownload = await downloadWithCredentials({
+  const credentialDownload = {
     client,
     subtitleRef,
     candidateCredentials: await orderByQuota(client, candidateCredentials),
     isBackground,
     canSpendCredential,
     signal,
-  });
+  };
+  const sourceDownload = hasSiteParts(subtitle)
+    ? await downloadSiteParts({
+        ...credentialDownload,
+        sitePartFileIds: subtitle.sitePartFileIds,
+      })
+    : await downloadWithCredentials(credentialDownload);
   return sourceDownload ?? DOWNLOAD_FAILED;
+}
+
+async function downloadSiteParts({
+  sitePartFileIds,
+  subtitleRef,
+  ...credentialDownload
+}) {
+  if (
+    !(await canSpendSiteParts({
+      ...credentialDownload,
+      callCount: sitePartFileIds.length,
+    }))
+  ) {
+    return STOPPED_REFUSAL;
+  }
+  const partDownloads = [];
+  for (const sitePartFileId of sitePartFileIds) {
+    const partDownload = await waitOutShortBudgetRefusals(
+      () =>
+        downloadWithCredentials({
+          ...credentialDownload,
+          subtitleRef: {...subtitleRef, siteFileId: sitePartFileId},
+        }),
+      {signal: credentialDownload.signal},
+    );
+    if (!partDownload?.sourceDownload) {
+      return partDownload;
+    }
+    partDownloads.push(partDownload);
+  }
+  return {
+    sourceDownloads: partDownloads.map(({sourceDownload}) => sourceDownload),
+    fileOrigin: partDownloads.some(
+      ({fileOrigin}) => fileOrigin === SubtitleFileOrigin.USER_CREDENTIAL,
+    )
+      ? SubtitleFileOrigin.USER_CREDENTIAL
+      : partDownloads[0].fileOrigin,
+  };
+}
+
+async function canSpendSiteParts({
+  client,
+  candidateCredentials,
+  isBackground,
+  canSpendCredential,
+  callCount,
+}) {
+  if (canSpendCredential && !(await canSpendCredential({callCount}))) {
+    return false;
+  }
+  const budgetRooms = await Promise.all(
+    candidateCredentials.map(
+      credential =>
+        (credential === null &&
+          client.canDownloadWithSharedCredential === true) ||
+        hasSubtitleSourceBudgetRoom({
+          client,
+          credentialId: credential?.credentialId ?? null,
+          isBackground,
+          callCount,
+        }),
+    ),
+  );
+  return budgetRooms.some(Boolean);
 }
 
 async function downloadThroughV3({
@@ -497,6 +573,7 @@ async function storeDownload({
   subtitle,
   videoContext,
   sourceDownload,
+  sourceDownloads,
   fileOrigin,
 }) {
   if (subtitle.isSitePack) {
@@ -507,12 +584,9 @@ async function storeDownload({
       fileOrigin,
     });
   }
-  const {fileBytes, fileNameHint, extractedEntryPath} = sourceDownload;
-  const subtitleEntry = await readSubtitleEntry({
-    fileBytes,
-    fileNameHint: fileNameHint ?? extractedEntryPath,
-    videoContext,
-  });
+  const subtitleEntry = sourceDownloads
+    ? await readJoinedEntry({subtitle, sourceDownloads, videoContext})
+    : await readDownloadEntry(sourceDownload, videoContext);
   if (!subtitleEntry) {
     return DOWNLOAD_FAILED;
   }
@@ -562,6 +636,32 @@ async function storePackDownload({
     fileOrigin,
   });
   return innerSubtitles.length > 0 ? PACK_STORED : DOWNLOAD_FAILED;
+}
+
+function readDownloadEntry(
+  {fileBytes, fileNameHint, extractedEntryPath},
+  videoContext,
+) {
+  return readSubtitleEntry({
+    fileBytes,
+    fileNameHint: fileNameHint ?? extractedEntryPath,
+    videoContext,
+  });
+}
+
+async function readJoinedEntry({subtitle, sourceDownloads, videoContext}) {
+  const partEntries = await Promise.all(
+    sourceDownloads.map(partDownload =>
+      readDownloadEntry(partDownload, videoContext),
+    ),
+  );
+  return partEntries.every(Boolean)
+    ? joinSitePartEntries({
+        partEntries,
+        expectedLanguageCode: subtitle.siteLanguageCode,
+        fallbackFrameRate: subtitle.siteFps,
+      })
+    : null;
 }
 
 async function readSubtitleEntry({fileBytes, fileNameHint, videoContext}) {

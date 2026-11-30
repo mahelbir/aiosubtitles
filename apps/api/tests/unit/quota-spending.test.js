@@ -3,6 +3,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {CredentialStatus} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {
+  combineSpendChecks,
   createQuotaShareCheck,
   isQuotaSpendAllowed,
 } from '../../src/lib/subtitle-background/quota-spending.js';
@@ -38,6 +39,21 @@ describe('createQuotaShareCheck', () => {
       await expect(canSpendBeforeShare()).resolves.toBe(true);
     },
   );
+
+  it('allows several calls only while the last of them stays inside the share', async () => {
+    const canSpendOneMore = createQuotaShareCheck({
+      client: makeQuotaClient(SubtitleSource.OPENSUBTITLES, 11),
+      credentials: [CREDENTIAL],
+    });
+    const canSpendTwoMore = createQuotaShareCheck({
+      client: makeQuotaClient(SubtitleSource.OPENSUBTITLES, 12),
+      credentials: [CREDENTIAL],
+    });
+
+    await expect(canSpendOneMore({callCount: 1})).resolves.toBe(true);
+    await expect(canSpendOneMore({callCount: 2})).resolves.toBe(false);
+    await expect(canSpendTwoMore({callCount: 2})).resolves.toBe(true);
+  });
 
   it('reads the quota of every credential it is given', async () => {
     const client = makeQuotaClient(SubtitleSource.WYZIE, 15);
@@ -99,6 +115,19 @@ describe('createQuotaShareCheck', () => {
 function makeQuotaCheck(quotaRemainingCount, quotaAllowedCount) {
   return {quotaRemainingCount, quotaAllowedCount};
 }
+
+describe('combineSpendChecks', () => {
+  it('hands its call count to every check', async () => {
+    const spendChecks = [vi.fn(async () => true), vi.fn(async () => true)];
+
+    await expect(combineSpendChecks(spendChecks)({callCount: 2})).resolves.toBe(
+      true,
+    );
+    for (const spendCheck of spendChecks) {
+      expect(spendCheck).toHaveBeenCalledWith({callCount: 2});
+    }
+  });
+});
 
 describe('isQuotaSpendAllowed', () => {
   it('refuses once the background has spent its share', () => {

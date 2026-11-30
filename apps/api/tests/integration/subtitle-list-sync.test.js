@@ -380,6 +380,76 @@ describe('the sync slots of the subtitle list', () => {
     );
   });
 
+  describe('a CD1 + CD2 candidate', () => {
+    const makeMergedHit = () =>
+      makeHit({
+        subtitleSource: SubtitleSource.OPENSUBTITLES,
+        siteFileId: '7002+7003',
+        sitePartFileIds: ['7002', '7003'],
+        isQuotaCostly: true,
+        siteDownloadCount: 5000,
+      });
+
+    const createAccountUserConfig = (values = {}) =>
+      createListUserConfig({
+        ...values,
+        credentials: [
+          {
+            subtitleSource: SubtitleSource.OPENSUBTITLES,
+            credentialKind: CredentialKind.ACCOUNT,
+            credentialSecret: {username: 'list-user', password: 'list-pass'},
+          },
+        ],
+      });
+
+    it('takes a sync slot and is never listed as an original row', async () => {
+      const userConfig = await createAccountUserConfig();
+      const {reference, eligibles, rest} = await storeSyncVideo({
+        eligibleCount: 1,
+        machineTranslatedCount: 0,
+        extraSpecs: [{hit: makeMergedHit(), isStored: false}],
+      });
+      const [mergedSubtitle] = rest;
+
+      const subtitles = await getSubtitleList({userConfig});
+      await drainBackgroundQueues();
+
+      expect(
+        listSyncRows(subtitles)
+          .map(({urlCode}) => urlCode)
+          .toSorted(),
+      ).toEqual([eligibles[0].urlCode, mergedSubtitle.urlCode].toSorted());
+      expect(listSyncRows(subtitles)[0].referenceUrlCode).toBe(
+        reference.urlCode,
+      );
+      expect(listOriginalUrlCodes(subtitles)).not.toContain(
+        mergedSubtitle.urlCode,
+      );
+      expect(opensubtitlesClient.downloadSubtitle).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the request knows no hash', {videoHash: null}, {}],
+      ['sync is off', {}, {isSubtitleSyncEnabled: false}],
+    ])(
+      'is not listed at all when %s',
+      async (_caseName, listOptions, userConfigValues) => {
+        const userConfig = await createAccountUserConfig(userConfigValues);
+        const {rest} = await storeSyncVideo({
+          eligibleCount: 1,
+          machineTranslatedCount: 0,
+          extraSpecs: [{hit: makeMergedHit(), isStored: false}],
+        });
+
+        const subtitles = await getSubtitleList({userConfig, ...listOptions});
+
+        expect(subtitles.map(({url}) => url).join('\n')).not.toContain(
+          rest[0].urlCode,
+        );
+      },
+    );
+  });
+
   it('gives a slot to the rows of a hash match family the chosen reference disagrees with', async () => {
     const userConfig = await createListUserConfig();
     const [reference, otherHashMatch, otherFamily, ...corroborators] =

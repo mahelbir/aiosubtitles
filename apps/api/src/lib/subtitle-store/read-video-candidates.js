@@ -232,6 +232,7 @@ function toCandidate(subtitle, fileSubtitle = subtitle) {
     languageCode: subtitle.siteLanguageCode,
     releaseNames: subtitle.releaseNames,
     isSitePack: subtitle.isSitePack,
+    sitePartFileIds: subtitle.sitePartFileIds,
     isHearingImpaired: subtitle.isHearingImpaired,
     isForced: subtitle.isForced,
     isMachineTranslated: subtitle.isMachineTranslated,

@@ -7,6 +7,7 @@ import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
 import {URL_CODE_PATTERN} from '../../lib/stremio-row/url-code.js';
 import {readStoredSubtitleFile} from '../../lib/subtitle-store/download-subtitle-file.js';
 import {isPackWithoutEpisode} from '../../lib/subtitle-store/pack-binding.js';
+import {hasSiteParts} from '../../lib/subtitle-store/site-parts.js';
 import {
   holdSubtitleSync,
   toSubtitleSyncHoldDeadlineMs,
@@ -66,7 +67,12 @@ export default async function (fastify, opts) {
           where: {urlCode: referenceUrlCode},
         }),
       ]);
-      if (!subtitle || !referenceSubtitle || referenceSubtitle.isSitePack) {
+      if (
+        !subtitle ||
+        !referenceSubtitle ||
+        referenceSubtitle.isSitePack ||
+        hasSiteParts(referenceSubtitle)
+      ) {
         return sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_NOT_FOUND);
       }
       const readJobContext = once(async () => {

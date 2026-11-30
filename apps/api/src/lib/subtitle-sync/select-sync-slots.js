@@ -1,4 +1,5 @@
 import {take} from 'es-toolkit';
+import {hasSiteParts} from '../subtitle-store/site-parts.js';
 import {isInReferenceFamily} from './choose-sync-reference.js';
 
 export function selectSyncSlots({
@@ -20,7 +21,7 @@ function isSyncEligible(row, reference) {
   return (
     row.urlCode !== reference.urlCode &&
     row.fileSubtitleId !== reference.subtitleId &&
-    !isInReferenceFamily(row, reference) &&
+    (hasSiteParts(row) || !isInReferenceFamily(row, reference)) &&
     row.isMachineTranslated !== true
   );
 }

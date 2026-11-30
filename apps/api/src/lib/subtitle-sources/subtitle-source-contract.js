@@ -70,6 +70,7 @@ import {SubtitleAliasSource} from './subtitle-alias-source.js';
  * @property {number|null} siteDurationMs
  * @property {string[]} hashMatchVideoHashes
  * @property {SubtitleAliasValues[]} subtitleAliases
+ * @property {string[]} [sitePartFileIds]
  */
 
 /**
@@ -187,6 +188,7 @@ export function toServedSearchQuery(client, searchQuery) {
 }
 
 const nullableBooleanField = z.boolean().nullable();
+const siteFileIdField = z.string().min(1).max(SITE_FILE_ID_LENGTH_MAX);
 const nullableCountField = z
   .number()
   .int()
@@ -196,7 +198,7 @@ const nullableCountField = z
 
 export const subtitleSourceHitSchema = z.object({
   subtitleSource: z.enum(SubtitleSource.values),
-  siteFileId: z.string().min(1).max(SITE_FILE_ID_LENGTH_MAX),
+  siteFileId: siteFileIdField,
   languageCode: z.enum(SubtitleLanguage.values),
   releaseNames: z
     .array(z.string().max(RELEASE_NAME_LENGTH_MAX))
@@ -223,9 +225,10 @@ export const subtitleSourceHitSchema = z.object({
   subtitleAliases: z.array(
     z.object({
       aliasSource: z.enum(SubtitleAliasSource.values),
-      aliasSiteFileId: z.string().min(1).max(SITE_FILE_ID_LENGTH_MAX),
+      aliasSiteFileId: siteFileIdField,
     }),
   ),
+  sitePartFileIds: z.array(siteFileIdField).optional(),
 });
 
 export function isSupportedSubtitleSourceFormat(format) {
@@ -336,5 +339,6 @@ export function toSubtitleRowValues(hit) {
     siteFileUrl: hit.siteFileUrl,
     siteCueCount: hit.siteCueCount,
     siteDurationMs: hit.siteDurationMs,
+    sitePartFileIds: hit.sitePartFileIds ?? [],
   };
 }

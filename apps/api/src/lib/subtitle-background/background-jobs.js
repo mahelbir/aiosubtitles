@@ -25,6 +25,7 @@ import {
   isHashMatchVerified,
   readCandidateCues,
 } from '../subtitle-store/read-video-candidates.js';
+import {hasSiteParts} from '../subtitle-store/site-parts.js';
 import {
   downloadCandidate,
   isBackgroundDownloadAllowed,
@@ -59,8 +60,9 @@ export function scheduleListBackgroundWork({
   const {languageCodes, subtitleSourceSwitchStates} = cachedUserConfig;
   const isSourceOn = subtitleSource =>
     subtitleSourceSwitchStates[subtitleSource] !== false;
-  const enabledCandidates = candidates.filter(candidate =>
-    isSourceOn(candidate.subtitleSource),
+  const enabledCandidates = candidates.filter(
+    candidate =>
+      isSourceOn(candidate.subtitleSource) && !hasSiteParts(candidate),
   );
   const references = listVideoReferences({
     candidates: enabledCandidates,

@@ -439,9 +439,8 @@ describe('the subtitle delete cascade migration', () => {
   });
 
   it('refuses to delete a subtitle with dependents on the way down', async () => {
+    const {subtitle} = await createSubtitleWithDependents();
     await withMigrationRolledBack(MIGRATION_NAME, async () => {
-      const {subtitle} = await createSubtitleWithDependents();
-
       await expect(
         Subtitle.destroy({where: {id: subtitle.id}}),
       ).rejects.toBeInstanceOf(ForeignKeyConstraintError);
@@ -639,6 +638,60 @@ describe('the subtitle sync options migration', () => {
       expect(await listSyncColumns()).toEqual(SYNC_COLUMNS);
     },
   );
+});
+
+describe('the subtitle site part file ids migration', () => {
+  const MIGRATION_NAME = 'add-subtitle-site-part-file-ids';
+
+  async function hasPartColumn() {
+    const columns = await sequelize
+      .getQueryInterface()
+      .describeTable('subtitles');
+    return 'site_part_file_ids' in columns;
+  }
+
+  it('gives a subtitle stored before it no parts', async () => {
+    let subtitleId;
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      expect(await hasPartColumn()).toBe(false);
+      const seenAt = new Date();
+      subtitleId = await insertLegacyRow('subtitles', {
+        id: crypto.randomUUID(),
+        urlCode: 'c'.repeat(64),
+        subtitleSource: SubtitleSource.OPENSUBTITLES,
+        siteFileId: 'legacy-site-file',
+        fileExtension: 'srt',
+        siteLanguageCode: 'tur',
+        siteMetadataUpdatedAt: seenAt,
+        firstSeenAt: seenAt,
+      });
+    });
+
+    const subtitle = await Subtitle.findByPk(subtitleId, {
+      attributes: ['sitePartFileIds'],
+    });
+    expect(subtitle.sitePartFileIds).toEqual([]);
+  });
+
+  it('rolls back while no subtitle has parts', async () => {
+    await createSubtitle();
+
+    await expect(roundTripMigration(MIGRATION_NAME)).resolves.toBeUndefined();
+  });
+
+  it('refuses to roll back while a subtitle has parts', async () => {
+    await createSubtitle({
+      siteFileId: '7002+7003',
+      sitePartFileIds: ['7002', '7003'],
+    });
+
+    await expect(
+      withMigrationRolledBack(MIGRATION_NAME, async () => {}),
+    ).rejects.toThrow(
+      'Refusing to roll back: 1 row(s) hold a multi-part subtitle.',
+    );
+    expect(await hasPartColumn()).toBe(true);
+  });
 });
 
 describe('the data model migrations', () => {

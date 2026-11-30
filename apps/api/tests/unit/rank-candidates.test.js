@@ -51,6 +51,7 @@ function makeCandidate(overrides = {}) {
     variantReferenceFamilyCount: 0,
     variantHashMatchCount: 0,
     isAccountHidden: false,
+    sitePartFileIds: [],
     ...overrides,
   };
 }
@@ -136,6 +137,31 @@ describe('rankVideoCandidates near-duplicate grouping', () => {
     expect(countPairRows(rankedRows, nearDuplicatePair)).toBe(2);
   });
 
+  it('keeps a CD-merged candidate out of every duplicate group', () => {
+    const [plainCandidate, mergedCandidate] = makeNearDuplicatePair();
+    const fileFacts = {...plainCandidate.fileFacts};
+
+    const {rankedRows} = rankVideoCandidates({
+      candidates: [
+        {...plainCandidate, fileFacts},
+        {...mergedCandidate, fileFacts, sitePartFileIds: ['7002', '7003']},
+      ],
+      videoContext: VIDEO_CONTEXT,
+      languageCodes: ['tur'],
+      subtitleLanguageLimit: 1000,
+      syncReference: {subtitleId: 'reference-id', urlCode: 'reference'},
+      subtitleSyncLanguageLimit: 3,
+    });
+
+    expect(
+      rankedRows.map(({urlCode, isSyncSlot}) => [urlCode, isSyncSlot === true]),
+    ).toEqual([
+      [plainCandidate.urlCode, true],
+      [mergedCandidate.urlCode, true],
+      [plainCandidate.urlCode, false],
+    ]);
+  });
+
   it('counts only candidates with valid files toward the limit', () => {
     const nearDuplicatePair = makeNearDuplicatePair();
 
@@ -146,6 +172,20 @@ describe('rankVideoCandidates near-duplicate grouping', () => {
     ]);
 
     expect(countPairRows(rankedRows, nearDuplicatePair)).toBe(1);
+  });
+
+  it('counts no CD-merged file toward the limit and reads none of its cues', () => {
+    const fillers = makeFileFillers(NEAR_DUPLICATE_CANDIDATE_MAX);
+    const mergedFiles = Array.from({length: 2}, () =>
+      makeCandidate({
+        fileFacts: makeFileFacts(),
+        sitePartFileIds: ['7002', '7003'],
+      }),
+    );
+
+    expect(listNearDuplicateCandidates([...fillers, ...mergedFiles])).toEqual(
+      fillers,
+    );
   });
 
   it('lists cue reads only for languages at or under the limit', () => {
@@ -277,6 +317,14 @@ describe('rankVideoCandidates hidden OpenSubtitles count', () => {
       makeHiddenCandidate({
         releaseNames: ['The.Matrix.1999.1080p.BluRay.x264-DDD.CD1'],
       }),
+    ]);
+
+    expect(hiddenSubtitleCount).toBe(0);
+  });
+
+  it('does not count a hidden CD-merged candidate, which is never an original row', () => {
+    const {hiddenSubtitleCount} = rank([
+      makeHiddenCandidate({sitePartFileIds: ['7002', '7003']}),
     ]);
 
     expect(hiddenSubtitleCount).toBe(0);
