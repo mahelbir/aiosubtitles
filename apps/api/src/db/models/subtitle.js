@@ -32,6 +32,7 @@ export class Subtitle extends BaseModel {
     'siteFps',
     'siteFileUrl',
     'isSitePack',
+    'isQuotaCostly',
   ];
   static candidateAttributes = [
     ...Subtitle.downloadAttributes,
@@ -40,7 +41,6 @@ export class Subtitle extends BaseModel {
     'isForced',
     'isMachineTranslated',
     'isUploaderTrusted',
-    'isQuotaCostly',
     'siteDownloadCount',
     'siteCueCount',
     'siteDurationMs',

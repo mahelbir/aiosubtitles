@@ -9,6 +9,7 @@ import {
 import {pickArchiveEntryForVideo} from '@repo/subtitle-core/archive/pick-archive-entry.js';
 import {SubtitleAlias} from '../../db/models/subtitle-alias.js';
 import {SubtitleFileOrigin} from '../../db/models/subtitle-file.js';
+import {config} from '../../config/index.js';
 import {Subtitle} from '../../db/models/subtitle.js';
 import {createLogger} from '../logger.js';
 import {recordSubtitleSourceFailure} from '../record-subtitle-source-failure.js';
@@ -63,8 +64,21 @@ const STOPPED_REFUSAL = Object.freeze({
 
 const UNKNOWN_QUOTA_COUNT = -1;
 
+const FILE_DOWNLOAD_DEADLINE_MARGIN = 10000;
+
+export const FILE_DOWNLOAD_DEADLINE_MS =
+  config.requestTimeout > FILE_DOWNLOAD_DEADLINE_MARGIN
+    ? config.requestTimeout - FILE_DOWNLOAD_DEADLINE_MARGIN
+    : null;
+
 const logger = createLogger('subtitle-download');
 const pendingDownloads = new Map();
+
+export function createFileDownloadSignal() {
+  return FILE_DOWNLOAD_DEADLINE_MS === null
+    ? undefined
+    : AbortSignal.timeout(FILE_DOWNLOAD_DEADLINE_MS);
+}
 
 export async function readStoredSubtitleFile({subtitle, videoContext}) {
   const storedSubtitle = subtitle.isSitePack
@@ -85,6 +99,7 @@ export async function readStoredSubtitleFile({subtitle, videoContext}) {
   }
   void recordSubtitleFileUse([storedSubtitle.id]);
   return {
+    fileSubtitleId: storedSubtitle.id,
     parsedSubtitle: parseStoredSubtitleFile({
       subtitleFile,
       siteFps: storedSubtitle.siteFps,

@@ -48,7 +48,7 @@ import {
   getTestAppBasePath,
   setTestAppOptions,
 } from '../helpers/app.js';
-import {createUserConfig} from '../helpers/factories.js';
+import {createSubtitleFile, createUserConfig} from '../helpers/factories.js';
 import {createFixtureSubtitleSourceClient} from '../helpers/fixture-subtitle-source.js';
 import {makeSubtitleSourceHit} from '../helpers/subtitle-source-factories.js';
 import {readCredentialStatuses} from '../helpers/user-config-factories.js';
@@ -61,7 +61,7 @@ const STREMIO_ORIGIN = 'https://web.stremio.com';
 const SRT_CONTENT_TYPE = 'application/x-subrip; charset=utf-8';
 const ASS_CONTENT_TYPE = 'text/x-ssa; charset=utf-8';
 const FILE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
-const MESSAGE_CACHE_CONTROL = 'no-store';
+const FAILURE_CACHE_CONTROL = 'no-store';
 const NOTICE_TEXT = 'Add an OpenSubtitles account to see more subtitles.';
 const V3_FILE_URL = 'https://subs5.strem.io/en/download/file/123456';
 const ARCHIVE_ENTRY_BYTES_PAST_CAP = 60 * 1024 * 1024;
@@ -196,10 +196,6 @@ beforeEach(() => {
   }));
 });
 
-function toMessageSrt(subtitleMessage) {
-  return buildMessageSrt(SubtitleMessage.label(subtitleMessage));
-}
-
 function toEpisodeId(catalogSeason, catalogEpisode) {
   return `${SERIES_ID}:${catalogSeason}:${catalogEpisode}`;
 }
@@ -309,11 +305,10 @@ function expectFile(response, {body, contentType = SRT_CONTENT_TYPE}) {
   expect(response.headers['cache-control']).toBe(FILE_CACHE_CONTROL);
 }
 
-function expectMessage(response, subtitleMessage) {
-  expect(response.statusCode).toBe(StatusCodes.OK);
-  expect(response.body).toBe(toMessageSrt(subtitleMessage));
-  expect(response.headers['content-type']).toBe(SRT_CONTENT_TYPE);
-  expect(response.headers['cache-control']).toBe(MESSAGE_CACHE_CONTROL);
+function expectFailure(response, statusCode) {
+  expect(response.statusCode).toBe(statusCode);
+  expect(response.body).toBe('');
+  expect(response.headers['cache-control']).toBe(FAILURE_CACHE_CONTROL);
 }
 
 async function readStoredFile(subtitleId) {
@@ -372,7 +367,7 @@ function downloadCredentialIds(client) {
 }
 
 describe('the subtitle file route', () => {
-  it('answers Subtitle not found. for an unknown url code', async () => {
+  it('answers 404 with no body for an unknown url code', async () => {
     const {userConfig} = await createUserConfig();
 
     const response = await getSubtitleFile({
@@ -381,14 +376,39 @@ describe('the subtitle file route', () => {
       urlCode: '0'.repeat(64),
     });
 
-    expect(response.statusCode).toBe(StatusCodes.OK);
-    expect(response.body).toBe(
-      '1\n00:00:01,000 --> 00:00:15,000\nSubtitle not found.\n',
-    );
-    expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.body).toBe(
-      toMessageSrt(SubtitleMessage.SUBTITLE_NOT_FOUND),
-    );
+    expectFailure(response, StatusCodes.NOT_FOUND);
+  });
+
+  it('answers 424 through the fallback for a url code of the wrong shape', async () => {
+    const {userConfig} = await createUserConfig();
+
+    const response = await getSubtitleFile({
+      userConfigId: userConfig.id,
+      videoId: MOVIE_ID,
+      urlCode: 'not-a-url-code',
+      headers: {origin: STREMIO_ORIGIN},
+    });
+
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
+    expect(response.headers['access-control-allow-origin']).toBe('*');
+  });
+
+  it('answers 424 through the fallback when a stored file cannot be read', async () => {
+    const {userConfig} = await createUserConfig();
+    const {urlCode} = await storeHit(MOVIE_ID);
+    const subtitle = await findSubtitleByUrlCode(urlCode);
+    await createSubtitleFile(subtitle, {
+      fileContent: Buffer.from('not zstd bytes'),
+    });
+
+    const response = await getSubtitleFile({
+      userConfigId: userConfig.id,
+      videoId: MOVIE_ID,
+      urlCode,
+    });
+
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
+    expect(yifyClient.downloadSubtitle).not.toHaveBeenCalled();
   });
 
   it('downloads a keyless file once and stores its raw bytes', async () => {
@@ -555,20 +575,16 @@ describe('the subtitle file route', () => {
     expect(response.headers['access-control-allow-origin']).toBe('*');
   });
 
-  it('answers Subtitle not found. for an unknown notice', async () => {
+  it('answers 404 with no body for an unknown notice', async () => {
     const response = await getSubtitleNotice({
       userConfigId: uuidV4(),
       noticeName: 'no-such-notice',
     });
 
-    expect(response.statusCode).toBe(StatusCodes.OK);
-    expect(response.body).toBe(
-      toMessageSrt(SubtitleMessage.SUBTITLE_NOT_FOUND),
-    );
-    expect(response.headers['content-type']).toBe(SRT_CONTENT_TYPE);
+    expectFailure(response, StatusCodes.NOT_FOUND);
   });
 
-  it('answers the rate-limited message with 200 once the window is spent', async () => {
+  it('answers 429 with Retry-After once the window is spent', async () => {
     const userConfigId = uuidV4();
     const urlCode = '0'.repeat(64);
     const statusCodes = [];
@@ -583,8 +599,15 @@ describe('the subtitle file route', () => {
       statusCodes.push(refusedResponse.statusCode);
     }
 
-    expect(new Set(statusCodes)).toEqual(new Set([StatusCodes.OK]));
-    expectMessage(refusedResponse, SubtitleMessage.RATE_LIMITED);
+    expect(statusCodes[0]).toBe(StatusCodes.NOT_FOUND);
+    expect(new Set(statusCodes)).toEqual(
+      new Set([StatusCodes.NOT_FOUND, StatusCodes.TOO_MANY_REQUESTS]),
+    );
+    expectFailure(refusedResponse, StatusCodes.TOO_MANY_REQUESTS);
+    expect(Number(refusedResponse.headers['retry-after'])).toBeGreaterThan(0);
+    expect(Number(refusedResponse.headers['retry-after'])).toBeLessThanOrEqual(
+      config.rateLimitWindow / 1000,
+    );
     expect(refusedResponse.headers['access-control-allow-origin']).toBe('*');
   });
 });
@@ -655,7 +678,7 @@ describe('an OpenSubtitles download', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(opensubtitlesClient.downloadSubtitle).not.toHaveBeenCalled();
     expect(opensubtitlesV3Client.downloadSubtitle).not.toHaveBeenCalled();
   });
@@ -864,7 +887,7 @@ describe('an OpenSubtitles download', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(opensubtitlesClient.downloadSubtitle).toHaveBeenCalled();
     expect(await readCredentialStatuses(credentialIds)).toEqual(
       Object.fromEntries(
@@ -891,11 +914,7 @@ describe('an OpenSubtitles download', () => {
       urlCode,
     });
 
-    expect(response.statusCode).toBe(StatusCodes.OK);
-    expect(response.body).toBe(
-      '1\n00:00:01,000 --> 00:00:15,000\nThis subtitle could not be downloaded. Please try another one.\n',
-    );
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(opensubtitlesClient.downloadSubtitle).toHaveBeenCalledTimes(2);
     expect(await SubtitleFile.count()).toBe(0);
   });
@@ -918,11 +937,8 @@ describe('an OpenSubtitles download', () => {
       urlCode,
     });
 
-    expectMessage(deletedResponse, SubtitleMessage.USER_CONFIG_DELETED);
-    expect(deletedResponse.body).toBe(
-      '1\n00:00:01,000 --> 00:00:15,000\nThis configuration was deleted.\n',
-    );
-    expectMessage(unknownResponse, SubtitleMessage.USER_CONFIG_DELETED);
+    expectFailure(deletedResponse, StatusCodes.GONE);
+    expectFailure(unknownResponse, StatusCodes.GONE);
     expect(opensubtitlesClient.downloadSubtitle).not.toHaveBeenCalled();
   });
 });
@@ -963,7 +979,7 @@ describe('a download for another source', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(altyazidbClient.downloadSubtitle).not.toHaveBeenCalled();
   });
 
@@ -993,7 +1009,7 @@ describe('a download for another source', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(downloadCredentialIds(altyazidbClient)).toEqual([
       userConfigCredentials[0].id,
     ]);
@@ -1066,7 +1082,7 @@ describe('a download for another source', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(yifyClient.downloadSubtitle).not.toHaveBeenCalled();
   });
 
@@ -1153,7 +1169,7 @@ describe('a download for another source', () => {
         urlCode,
       });
 
-      expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+      expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     });
 
     it('stops background downloads of the source once the keyless call is refused', async () => {
@@ -1261,10 +1277,7 @@ describe('a download for another source', () => {
     await waitForDownloadCallers(configLookup, 2);
     rejection.resolve();
 
-    expectMessage(
-      await rejectedResponse,
-      SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED,
-    );
+    expectFailure(await rejectedResponse, StatusCodes.FAILED_DEPENDENCY);
     expectFile(await workingResponse, {body: MOVIE_SRT});
     configLookup.mockRestore();
     expect(downloadCredentialIds(opensubtitlesClient)).toEqual([
@@ -1294,7 +1307,7 @@ describe('a download for another source', () => {
     );
     const secondResponse = await getSubtitleFile(request);
 
-    expectMessage(firstResponse, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(firstResponse, StatusCodes.FAILED_DEPENDENCY);
     expect(rowAfterErrorPage).toBeNull();
     expect(breakerAfterErrorPage.isOpen).toBe(false);
     expect(secondResponse.statusCode).toBe(StatusCodes.OK);
@@ -1333,7 +1346,7 @@ describe('a download for another source', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(yifyClient.downloadSubtitle).not.toHaveBeenCalled();
   });
 
@@ -1560,7 +1573,7 @@ describe('an archive download', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
     const packSubtitle = await findSubtitleByUrlCode(urlCode);
     expect(await readBindings(packSubtitle.id)).toEqual([]);
@@ -1624,8 +1637,8 @@ describe('an archive download', () => {
     const firstResponse = await getSubtitleFile(request);
     const secondResponse = await getSubtitleFile(request);
 
-    expectMessage(firstResponse, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
-    expectMessage(secondResponse, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(firstResponse, StatusCodes.FAILED_DEPENDENCY);
+    expectFailure(secondResponse, StatusCodes.FAILED_DEPENDENCY);
     expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
   });
 
@@ -1691,7 +1704,7 @@ describe('an archive download', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(await SubtitleFile.count()).toBe(0);
   });
 
@@ -1711,7 +1724,7 @@ describe('an archive download', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(yifyClient.downloadSubtitle).not.toHaveBeenCalled();
     const packSubtitle = await findSubtitleByUrlCode(urlCode);
     expect(await readBindings(packSubtitle.id)).toEqual([]);
@@ -1732,7 +1745,7 @@ describe('an archive download', () => {
       urlCode,
     });
 
-    expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
     expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
     expect(await SubtitleFile.count()).toBe(0);
   });
@@ -1762,7 +1775,7 @@ describe('an archive download', () => {
         urlCode,
       });
 
-      expectMessage(response, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED);
+      expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
       expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
       expect(await SubtitleFile.count()).toBe(0);
     },

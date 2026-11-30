@@ -2332,8 +2332,8 @@ describe('a kitsu pack served after the list', () => {
       `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-files/${kitsuVideoId}/${packUrlCode}.srt`,
     );
 
-    expect(fileResponse.statusCode).toBe(StatusCodes.OK);
-    expect(fileResponse.body).not.toContain('Bu akşam');
+    expect(fileResponse.statusCode).toBe(StatusCodes.FAILED_DEPENDENCY);
+    expect(fileResponse.body).toBe('');
     expect(await readBoundEntryPaths(packSubtitle)).toEqual([]);
   });
 });
@@ -2380,9 +2380,9 @@ describe('a file for a kitsu id', () => {
       urlCode,
     });
 
-    expect(response.statusCode).toBe(StatusCodes.OK);
+    expect(response.statusCode).toBe(StatusCodes.FAILED_DEPENDENCY);
     expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.body).toContain('could not be downloaded');
+    expect(response.body).toBe('');
     expect(await SubtitleFile.count()).toBe(0);
   });
 

@@ -27,6 +27,7 @@ import {
 } from '../subtitle-store/read-video-candidates.js';
 import {
   downloadCandidate,
+  isBackgroundDownloadAllowed,
   isCandidateStored,
   isDownloadStored,
   limitPerLanguage,
@@ -34,9 +35,7 @@ import {
 } from './background-downloads.js';
 import {enqueueBackgroundJob} from './background-queues.js';
 import {
-  combineSpendChecks,
-  createListImprovementCheck,
-  createQuotaShareCheck,
+  createBackgroundSpendCheck,
   listVideoReferences,
   spendOpensubtitlesQuota,
 } from './quota-spending.js';
@@ -195,37 +194,18 @@ export async function downloadFreeCandidates({
   ) {
     return [];
   }
-  const canDownloadQuotaCostly =
-    client.canUseSharedCredential === true ||
-    isListImprovementOn({
-      listImprovementSwitchStates: cachedUserConfig.listImprovementSwitchStates,
-      subtitleSource,
-    });
   const hasSwitch = hasListImprovementSwitch(subtitleSource);
-  const userCredentials = switchedCredentials.filter(Boolean);
-  const spendChecks = [
-    ...(hasSwitch
-      ? [
-          createListImprovementCheck({
-            userConfigId: cachedUserConfig.userConfigId,
-            subtitleSource,
-          }),
-        ]
-      : []),
-    ...(client.readQuota &&
-    client.canUseSharedCredential !== true &&
-    userCredentials.length > 0
-      ? [createQuotaShareCheck({client, credentials: userCredentials, signal})]
-      : []),
-  ];
-  const canSpendCredential =
-    spendChecks.length > 0 ? combineSpendChecks(spendChecks) : undefined;
+  const canSpendCredential = createBackgroundSpendCheck({
+    client,
+    cachedUserConfig,
+    credentials: switchedCredentials,
+    signal,
+  });
   const freeCandidates = candidates.filter(
     candidate =>
       candidate.subtitleSource === subtitleSource &&
       candidate.archiveEntryPath === '' &&
-      (canDownloadQuotaCostly || candidate.isQuotaCostly !== true) &&
-      (client.canDownloadInBackground?.(candidate) ?? true),
+      isBackgroundDownloadAllowed({client, cachedUserConfig, candidate}),
   );
   const groupIndexes = new Map();
   readDuplicateGroups(freeCandidates).forEach(({members}, groupIndex) => {

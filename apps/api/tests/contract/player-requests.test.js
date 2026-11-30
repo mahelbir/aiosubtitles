@@ -13,6 +13,8 @@ import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subti
 import {
   createStubVideoCatalog,
   requestAddonPath,
+  toFilePath,
+  toNoticePath,
 } from '../helpers/addon-requests.js';
 import {getTestAppBasePath, setTestAppOptions} from '../helpers/app.js';
 import {createUserConfig} from '../helpers/factories.js';
@@ -44,6 +46,7 @@ const NOTICE_ID_PREFIX = 'notice-';
 const ERROR_ID_PREFIX = 'error.';
 const ID_BYTES_MAX = 255;
 const URL_BYTES_LIMIT = 1024;
+const UNKNOWN_URL_CODE = 'a'.repeat(64);
 const SEMANTIC_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-+].+)?$/;
 const REQUIRED_MANIFEST_FIELDS = [
   'id',
@@ -570,5 +573,31 @@ describe('the file links a player follows', () => {
     ).toBeGreaterThan(0);
     expect(noticeResponse.statusCode).toBe(StatusCodes.OK);
     expect(noticeResponse.headers['access-control-allow-origin']).toBe('*');
+  });
+
+  it('answers a failed file link with an empty, uncached status to any origin', async () => {
+    const userConfig = await createPlayerUserConfig();
+
+    const [unknownFileResponse, unknownNoticeResponse] = await Promise.all([
+      requestAddonPath(
+        toFilePath({
+          userConfigId: userConfig.id,
+          videoId: EPISODE_ID,
+          urlCode: UNKNOWN_URL_CODE,
+        }),
+        ORIGIN_HEADERS,
+      ),
+      requestAddonPath(
+        toNoticePath({userConfigId: userConfig.id, noticeName: 'no-such'}),
+        ORIGIN_HEADERS,
+      ),
+    ]);
+
+    for (const response of [unknownFileResponse, unknownNoticeResponse]) {
+      expect(response.statusCode).toBe(StatusCodes.NOT_FOUND);
+      expect(response.body).toBe('');
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.headers['access-control-allow-origin']).toBe('*');
+    }
   });
 });

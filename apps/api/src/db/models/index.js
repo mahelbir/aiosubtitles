@@ -3,6 +3,7 @@ import {SubtitleAlias} from './subtitle-alias.js';
 import {SubtitleFile} from './subtitle-file.js';
 import {SubtitleHashMatch} from './subtitle-hash-match.js';
 import {SubtitleReferenceComparison} from './subtitle-reference-comparison.js';
+import {SubtitleSyncMap} from './subtitle-sync-map.js';
 import {SubtitleVideoBinding} from './subtitle-video-binding.js';
 import {SubtitleVideoCandidate} from './subtitle-video-candidate.js';
 import {UserConfig} from './user-config.js';
@@ -17,6 +18,7 @@ export function applyScopes() {
       [UserConfig.credentialsInclude.association, 'credentialPosition', 'ASC'],
     ],
   });
+  Subtitle.addScope('download', {attributes: Subtitle.downloadAttributes});
   Subtitle.addScope('withStoredFile', {
     attributes: Subtitle.downloadAttributes,
     include: [Subtitle.subtitleFileInclude],
@@ -44,6 +46,9 @@ export function applyScopes() {
   SubtitleReferenceComparison.addScope('comparisonMethod', {
     attributes: SubtitleReferenceComparison.methodAttributes,
   });
+  SubtitleSyncMap.addScope('verdict', {
+    attributes: SubtitleSyncMap.verdictAttributes,
+  });
   VideoVariant.addScope('play', {attributes: VideoVariant.playAttributes});
 }
 
@@ -67,6 +72,16 @@ export function applyAssociations() {
   Subtitle.hasMany(SubtitleHashMatch, {
     foreignKey: 'subtitleId',
     as: 'hashMatches',
+    onDelete: 'CASCADE',
+  });
+  Subtitle.hasMany(SubtitleSyncMap, {
+    foreignKey: 'candidateSubtitleId',
+    as: 'candidateSyncMaps',
+    onDelete: 'CASCADE',
+  });
+  Subtitle.hasMany(SubtitleSyncMap, {
+    foreignKey: 'referenceSubtitleId',
+    as: 'referenceSyncMaps',
     onDelete: 'CASCADE',
   });
 }

@@ -24,6 +24,7 @@ describe('OpenAPI document', () => {
       'GET /addon/{userConfigId}/manifest.json',
       'GET /addon/{userConfigId}/subtitle-files/{videoId}/{urlCode}.{fileExtension}',
       'GET /addon/{userConfigId}/subtitle-notices/{noticeName}.srt',
+      'GET /addon/{userConfigId}/subtitle-sync-files/{videoId}/{urlCode}/{referenceUrlCode}.{fileExtension}',
       'GET /addon/{userConfigId}/subtitles/{type}/{videoId}.json',
       'GET /addon/{userConfigId}/subtitles/{type}/{videoId}/{extra}.json',
       'GET /api/subtitle-sources',

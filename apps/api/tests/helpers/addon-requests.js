@@ -24,6 +24,16 @@ export function toFilePath({
   return `/addon/${userConfigId}/subtitle-files/${videoId}/${urlCode}.${fileExtension}`;
 }
 
+export function toSyncFilePath({
+  userConfigId,
+  videoId,
+  urlCode,
+  referenceUrlCode,
+  fileExtension = 'srt',
+}) {
+  return `/addon/${userConfigId}/subtitle-sync-files/${videoId}/${urlCode}/${referenceUrlCode}.${fileExtension}`;
+}
+
 export function toNoticePath({userConfigId, noticeName}) {
   return `/addon/${userConfigId}/subtitle-notices/${noticeName}.srt`;
 }

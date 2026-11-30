@@ -91,9 +91,30 @@ export async function bindPackEntry({
 }
 
 export async function canDownloadPackEntry(packSubtitle) {
-  const innerEntryPaths = await findInnerEntryPaths(packSubtitle);
+  return hasOnlyEpisodeCutEntries(await findInnerEntryPaths(packSubtitle));
+}
+
+function hasOnlyEpisodeCutEntries(innerEntryPaths) {
   return innerEntryPaths.every(innerEntryPath =>
     EPISODE_CUT_ENTRY_PATH_PATTERN.test(innerEntryPath),
+  );
+}
+
+export async function isPackWithoutEpisode({packSubtitle, videoContext}) {
+  if (isNil(videoContext.catalogEpisode)) {
+    return true;
+  }
+  const innerEntryPaths = await findInnerEntryPaths(packSubtitle);
+  if (hasOnlyEpisodeCutEntries(innerEntryPaths)) {
+    return false;
+  }
+  return (
+    findPackRejectReason({
+      innerEntryPaths,
+      catalogSeason: videoContext.catalogSeason,
+      catalogEpisode: videoContext.catalogEpisode,
+      kitsuEpisode: videoContext.kitsuEpisode ?? null,
+    }) === HardRejectReason.PACK_WITHOUT_EPISODE
   );
 }
 

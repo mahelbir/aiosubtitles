@@ -5,9 +5,9 @@ import {
   SubtitleNotice,
 } from '../../lib/stremio-row/stremio-row-enums.js';
 import {
+  sendSubtitleFailure,
   toSubtitleFileRouteConfig,
   writeMessageText,
-  writeSubtitleMessage,
 } from './_subtitle-file-reply.js';
 
 const SUBTITLE_NOTICE_SCHEMA = {
@@ -22,12 +22,12 @@ export default async function (fastify) {
     `${ADDON_ROUTE_PREFIX}/subtitle-notices/:noticeName.srt`,
     {
       schema: SUBTITLE_NOTICE_SCHEMA,
-      config: toSubtitleFileRouteConfig(SubtitleMessage.SUBTITLE_NOT_FOUND),
+      config: toSubtitleFileRouteConfig(),
     },
     async (request, reply) => {
       const {noticeName} = request.params;
       if (!SubtitleNotice.has(noticeName)) {
-        return writeSubtitleMessage(reply, SubtitleMessage.SUBTITLE_NOT_FOUND);
+        return sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_NOT_FOUND);
       }
       return writeMessageText(
         reply,
