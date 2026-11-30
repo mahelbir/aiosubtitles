@@ -25,7 +25,10 @@ import {SubtitleVideoBinding} from '../../src/db/models/subtitle-video-binding.j
 import {Subtitle} from '../../src/db/models/subtitle.js';
 import {uuidV4} from '../../src/lib/common.js';
 import {computeUrlCode} from '../../src/lib/stremio-row/url-code.js';
-import {drainBackgroundQueues} from '../../src/lib/subtitle-background/background-queues.js';
+import {
+  drainBackgroundQueues,
+  readBackgroundQueueSizes,
+} from '../../src/lib/subtitle-background/background-queues.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
 import {
@@ -165,12 +168,15 @@ async function createStoredSubtitle({
 
 async function createSyncPair({
   candidateText = CANDIDATE_SRT,
+  isCandidateStored = true,
   isReferenceStored = true,
 } = {}) {
   const [{userConfig}, candidateSubtitle, referenceSubtitle] =
     await Promise.all([
       createUserConfig(),
-      createStoredSubtitle({fileText: candidateText}),
+      isCandidateStored
+        ? createStoredSubtitle({fileText: candidateText})
+        : createSubtitle({subtitleSource: SubtitleSource.YIFY}),
       isReferenceStored
         ? createStoredSubtitle({fileText: REFERENCE_SRT})
         : createSubtitle({subtitleSource: SubtitleSource.YIFY}),
@@ -498,6 +504,56 @@ describe('a sync file without a timing map', () => {
     expect((await readStoredSyncMap(pair)).syncVerdict).toBe(
       SubtitleSyncVerdict.SYNCED,
     );
+  });
+
+  it('serves a held viewer whose candidate the route stored while the list job still queues its own download of it', async () => {
+    const [pair, blockingPair] = await Promise.all([
+      createSyncPair({isCandidateStored: false}),
+      createSyncPair({isReferenceStored: false}),
+    ]);
+    let openDownloads;
+    const downloadGate = new Promise(resolve => {
+      openDownloads = resolve;
+    });
+    yifyClient.downloadSubtitle
+      .mockImplementationOnce(async () => {
+        await downloadGate;
+        return toDownload(REFERENCE_SRT);
+      })
+      .mockResolvedValue(toDownload(CANDIDATE_SRT));
+    const scheduleListSync = async listPair =>
+      scheduleSubtitleSync({
+        candidateSubtitleId: listPair.candidateSubtitle.id,
+        referenceSubtitleId: listPair.referenceSubtitle.id,
+        userConfig: await userConfigCache.get(listPair.userConfig.id),
+        isViewerWaiting: false,
+        videoContext: {videoId: MOVIE_ID},
+        subtitleSourceRegistry,
+      });
+    const blockingSync = scheduleListSync(blockingPair);
+    await vi.waitFor(() => {
+      expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
+    });
+    const listSync = scheduleListSync(pair);
+    await vi.waitFor(() => {
+      expect(
+        readBackgroundQueueSizes().find(
+          ({queueName}) => queueName === SubtitleSource.YIFY,
+        ).waitingJobCount,
+      ).toBe(1);
+    });
+
+    const response = await requestSyncFile(pair);
+    openDownloads();
+    await Promise.all([blockingSync, listSync]);
+    await drainBackgroundQueues();
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    expect(response.headers['cache-control']).toBe(SYNCED_CACHE_CONTROL);
+    expect((await readStoredSyncMap(pair)).syncVerdict).toBe(
+      SubtitleSyncVerdict.SYNCED,
+    );
+    expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(2);
   });
 
   it('keeps each held request to its own deadline while they share one job', async () => {

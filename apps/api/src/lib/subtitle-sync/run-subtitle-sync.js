@@ -70,13 +70,18 @@ export function scheduleSubtitleSync({
   const pairKey = toSubtitleSyncPairKey(pair);
   const pendingSync = pendingSyncs.get(pairKey);
   if (pendingSync) {
-    if (isViewerWaiting) {
+    if (isViewerWaiting && !pendingSync.hasWaitingViewer) {
       pendingSync.hasWaitingViewer = true;
+      pendingSync.viewerJoin.resolve(userConfig);
       raiseSubtitleSyncPriority(pairKey);
     }
     return pendingSync.subtitleSync;
   }
-  const syncJob = {isViewerWaiting, hasWaitingViewer: isViewerWaiting};
+  const syncJob = {
+    isViewerWaiting,
+    hasWaitingViewer: isViewerWaiting,
+    viewerJoin: Promise.withResolvers(),
+  };
   syncJob.subtitleSync = trackBackgroundJob(async ({signal}) => {
     try {
       await runSubtitleSync({
@@ -114,11 +119,7 @@ async function runSubtitleSync({pair, syncJob, ...syncOptions}) {
     if ((await readSubtitleSyncMaps([pair])).size > 0) {
       return;
     }
-    const storedPair = await storePair({
-      pair,
-      isViewerWaiting: syncJob.isViewerWaiting,
-      ...syncOptions,
-    });
+    const storedPair = await storePair({pair, syncJob, ...syncOptions});
     if (storedPair) {
       await enqueueSubtitleSyncJob({
         jobId: toSubtitleSyncPairKey(pair),
@@ -134,11 +135,12 @@ async function runSubtitleSync({pair, syncJob, ...syncOptions}) {
 async function storePair({
   pair,
   userConfig,
-  isViewerWaiting,
+  syncJob,
   videoContext,
   subtitleSourceRegistry,
   signal,
 }) {
+  const {isViewerWaiting} = syncJob;
   const jobUserConfig = isViewerWaiting
     ? userConfig
     : await userConfigCache.get(userConfig.userConfigId);
@@ -153,7 +155,7 @@ async function storePair({
       storeSyncFile({
         ...syncFile,
         userConfig: jobUserConfig,
-        isViewerWaiting,
+        syncJob,
         videoContext,
         subtitleSourceRegistry,
         signal,
@@ -230,7 +232,7 @@ function toServableSubtitle(subtitle) {
 async function downloadSyncFile({
   subtitle,
   userConfig,
-  isViewerWaiting,
+  syncJob,
   videoContext,
   subtitleSourceRegistry,
   signal,
@@ -246,14 +248,8 @@ async function downloadSyncFile({
   if (!client) {
     return false;
   }
-  if (isViewerWaiting) {
-    return isDownloadStored(
-      await downloadSubtitleFile({
-        ...fileDownload,
-        isBackground: false,
-        signal: toDownloadSignal(signal),
-      }),
-    );
+  if (syncJob.isViewerWaiting) {
+    return downloadViewerSyncFile(fileDownload, signal);
   }
   if (
     !isBackgroundDownloadAllowed({
@@ -264,21 +260,44 @@ async function downloadSyncFile({
   ) {
     return false;
   }
-  const subtitleDownload = await runBackgroundJob({
+  const listDownload = runBackgroundJob({
     subtitleSource,
     runJob: async ({signal: queueSignal}) =>
-      downloadSubtitleFile({
-        ...fileDownload,
-        isBackground: true,
-        canSpendCredential: await createSyncSpendCheck({
-          client,
-          userConfig,
-          signal: queueSignal,
-        }),
-        signal: toDownloadSignal(queueSignal),
-      }),
+      syncJob.hasWaitingViewer
+        ? null
+        : downloadSubtitleFile({
+            ...fileDownload,
+            isBackground: true,
+            canSpendCredential: await createSyncSpendCheck({
+              client,
+              userConfig,
+              signal: queueSignal,
+            }),
+            signal: toDownloadSignal(queueSignal),
+          }),
   });
-  return subtitleDownload !== null && isDownloadStored(subtitleDownload);
+  return Promise.race([
+    listDownload.then(
+      subtitleDownload =>
+        subtitleDownload !== null && isDownloadStored(subtitleDownload),
+    ),
+    syncJob.viewerJoin.promise.then(viewerUserConfig =>
+      downloadViewerSyncFile(
+        {...fileDownload, cachedUserConfig: viewerUserConfig},
+        signal,
+      ),
+    ),
+  ]);
+}
+
+async function downloadViewerSyncFile(fileDownload, signal) {
+  return isDownloadStored(
+    await downloadSubtitleFile({
+      ...fileDownload,
+      isBackground: false,
+      signal: toDownloadSignal(signal),
+    }),
+  );
 }
 
 function toDownloadSignal(signal) {
