@@ -193,9 +193,9 @@ async function storeSyncFile({subtitleId, canBePack, ...downloadOptions}) {
 
 async function storePackSyncFile({packSubtitle, ...downloadOptions}) {
   const packEntry = {packSubtitle, ...downloadOptions.videoContext};
-  const boundSubtitle = await bindPackEntry(packEntry);
+  const boundSubtitle = toServableSubtitle(await bindPackEntry(packEntry));
   if (boundSubtitle) {
-    return toServableSubtitle(boundSubtitle);
+    return boundSubtitle;
   }
   if (!(await downloadSyncFile({subtitle: packSubtitle, ...downloadOptions}))) {
     return null;

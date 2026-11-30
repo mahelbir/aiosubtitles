@@ -99,6 +99,7 @@ export async function readStoredSubtitleFile({subtitle, videoContext}) {
   }
   void recordSubtitleFileUse([storedSubtitle.id]);
   return {
+    fileSubtitleId: storedSubtitle.id,
     parsedSubtitle: parseStoredSubtitleFile({
       subtitleFile,
       siteFps: storedSubtitle.siteFps,

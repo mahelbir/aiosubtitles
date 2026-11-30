@@ -6,10 +6,7 @@ import {ADDON_ROUTE_PREFIX} from '../../lib/addon-url.js';
 import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
 import {URL_CODE_PATTERN} from '../../lib/stremio-row/url-code.js';
 import {readStoredSubtitleFile} from '../../lib/subtitle-store/download-subtitle-file.js';
-import {
-  bindPackEntry,
-  isPackWithoutEpisode,
-} from '../../lib/subtitle-store/pack-binding.js';
+import {isPackWithoutEpisode} from '../../lib/subtitle-store/pack-binding.js';
 import {
   holdSubtitleSync,
   toSubtitleSyncHoldDeadlineMs,
@@ -79,18 +76,26 @@ export default async function (fastify, opts) {
         ]);
         return {videoContext, cachedUserConfig};
       });
-      const candidateFile = subtitle.isSitePack
-        ? await readPackCandidateFile({
-            packSubtitle: subtitle,
-            jobContext: await readJobContext(),
-            subtitleSourceRegistry,
-          })
-        : await readCandidateFile({
-            subtitle,
-            videoId,
-            readJobContext,
-            subtitleSourceRegistry,
-          });
+      const [candidateFile, plainSyncMap] = await Promise.all([
+        subtitle.isSitePack
+          ? readPackCandidateFile({
+              packSubtitle: subtitle,
+              readJobContext,
+              subtitleSourceRegistry,
+            })
+          : readCandidateFile({
+              subtitle,
+              videoId,
+              readJobContext,
+              subtitleSourceRegistry,
+            }),
+        subtitle.isSitePack
+          ? null
+          : readPairSyncMap({
+              candidateSubtitleId: subtitle.id,
+              referenceSubtitleId: referenceSubtitle.id,
+            }),
+      ]);
       if (candidateFile.subtitleMessage) {
         return sendSubtitleFailure(reply, candidateFile.subtitleMessage);
       }
@@ -100,7 +105,7 @@ export default async function (fastify, opts) {
         referenceSubtitleId: referenceSubtitle.id,
       };
       const syncMap =
-        (await readSubtitleSyncMaps([pair])).get(toSubtitleSyncPairKey(pair)) ??
+        (subtitle.isSitePack ? await readPairSyncMap(pair) : plainSyncMap) ??
         (await holdSyncMap({
           pair,
           jobContext: await readJobContext(),
@@ -142,9 +147,10 @@ async function readCandidateFile({
 
 async function readPackCandidateFile({
   packSubtitle,
-  jobContext,
+  readJobContext,
   subtitleSourceRegistry,
 }) {
+  const jobContext = await readJobContext();
   const {videoContext} = jobContext;
   const subtitleFile =
     (await readStoredSubtitleFile({subtitle: packSubtitle, videoContext})) ??
@@ -153,16 +159,18 @@ async function readPackCandidateFile({
       ...jobContext,
       subtitleSourceRegistry,
     }));
-  const innerSubtitle = subtitleFile.subtitleMessage
-    ? null
-    : await bindPackEntry({packSubtitle, ...videoContext});
-  if (innerSubtitle) {
-    return {subtitleFile, candidateSubtitleId: innerSubtitle.id};
+  if (subtitleFile.subtitleMessage) {
+    return (await isPackWithoutEpisode({packSubtitle, videoContext}))
+      ? PACK_WITHOUT_EPISODE
+      : subtitleFile;
   }
-  return subtitleFile.subtitleMessage &&
-    !(await isPackWithoutEpisode({packSubtitle, videoContext}))
-    ? subtitleFile
+  return subtitleFile.fileSubtitleId
+    ? {subtitleFile, candidateSubtitleId: subtitleFile.fileSubtitleId}
     : PACK_WITHOUT_EPISODE;
+}
+
+async function readPairSyncMap(pair) {
+  return (await readSubtitleSyncMaps([pair])).get(toSubtitleSyncPairKey(pair));
 }
 
 function holdSyncMap({

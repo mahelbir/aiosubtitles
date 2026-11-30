@@ -113,6 +113,26 @@ describe('renderSyncedSubtitleFile', () => {
     );
   });
 
+  it('adds an event format line when the events section ends before one', () => {
+    const assText = [
+      '[Script Info]',
+      'ScriptType: v4.00+',
+      '',
+      '[Events]',
+      '[Fonts]',
+      'fontname: Fixture.ttf',
+      'Format: Name, Fontname',
+      '',
+    ].join('\n');
+
+    expect(renderAss(assText)).toBe(
+      assText.replace(
+        '[Events]\n',
+        `[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n${NOTICE_EVENT}\n`,
+      ),
+    );
+  });
+
   it('adds an events section to a styled file that has none', () => {
     const assText = '[Script Info]\nScriptType: v4.00+\n';
 

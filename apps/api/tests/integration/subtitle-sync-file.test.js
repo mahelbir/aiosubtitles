@@ -16,13 +16,19 @@ import {
   applyTimingMapToAssText,
 } from '@repo/subtitle-core/sync/timing-map.js';
 import {config} from '../../src/config/index.js';
+import {SubtitleFileOrigin} from '../../src/db/models/subtitle-file.js';
 import {SubtitleSyncMap} from '../../src/db/models/subtitle-sync-map.js';
+import {SubtitleVideoBinding} from '../../src/db/models/subtitle-video-binding.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
 import {uuidV4} from '../../src/lib/common.js';
 import {computeUrlCode} from '../../src/lib/stremio-row/url-code.js';
 import {drainBackgroundQueues} from '../../src/lib/subtitle-background/background-queues.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
+import {
+  expandArchive,
+  storeExtractedEntry,
+} from '../../src/lib/subtitle-store/pack-binding.js';
 import {scheduleSubtitleSync} from '../../src/lib/subtitle-sync/run-subtitle-sync.js';
 import {SubtitleSyncVerdict} from '../../src/lib/subtitle-sync/subtitle-sync-enums.js';
 import {
@@ -516,6 +522,48 @@ describe('a sync file for a season pack', () => {
 
     expectFailure(response, StatusCodes.NOT_FOUND);
     expect(await SubtitleSyncMap.count()).toBe(0);
+  });
+
+  it('serves an already bound pack entry without downloading it again', async () => {
+    const pair = await createPackPair();
+    await expandArchive({
+      packSubtitle: pair.candidateSubtitle,
+      fileBytes: (await yifyClient.downloadSubtitle()).fileBytes,
+      fileOrigin: SubtitleFileOrigin.DIRECT,
+    });
+    await SubtitleVideoBinding.create({
+      subtitleId: pair.candidateSubtitle.id,
+      videoId: `${SERIES_ID}:1:1`,
+      boundArchiveEntryPath: FIRST_ENTRY_PATH,
+      boundAt: new Date(),
+    });
+    yifyClient.downloadSubtitle.mockClear();
+
+    const response = await requestEpisodeSyncFile(pair, 1);
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    expect(yifyClient.downloadSubtitle).not.toHaveBeenCalled();
+    expect(await SubtitleSyncMap.count()).toBe(1);
+  });
+
+  it('keeps 424 when the download of an episode-cut pack fails', async () => {
+    const pair = await createPackPair();
+    await storeExtractedEntry({
+      packSubtitle: pair.candidateSubtitle,
+      videoId: `${SERIES_ID}:1:1`,
+      archiveEntryPath: 'S01E01',
+      fileBytes: strToU8(CANDIDATE_SRT),
+      fileNameHint: 'S01E01.srt',
+      fileOrigin: SubtitleFileOrigin.DIRECT,
+    });
+    yifyClient.downloadSubtitle.mockRejectedValue(
+      new SourceUnavailableError({subtitleSource: SubtitleSource.YIFY}),
+    );
+
+    const response = await requestEpisodeSyncFile(pair, 2);
+
+    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
+    expect(yifyClient.downloadSubtitle).toHaveBeenCalled();
   });
 
   it('answers 404 for a pack named as the reference', async () => {

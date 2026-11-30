@@ -5,6 +5,7 @@ import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {config} from '../../src/config/index.js';
 import {SubtitleFile} from '../../src/db/models/subtitle-file.js';
 import {SubtitleSyncMap} from '../../src/db/models/subtitle-sync-map.js';
+import {SubtitleVideoBinding} from '../../src/db/models/subtitle-video-binding.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
 import {
   BACKGROUND_QUEUE_SIZE_MAX,
@@ -488,6 +489,74 @@ describe('scheduleSubtitleSync', () => {
       }),
     ]);
   });
+
+  it.each([
+    [
+      'a stored entry without downloading',
+      {isEntryStored: true, expectedDownloadCount: 0},
+    ],
+    [
+      'an entry with no stored file by downloading it',
+      {isEntryStored: false, expectedDownloadCount: 1},
+    ],
+  ])(
+    'syncs an already bound pack from %s',
+    async (_caseName, {isEntryStored, expectedDownloadCount}) => {
+      const episodeContext = {
+        videoId: `${SERIES_ID}:1:1`,
+        catalogSeason: 1,
+        catalogEpisode: 1,
+      };
+      const [userConfig, packSubtitle, referenceSubtitle] = await Promise.all([
+        readCachedUserConfig(),
+        createSubtitle({
+          subtitleSource: SubtitleSource.YIFY,
+          siteFileId: 'bound-pack',
+          isSitePack: true,
+        }),
+        createStoredSubtitle(REFERENCE_SRT),
+      ]);
+      const innerSubtitle = await createSubtitle({
+        subtitleSource: SubtitleSource.YIFY,
+        siteFileId: 'bound-pack',
+        archiveEntryPath: 'S01E01',
+      });
+      if (isEntryStored) {
+        await createSubtitleFile(innerSubtitle, {fileText: CANDIDATE_SRT});
+      }
+      await SubtitleVideoBinding.create({
+        subtitleId: packSubtitle.id,
+        videoId: episodeContext.videoId,
+        boundArchiveEntryPath: 'S01E01',
+        boundAt: new Date(),
+      });
+      yifyClient.downloadSubtitle.mockResolvedValue({
+        fileBytes: strToU8(CANDIDATE_SRT),
+        fileNameHint: 'S01E01.srt',
+        extractedEntryPath: 'S01E01',
+      });
+
+      await scheduleSubtitleSync({
+        candidateSubtitleId: packSubtitle.id,
+        referenceSubtitleId: referenceSubtitle.id,
+        userConfig,
+        isViewerWaiting: false,
+        videoContext: episodeContext,
+        subtitleSourceRegistry,
+      });
+
+      expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(
+        expectedDownloadCount,
+      );
+      expect(await readSyncMapRows()).toEqual([
+        expect.objectContaining({
+          candidateSubtitleId: innerSubtitle.id,
+          referenceSubtitleId: referenceSubtitle.id,
+          syncVerdict: SubtitleSyncVerdict.SYNCED,
+        }),
+      ]);
+    },
+  );
 
   it('writes nothing in a list-started job for a pack without the episode', async () => {
     const [userConfig, packSubtitle, referenceSubtitle] = await Promise.all([
