@@ -7,6 +7,10 @@ import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
 import {URL_CODE_PATTERN} from '../../lib/stremio-row/url-code.js';
 import {readStoredSubtitleFile} from '../../lib/subtitle-store/download-subtitle-file.js';
 import {
+  bindPackEntry,
+  isPackWithoutEpisode,
+} from '../../lib/subtitle-store/pack-binding.js';
+import {
   holdSubtitleSync,
   toSubtitleSyncHoldDeadlineMs,
 } from '../../lib/subtitle-sync/hold-subtitle-sync.js';
@@ -38,6 +42,10 @@ const SUBTITLE_SYNC_FILE_SCHEMA = {
   }),
 };
 
+const PACK_WITHOUT_EPISODE = Object.freeze({
+  subtitleMessage: SubtitleMessage.SUBTITLE_NOT_FOUND,
+});
+
 export default async function (fastify, opts) {
   const subtitleSourceRegistry = getSubtitleSourceRegistry(opts);
   const videoCatalog = getVideoCatalog(opts);
@@ -61,12 +69,7 @@ export default async function (fastify, opts) {
           where: {urlCode: referenceUrlCode},
         }),
       ]);
-      if (
-        !subtitle ||
-        !referenceSubtitle ||
-        subtitle.isSitePack ||
-        referenceSubtitle.isSitePack
-      ) {
+      if (!subtitle || !referenceSubtitle || referenceSubtitle.isSitePack) {
         return sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_NOT_FOUND);
       }
       const readJobContext = once(async () => {
@@ -76,26 +79,28 @@ export default async function (fastify, opts) {
         ]);
         return {videoContext, cachedUserConfig};
       });
+      const candidateFile = subtitle.isSitePack
+        ? await readPackCandidateFile({
+            packSubtitle: subtitle,
+            jobContext: await readJobContext(),
+            subtitleSourceRegistry,
+          })
+        : await readCandidateFile({
+            subtitle,
+            videoId,
+            readJobContext,
+            subtitleSourceRegistry,
+          });
+      if (candidateFile.subtitleMessage) {
+        return sendSubtitleFailure(reply, candidateFile.subtitleMessage);
+      }
+      const {subtitleFile} = candidateFile;
       const pair = {
-        candidateSubtitleId: subtitle.id,
+        candidateSubtitleId: candidateFile.candidateSubtitleId,
         referenceSubtitleId: referenceSubtitle.id,
       };
-      const [storedFile, storedSyncMaps] = await Promise.all([
-        readStoredSubtitleFile({subtitle, videoContext: {videoId}}),
-        readSubtitleSyncMaps([pair]),
-      ]);
-      const subtitleFile =
-        storedFile ??
-        (await downloadViewerFile({
-          subtitle,
-          ...(await readJobContext()),
-          subtitleSourceRegistry,
-        }));
-      if (subtitleFile.subtitleMessage) {
-        return sendSubtitleFailure(reply, subtitleFile.subtitleMessage);
-      }
       const syncMap =
-        storedSyncMaps.get(toSubtitleSyncPairKey(pair)) ??
+        (await readSubtitleSyncMaps([pair])).get(toSubtitleSyncPairKey(pair)) ??
         (await holdSyncMap({
           pair,
           jobContext: await readJobContext(),
@@ -115,6 +120,49 @@ export default async function (fastify, opts) {
       });
     },
   );
+}
+
+async function readCandidateFile({
+  subtitle,
+  videoId,
+  readJobContext,
+  subtitleSourceRegistry,
+}) {
+  const subtitleFile =
+    (await readStoredSubtitleFile({subtitle, videoContext: {videoId}})) ??
+    (await downloadViewerFile({
+      subtitle,
+      ...(await readJobContext()),
+      subtitleSourceRegistry,
+    }));
+  return subtitleFile.subtitleMessage
+    ? subtitleFile
+    : {subtitleFile, candidateSubtitleId: subtitle.id};
+}
+
+async function readPackCandidateFile({
+  packSubtitle,
+  jobContext,
+  subtitleSourceRegistry,
+}) {
+  const {videoContext} = jobContext;
+  const subtitleFile =
+    (await readStoredSubtitleFile({subtitle: packSubtitle, videoContext})) ??
+    (await downloadViewerFile({
+      subtitle: packSubtitle,
+      ...jobContext,
+      subtitleSourceRegistry,
+    }));
+  const innerSubtitle = subtitleFile.subtitleMessage
+    ? null
+    : await bindPackEntry({packSubtitle, ...videoContext});
+  if (innerSubtitle) {
+    return {subtitleFile, candidateSubtitleId: innerSubtitle.id};
+  }
+  return subtitleFile.subtitleMessage &&
+    !(await isPackWithoutEpisode({packSubtitle, videoContext}))
+    ? subtitleFile
+    : PACK_WITHOUT_EPISODE;
 }
 
 function holdSyncMap({

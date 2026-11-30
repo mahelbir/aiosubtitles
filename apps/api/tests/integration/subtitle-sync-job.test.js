@@ -1,10 +1,11 @@
-import {strToU8} from 'fflate';
+import {strToU8, zipSync} from 'fflate';
 import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {config} from '../../src/config/index.js';
 import {SubtitleFile} from '../../src/db/models/subtitle-file.js';
 import {SubtitleSyncMap} from '../../src/db/models/subtitle-sync-map.js';
+import {Subtitle} from '../../src/db/models/subtitle.js';
 import {
   BACKGROUND_QUEUE_SIZE_MAX,
   drainBackgroundQueues,
@@ -12,6 +13,7 @@ import {
   readBackgroundQueueSizes,
 } from '../../src/lib/subtitle-background/background-queues.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
+import {readSubtitleSyncPairKeys} from '../../src/lib/subtitle-sync/read-subtitle-sync-pair-keys.js';
 import {
   SUBTITLE_SYNC_ENGINE_TIMEOUT_MS,
   scheduleSubtitleSync,
@@ -41,18 +43,21 @@ import {
 } from '../helpers/sync-tracks.js';
 
 const MOVIE_ID = 'tt0133093';
+const SERIES_ID = 'tt0944947';
 const VIDEO_CONTEXT = {videoId: MOVIE_ID};
 const LOCK_PREFIX = 'subtitle-sync-lock:v1:';
 const REFERENCE_SRT = toTrackSrt(buildDialogueTrack());
 const CANDIDATE_SRT = toTrackSrt(delayCues(buildDialogueTrack(), -1800));
 const UNRELATED_SRT = toTrackSrt(buildDialogueTrack({seed: 99, cueCount: 90}));
-const LONG_TRACK_CUE_COUNT = 30000;
-const LONG_REFERENCE_SRT = toTrackSrt(
-  buildDialogueTrack({seed: 7, cueCount: LONG_TRACK_CUE_COUNT}),
+const SPREAD_TRACK_SHAPE = {cueCount: 4000, gapMs: [30000, 60000]};
+const SPREAD_REFERENCE_SRT = toTrackSrt(
+  buildDialogueTrack({seed: 7, ...SPREAD_TRACK_SHAPE}),
 );
-const LONG_CANDIDATE_SRT = toTrackSrt(
-  buildDialogueTrack({seed: 99, cueCount: LONG_TRACK_CUE_COUNT}),
+const SPREAD_CANDIDATE_SRT = toTrackSrt(
+  buildDialogueTrack({seed: 99, ...SPREAD_TRACK_SHAPE}),
 );
+const TIMEOUT_NOT_REACHED_MESSAGE =
+  'The engine finished before its timeout: make the spread tracks costlier so this test still reaches the timeout.';
 const SYNC_QUEUE_NAME = 'subtitle-sync';
 
 const yifyClient = createFixtureSubtitleSourceClient({
@@ -222,22 +227,20 @@ describe('scheduleSubtitleSync', () => {
       const [userConfig, candidateSubtitle, referenceSubtitle] =
         await Promise.all([
           readCachedUserConfig(),
-          createStoredSubtitle(LONG_CANDIDATE_SRT),
-          createStoredSubtitle(LONG_REFERENCE_SRT),
+          createStoredSubtitle(SPREAD_CANDIDATE_SRT),
+          createStoredSubtitle(SPREAD_REFERENCE_SRT),
         ]);
       const startedAtMs = Date.now();
 
       await schedule({candidateSubtitle, referenceSubtitle, userConfig});
 
-      expect(Date.now() - startedAtMs).toBeGreaterThanOrEqual(
+      const elapsedMs = Date.now() - startedAtMs;
+      const [syncMap] = await readSyncMapRows();
+      expect(syncMap.syncCoverage, TIMEOUT_NOT_REACHED_MESSAGE).toBeNull();
+      expect(elapsedMs, TIMEOUT_NOT_REACHED_MESSAGE).toBeGreaterThanOrEqual(
         SUBTITLE_SYNC_ENGINE_TIMEOUT_MS,
       );
-      expect(await readSyncMapRows()).toEqual([
-        expect.objectContaining({
-          syncVerdict: SubtitleSyncVerdict.UNSYNCED,
-          syncCoverage: null,
-        }),
-      ]);
+      expect(syncMap.syncVerdict).toBe(SubtitleSyncVerdict.UNSYNCED);
     },
     SUBTITLE_SYNC_ENGINE_TIMEOUT_MS * 4,
   );
@@ -413,6 +416,109 @@ describe('scheduleSubtitleSync', () => {
     expect(switchedOffCallCount).toBe(0);
     expect(altyazidbClient.downloadSubtitle).toHaveBeenCalledTimes(1);
     expect(await SubtitleSyncMap.count()).toBe(1);
+  });
+
+  it('binds an unbound season pack in a list-started job and keys its map on the entry', async () => {
+    const episodeContext = {
+      videoId: `${SERIES_ID}:1:1`,
+      catalogSeason: 1,
+      catalogEpisode: 1,
+    };
+    const [userConfig, packSubtitle, plainSubtitle, referenceSubtitle] =
+      await Promise.all([
+        readCachedUserConfig(),
+        createSubtitle({
+          subtitleSource: SubtitleSource.YIFY,
+          siteFileId: 'season-pack-1',
+          isSitePack: true,
+        }),
+        createStoredSubtitle(CANDIDATE_SRT),
+        createStoredSubtitle(REFERENCE_SRT),
+      ]);
+    yifyClient.downloadSubtitle.mockResolvedValue({
+      fileBytes: zipSync({
+        'Show.S01E01.720p.WEB.srt': strToU8(CANDIDATE_SRT),
+        'Show.S01E02.720p.WEB.srt': strToU8(UNRELATED_SRT),
+      }),
+      fileNameHint: 'Show.S01.zip',
+      extractedEntryPath: null,
+    });
+    const candidates = [packSubtitle, plainSubtitle].map(subtitle => ({
+      subtitleId: subtitle.id,
+      isSitePack: subtitle.isSitePack,
+      subtitleSource: subtitle.subtitleSource,
+      siteFileId: subtitle.siteFileId,
+    }));
+    const readPairKeys = () =>
+      readSubtitleSyncPairKeys({
+        candidates,
+        referenceSubtitleId: referenceSubtitle.id,
+        videoId: episodeContext.videoId,
+      });
+    const unboundPairKeys = await readPairKeys();
+
+    await scheduleSubtitleSync({
+      candidateSubtitleId: packSubtitle.id,
+      referenceSubtitleId: referenceSubtitle.id,
+      userConfig,
+      isViewerWaiting: false,
+      videoContext: episodeContext,
+      subtitleSourceRegistry,
+    });
+
+    const innerSubtitle = await Subtitle.withScope('download').findOne({
+      where: {
+        subtitleSource: SubtitleSource.YIFY,
+        siteFileId: 'season-pack-1',
+        archiveEntryPath: 'Show.S01E01.720p.WEB.srt',
+      },
+    });
+    expect([...unboundPairKeys]).toEqual([
+      [packSubtitle.id, null],
+      [plainSubtitle.id, `${plainSubtitle.id}:${referenceSubtitle.id}`],
+    ]);
+    expect((await readPairKeys()).get(packSubtitle.id)).toBe(
+      `${innerSubtitle.id}:${referenceSubtitle.id}`,
+    );
+    expect(await readSyncMapRows()).toEqual([
+      expect.objectContaining({
+        candidateSubtitleId: innerSubtitle.id,
+        referenceSubtitleId: referenceSubtitle.id,
+        syncVerdict: SubtitleSyncVerdict.SYNCED,
+      }),
+    ]);
+  });
+
+  it('writes nothing in a list-started job for a pack without the episode', async () => {
+    const [userConfig, packSubtitle, referenceSubtitle] = await Promise.all([
+      readCachedUserConfig(),
+      createSubtitle({
+        subtitleSource: SubtitleSource.YIFY,
+        siteFileId: 'season-pack-2',
+        isSitePack: true,
+      }),
+      createStoredSubtitle(REFERENCE_SRT),
+    ]);
+    yifyClient.downloadSubtitle.mockResolvedValue({
+      fileBytes: zipSync({'Show.S01E01.720p.WEB.srt': strToU8(CANDIDATE_SRT)}),
+      fileNameHint: 'Show.S01.zip',
+      extractedEntryPath: null,
+    });
+
+    await scheduleSubtitleSync({
+      candidateSubtitleId: packSubtitle.id,
+      referenceSubtitleId: referenceSubtitle.id,
+      userConfig,
+      isViewerWaiting: false,
+      videoContext: {
+        videoId: `${SERIES_ID}:1:5`,
+        catalogSeason: 1,
+        catalogEpisode: 5,
+      },
+      subtitleSourceRegistry,
+    });
+
+    expect(await SubtitleSyncMap.count()).toBe(0);
   });
 
   it('writes nothing when a file of the pair cannot be stored', async () => {

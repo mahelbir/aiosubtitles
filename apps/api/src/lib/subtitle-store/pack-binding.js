@@ -97,6 +97,20 @@ export async function canDownloadPackEntry(packSubtitle) {
   );
 }
 
+export async function isPackWithoutEpisode({packSubtitle, videoContext}) {
+  if (isNil(videoContext.catalogEpisode)) {
+    return true;
+  }
+  return (
+    findPackRejectReason({
+      innerEntryPaths: await findInnerEntryPaths(packSubtitle),
+      catalogSeason: videoContext.catalogSeason,
+      catalogEpisode: videoContext.catalogEpisode,
+      kitsuEpisode: videoContext.kitsuEpisode ?? null,
+    }) === HardRejectReason.PACK_WITHOUT_EPISODE
+  );
+}
+
 export function findPackRejectReason({
   innerEntryPaths,
   catalogSeason,

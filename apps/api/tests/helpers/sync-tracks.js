@@ -28,7 +28,11 @@ function createSeededDraw(seed) {
   };
 }
 
-export function buildDialogueTrack({seed = 7, cueCount = 240} = {}) {
+export function buildDialogueTrack({
+  seed = 7,
+  cueCount = 240,
+  gapMs = [300, 4000],
+} = {}) {
   const draw = createSeededDraw(seed);
   const cues = [];
   let startMs = TRACK_FIRST_START_MS;
@@ -39,7 +43,7 @@ export function buildDialogueTrack({seed = 7, cueCount = 240} = {}) {
       endMs,
       text: `${TRACK_LINES[cueIndex % TRACK_LINES.length]} ${cueIndex + 1}.`,
     });
-    startMs = endMs + draw(300, 4000);
+    startMs = endMs + draw(...gapMs);
   }
   return cues;
 }

@@ -22,6 +22,7 @@ import {
   createFileDownloadSignal,
   downloadSubtitleFile,
 } from '../subtitle-store/download-subtitle-file.js';
+import {bindPackEntry} from '../subtitle-store/pack-binding.js';
 import {readCandidateCues} from '../subtitle-store/read-video-candidates.js';
 import {isServableSubtitleFile} from '../subtitle-store/store-subtitle-file.js';
 import {userConfigCache} from '../user-config-cache.js';
@@ -106,9 +107,9 @@ async function runSubtitleSync({pair, signal, ...syncOptions}) {
     if ((await readSubtitleSyncMaps([pair])).size > 0) {
       return;
     }
-    const syncResult = await syncStoredPair({pair, signal, ...syncOptions});
-    if (syncResult) {
-      await writeSyncMap(pair, syncResult);
+    const pairSync = await syncStoredPair({pair, signal, ...syncOptions});
+    if (pairSync) {
+      await writeSyncMap(pairSync.syncPair, pairSync.syncResult);
     }
   } finally {
     await releaseSubtitleSyncLock(pair, lockToken);
@@ -133,9 +134,12 @@ async function syncStoredPair({
     [signal, createFileDownloadSignal()].filter(Boolean),
   );
   const storedSubtitles = await Promise.all(
-    [pair.candidateSubtitleId, pair.referenceSubtitleId].map(subtitleId =>
+    [
+      {subtitleId: pair.candidateSubtitleId, canBePack: true},
+      {subtitleId: pair.referenceSubtitleId, canBePack: false},
+    ].map(syncFile =>
       storeSyncFile({
-        subtitleId,
+        ...syncFile,
         userConfig: jobUserConfig,
         isViewerWaiting,
         videoContext,
@@ -147,33 +151,72 @@ async function syncStoredPair({
   if (signal.aborted || !storedSubtitles.every(Boolean)) {
     return null;
   }
+  const [candidateSubtitle, referenceSubtitle] = storedSubtitles;
+  const syncPair = {
+    candidateSubtitleId: candidateSubtitle.id,
+    referenceSubtitleId: referenceSubtitle.id,
+  };
+  if (
+    syncPair.candidateSubtitleId !== pair.candidateSubtitleId &&
+    (await readSubtitleSyncMaps([syncPair])).size > 0
+  ) {
+    return null;
+  }
   const cuesBySubtitleId = await readCandidateCues(
     storedSubtitles.map(({id, siteFps}) => ({fileSubtitleId: id, siteFps})),
   );
-  const candidateCues = cuesBySubtitleId.get(pair.candidateSubtitleId);
-  const referenceCues = cuesBySubtitleId.get(pair.referenceSubtitleId);
-  if (!candidateCues || !referenceCues) {
-    return UNSYNCED_RESULT;
-  }
-  return alignPair({candidateCues, referenceCues, signal});
+  const candidateCues = cuesBySubtitleId.get(syncPair.candidateSubtitleId);
+  const referenceCues = cuesBySubtitleId.get(syncPair.referenceSubtitleId);
+  const syncResult =
+    candidateCues && referenceCues
+      ? await alignPair({candidateCues, referenceCues, signal})
+      : UNSYNCED_RESULT;
+  return syncResult && {syncPair, syncResult};
 }
 
-async function storeSyncFile({
-  subtitleId,
+async function storeSyncFile({subtitleId, canBePack, ...downloadOptions}) {
+  const subtitle =
+    await Subtitle.withScope('withStoredFile').findByPk(subtitleId);
+  if (!subtitle || (subtitle.isSitePack && !canBePack)) {
+    return null;
+  }
+  if (subtitle.isSitePack) {
+    return storePackSyncFile({packSubtitle: subtitle, ...downloadOptions});
+  }
+  if (subtitle.subtitleFile) {
+    return toServableSubtitle(subtitle);
+  }
+  return (await downloadSyncFile({subtitle, ...downloadOptions}))
+    ? subtitle
+    : null;
+}
+
+async function storePackSyncFile({packSubtitle, ...downloadOptions}) {
+  const packEntry = {packSubtitle, ...downloadOptions.videoContext};
+  const boundSubtitle = await bindPackEntry(packEntry);
+  if (boundSubtitle) {
+    return toServableSubtitle(boundSubtitle);
+  }
+  if (!(await downloadSyncFile({subtitle: packSubtitle, ...downloadOptions}))) {
+    return null;
+  }
+  return toServableSubtitle(await bindPackEntry(packEntry));
+}
+
+function toServableSubtitle(subtitle) {
+  return subtitle?.subtitleFile && isServableSubtitleFile(subtitle.subtitleFile)
+    ? subtitle
+    : null;
+}
+
+async function downloadSyncFile({
+  subtitle,
   userConfig,
   isViewerWaiting,
   videoContext,
   subtitleSourceRegistry,
   signal,
 }) {
-  const subtitle =
-    await Subtitle.withScope('withStoredFile').findByPk(subtitleId);
-  if (!subtitle || subtitle.isSitePack) {
-    return null;
-  }
-  if (subtitle.subtitleFile) {
-    return isServableSubtitleFile(subtitle.subtitleFile) ? subtitle : null;
-  }
   const client = subtitleSourceRegistry.getSubtitleSourceClient(
     subtitle.subtitleSource,
   );
@@ -186,7 +229,7 @@ async function storeSyncFile({
         candidate: subtitle,
       }))
   ) {
-    return null;
+    return false;
   }
   const subtitleDownload = await downloadSubtitleFile({
     subtitle,
@@ -199,7 +242,7 @@ async function storeSyncFile({
       : await createSyncSpendCheck({client, userConfig, signal}),
     signal,
   });
-  return isDownloadStored(subtitleDownload) ? subtitle : null;
+  return isDownloadStored(subtitleDownload);
 }
 
 async function createSyncSpendCheck({client, userConfig, signal}) {
