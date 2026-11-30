@@ -1,9 +1,8 @@
 import {Op} from 'sequelize';
 import {SubtitleVideoBinding} from '../../db/models/subtitle-video-binding.js';
 import {Subtitle} from '../../db/models/subtitle.js';
-import {toSubtitleSyncPairKey} from './read-subtitle-sync-maps.js';
 
-export async function readSubtitleSyncPairKeys({
+export async function readSubtitleSyncPairs({
   candidates,
   referenceSubtitleId,
   videoId,
@@ -22,7 +21,7 @@ export async function readSubtitleSyncPairKeys({
         subtitleId,
         candidateSubtitleId === null
           ? null
-          : toSubtitleSyncPairKey({candidateSubtitleId, referenceSubtitleId}),
+          : {candidateSubtitleId, referenceSubtitleId},
       ];
     }),
   );

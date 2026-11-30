@@ -330,14 +330,7 @@ async function attachReferenceSignals({
     );
     return {
       ...candidate,
-      referenceComparison:
-        requestComparisons.length === 0
-          ? null
-          : {
-              isSameTimeFamily: requestComparisons.some(
-                ({isSameTimeFamily}) => isSameTimeFamily,
-              ),
-            },
+      referenceComparison: toReferenceComparison(requestComparisons),
       variantReferenceFamilyCount: variantReferenceIds.filter(referenceIds =>
         candidateComparisons.some(
           ({referenceSubtitleId, isSameTimeFamily}) =>
@@ -349,6 +342,19 @@ async function attachReferenceSignals({
       ).length,
     };
   });
+}
+
+function toReferenceComparison(requestComparisons) {
+  if (requestComparisons.length === 0) {
+    return null;
+  }
+  const familyReferenceSubtitleIds = requestComparisons
+    .filter(({isSameTimeFamily}) => isSameTimeFamily)
+    .map(({referenceSubtitleId}) => referenceSubtitleId);
+  return {
+    isSameTimeFamily: familyReferenceSubtitleIds.length > 0,
+    familyReferenceSubtitleIds,
+  };
 }
 
 function listReferenceIds(candidates, video) {

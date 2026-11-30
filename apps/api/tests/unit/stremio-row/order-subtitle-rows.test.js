@@ -1,4 +1,5 @@
 import {describe, expect, it} from 'vitest';
+import {ConfidenceWord} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {orderSubtitleRows} from '../../../src/lib/stremio-row/order-subtitle-rows.js';
 import {makeRankedRow} from '../../helpers/stremio-row.js';
 
@@ -472,5 +473,117 @@ describe('orderSubtitleRows with subtitle note placements', () => {
         {'hearing-impaired': 'normal', forced: 'first'},
       ),
     ).toEqual(['hi-forced', 'plain']);
+  });
+});
+
+describe('orderSubtitleRows with sync slots', () => {
+  const SYNC_REFERENCE = {subtitleId: 'reference-id', urlCode: 'reference'};
+  const REFERENCE_FAMILY_FIELDS = {
+    confidenceWord: ConfidenceWord.EXACT,
+    referenceComparison: {
+      isSameTimeFamily: true,
+      familyReferenceSubtitleIds: [SYNC_REFERENCE.subtitleId],
+    },
+  };
+
+  const makeLanguageRows = languageCode =>
+    Array.from({length: 15}, (_, rowIndex) =>
+      makeRankedRow({
+        urlCode: `${languageCode}-${String(rowIndex).padStart(2, '0')}`,
+        languageCode,
+        totalScore: 100 - rowIndex,
+        ...(rowIndex % 3 === 0 ? {} : REFERENCE_FAMILY_FIELDS),
+      }),
+    );
+
+  const orderWithSlots = ({
+    rankedRows,
+    syncReference = SYNC_REFERENCE,
+    subtitleSyncLanguageLimit = 3,
+    subtitleLanguageLimit = 15,
+  }) =>
+    orderSubtitleRows({
+      rankedRows,
+      languageCodes: ['tur', 'eng'],
+      subtitleLanguageLimit,
+      syncReference,
+      subtitleSyncLanguageLimit,
+    });
+
+  it('puts the slots on top of each language and fills the rest of the cap with originals', () => {
+    const orderedRows = orderWithSlots({
+      rankedRows: [...makeLanguageRows('eng'), ...makeLanguageRows('tur')],
+    });
+    const turkishRows = orderedRows.filter(
+      ({languageCode}) => languageCode === 'tur',
+    );
+
+    expect(orderedRows).toHaveLength(30);
+    expect(urlCodesOf(turkishRows.slice(0, 3))).toEqual([
+      'tur-00',
+      'tur-03',
+      'tur-06',
+    ]);
+    expect(turkishRows.slice(0, 3).every(({isSyncSlot}) => isSyncSlot)).toBe(
+      true,
+    );
+    expect(urlCodesOf(turkishRows.slice(3))).toEqual(
+      Array.from(
+        {length: 12},
+        (_, rowIndex) => `tur-${String(rowIndex).padStart(2, '0')}`,
+      ),
+    );
+    expect(turkishRows.slice(3).some(({isSyncSlot}) => isSyncSlot)).toBe(false);
+    expect(urlCodesOf(orderedRows.slice(15, 18))).toEqual([
+      'eng-00',
+      'eng-03',
+      'eng-06',
+    ]);
+  });
+
+  it('gives a cap below the sync limit only slots', () => {
+    const orderedRows = orderWithSlots({
+      rankedRows: makeLanguageRows('tur'),
+      subtitleLanguageLimit: 2,
+    });
+
+    expect(urlCodesOf(orderedRows)).toEqual(['tur-00', 'tur-03']);
+    expect(orderedRows.every(({isSyncSlot}) => isSyncSlot)).toBe(true);
+  });
+
+  it('gives the originals the whole cap without a reference', () => {
+    const rankedRows = makeLanguageRows('tur');
+
+    expect(orderWithSlots({rankedRows, syncReference: null})).toEqual(
+      orderSubtitleRows({
+        rankedRows,
+        languageCodes: ['tur', 'eng'],
+        subtitleLanguageLimit: 15,
+      }),
+    );
+  });
+
+  it('gives no slot to a hidden row', () => {
+    const orderedRows = orderSubtitleRows({
+      rankedRows: [
+        makeRankedRow({
+          urlCode: 'mt',
+          languageCode: 'tur',
+          isMachineTranslated: true,
+        }),
+        makeRankedRow({urlCode: 'plain', languageCode: 'tur'}),
+      ],
+      languageCodes: ['tur'],
+      subtitleLanguageLimit: 15,
+      subtitleNotePlacements: {'machine-translated': 'hide'},
+      syncReference: SYNC_REFERENCE,
+      subtitleSyncLanguageLimit: 3,
+    });
+
+    expect(urlCodesOf(orderedRows)).toEqual(['plain', 'plain']);
+    expect(orderedRows.map(({isSyncSlot}) => isSyncSlot === true)).toEqual([
+      true,
+      false,
+    ]);
   });
 });

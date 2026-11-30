@@ -5,6 +5,7 @@ import {
   readShownPlacementRank,
   readSubtitleNotePlacement,
 } from '@repo/subtitle-core/scoring/subtitle-note-placement.js';
+import {selectSyncSlots} from '../subtitle-sync/select-sync-slots.js';
 
 const ROW_CRITERIA = [
   ({rowPlacement}) => readShownPlacementRank(rowPlacement),
@@ -19,6 +20,8 @@ export const orderSubtitleRows = ({
   languageCodes,
   subtitleLanguageLimit,
   subtitleNotePlacements,
+  syncReference = null,
+  subtitleSyncLanguageLimit = 0,
 }) => {
   const notePlacements = readSubtitleNotePlacements(subtitleNotePlacements);
   const placedRows = rankedRows
@@ -33,10 +36,21 @@ export const orderSubtitleRows = ({
   const rowsByLanguage = groupBy(placedRows, ({row}) => row.languageCode);
   return uniq(languageCodes)
     .filter(languageCode => Object.hasOwn(rowsByLanguage, languageCode))
-    .flatMap(languageCode =>
-      take(
-        orderBy(rowsByLanguage[languageCode], ROW_CRITERIA, ROW_ORDERS),
+    .flatMap(languageCode => {
+      const languageRows = orderBy(
+        rowsByLanguage[languageCode],
+        ROW_CRITERIA,
+        ROW_ORDERS,
+      ).map(({row}) => row);
+      const slotRows = selectSyncSlots({
+        rows: languageRows,
+        reference: syncReference,
+        subtitleSyncLanguageLimit,
         subtitleLanguageLimit,
-      ).map(({row}) => row),
-    );
+      });
+      return [
+        ...slotRows.map(row => ({...row, isSyncSlot: true})),
+        ...take(languageRows, subtitleLanguageLimit - slotRows.length),
+      ];
+    });
 };

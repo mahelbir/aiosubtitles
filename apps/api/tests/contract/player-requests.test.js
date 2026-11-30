@@ -30,6 +30,7 @@ import {
   toSrt,
 } from '../helpers/subtitle-files.js';
 import {makeSubtitleSourceHit} from '../helpers/subtitle-source-factories.js';
+import {buildDialogueTrack, toTrackSrt} from '../helpers/sync-tracks.js';
 import {makeSwitchStatesOnly} from '../helpers/user-config-factories.js';
 
 const SERIES_ID = 'tt0903747';
@@ -72,6 +73,11 @@ const EPISODE_SRT = toSrt([
   'Telefonu açmadan önce iki kez düşündüm.',
   'Gece yarısından önce eve dönmeliyiz.',
 ]);
+
+const DRIFTED_SRT = toTrackSrt(buildDialogueTrack({cueCount: 12}));
+
+const SYNC_ROUTE = '/subtitle-sync-files/';
+const SYNC_ROW_PATTERN = /^(Synced|Syncing|Unsynced) · TheSubtitleDB · /;
 
 const PLAYER_EXTRAS = {
   videoHash: VIDEO_HASH,
@@ -174,6 +180,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await drainPendingSearches();
 });
+
+function toHitUrlCode(searchHit) {
+  return computeUrlCode({...searchHit, archiveEntryPath: ''});
+}
 
 function makeEpisodeHit(overrides = {}) {
   return makeSubtitleSourceHit({
@@ -461,6 +471,67 @@ describe('a Nuvio native player request pair', () => {
         extras: {videoHash: '', videoSize: 0, filename: ''},
       }),
     ).toEqual([`/addon/user-config/subtitles/series/${EPISODE_ID}.json`]);
+  });
+});
+
+describe('the sync rows a player lists', () => {
+  it('keeps every sync row on top and inside the player limits', async () => {
+    const userConfig = await createPlayerUserConfig();
+    const driftedHit = makeEpisodeHit({
+      releaseNames: ['Breaking.Bad.S01E01.720p.WEB-DL.x264-DRIFT'],
+    });
+    thesubtitledbClient.searchSubtitles.mockResolvedValue([
+      PLAIN_HIT,
+      LONG_RELEASE_HIT,
+      HASH_HIT,
+      driftedHit,
+    ]);
+    const defaultDownload =
+      thesubtitledbClient.downloadSubtitle.getMockImplementation();
+    thesubtitledbClient.downloadSubtitle.mockImplementation(async hit =>
+      hit.siteFileId === driftedHit.siteFileId
+        ? {
+            fileBytes: strToU8(DRIFTED_SRT),
+            fileNameHint: 'episode.srt',
+            extractedEntryPath: null,
+          }
+        : defaultDownload(hit),
+    );
+    const [plainUrl, extraUrl] = buildNuvioLegacyRequests({
+      userConfigId: userConfig.id,
+      videoType: 'series',
+      videoId: EPISODE_ID,
+      extras: PLAYER_EXTRAS,
+    });
+
+    readSubtitleRows(await requestAddonPath(extraUrl, ORIGIN_HEADERS));
+    await drainBackgroundQueues();
+    const plainSubtitles = readSubtitleRows(
+      await requestAddonPath(plainUrl, ORIGIN_HEADERS),
+    );
+    const subtitles = readSubtitleRows(
+      await requestAddonPath(extraUrl, ORIGIN_HEADERS),
+    );
+
+    expectStremioRows(subtitles);
+    expect(plainSubtitles.some(({url}) => url.includes(SYNC_ROUTE))).toBe(
+      false,
+    );
+    const syncRows = subtitles.filter(({url}) => url.includes(SYNC_ROUTE));
+    expect(syncRows.length).toBeGreaterThan(0);
+    expect(subtitles.slice(0, syncRows.length)).toEqual(syncRows);
+    expect(syncRows.map(({url}) => new URL(url).pathname)).toContain(
+      `${getTestAppBasePath()}/addon/${userConfig.id}/subtitle-sync-files/${EPISODE_ID}/${toHitUrlCode(driftedHit)}/${toHitUrlCode(HASH_HIT)}.srt`,
+    );
+    for (const syncRow of syncRows) {
+      expect(syncRow.id).toMatch(SYNC_ROW_PATTERN);
+      expect(syncRow.label).toMatch(SYNC_ROW_PATTERN);
+    }
+    for (const {id, url} of subtitles) {
+      expect(Buffer.byteLength(id)).toBeLessThanOrEqual(ID_BYTES_MAX);
+      expect(Buffer.byteLength(url)).toBeLessThan(URL_BYTES_LIMIT);
+    }
+    expect(new Set(subtitles.map(({id}) => id)).size).toBe(subtitles.length);
   });
 });
 

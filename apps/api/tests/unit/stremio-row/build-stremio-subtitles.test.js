@@ -5,6 +5,7 @@ import {
   SubtitleFileExtension,
 } from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {buildStremioSubtitles} from '../../../src/lib/stremio-row/build-stremio-subtitles.js';
+import {SubtitleSyncState} from '../../../src/lib/subtitle-sync/subtitle-sync-enums.js';
 import {
   BASE_URL,
   makeRankedRow,
@@ -199,5 +200,66 @@ describe('buildStremioSubtitles', () => {
       expect(row.id.startsWith('error.')).toBe(false);
       expect(row.id.startsWith('notice-')).toBe(false);
     }
+  });
+});
+
+describe('buildStremioSubtitles with sync slots', () => {
+  const SYNC_REFERENCE = {subtitleId: 'reference-id', urlCode: 'c'.repeat(64)};
+
+  const makeSlotPair = overrides => {
+    const row = makeRankedRow({
+      urlCode: URL_CODE,
+      subtitleSource: SubtitleSource.OPENSUBTITLES,
+      releaseNames: [OWN_RELEASE_NAME],
+      subtitleFileName: CLOSEST_RELEASE_NAME,
+      confidenceWord: ConfidenceWord.CLOSE,
+      isQuotaCostly: true,
+      ...overrides,
+    });
+    return [{...row, isSyncSlot: true}, row];
+  };
+
+  const buildWithStates = (rankedRows, syncStates = new Map()) =>
+    buildStremioSubtitles({
+      baseUrl: BASE_URL,
+      userConfigId: USER_CONFIG_ID,
+      videoId: VIDEO_ID,
+      rankedRows,
+      shouldKeepAssStyling: true,
+      syncReference: SYNC_REFERENCE,
+      syncStates,
+    });
+
+  it.each(SubtitleSyncState.values)(
+    'links a %s slot to the sync file of its pair and names its state',
+    syncState => {
+      const stateWord = SubtitleSyncState.label(syncState);
+      const [slotRow, originalRow] = buildWithStates(
+        makeSlotPair({fileExtension: SubtitleFileExtension.ASS}),
+        new Map([[URL_CODE, syncState]]),
+      );
+
+      expect(slotRow).toEqual({
+        id: `${stateWord} · ${OPENSUBTITLES_NAME} · ${OWN_RELEASE_NAME} · 3fa9c2d1`,
+        url: `${BASE_URL}/addon/${USER_CONFIG_ID}/subtitle-sync-files/${VIDEO_ID}/${URL_CODE}/${SYNC_REFERENCE.urlCode}.ass`,
+        lang: 'eng',
+        label: `${stateWord} · $ · ${OPENSUBTITLES_NAME} · ${CLOSEST_RELEASE_NAME}`,
+        subtitleFileName: CLOSEST_RELEASE_NAME,
+      });
+      expect(originalRow).toEqual({
+        id: `${OPENSUBTITLES_NAME} · ${OWN_RELEASE_NAME} · 3fa9c2d1`,
+        url: toFileUrl(SubtitleFileExtension.ASS),
+        lang: 'eng',
+        label: `$ · Close · ${OPENSUBTITLES_NAME} · ${CLOSEST_RELEASE_NAME}`,
+        subtitleFileName: CLOSEST_RELEASE_NAME,
+      });
+    },
+  );
+
+  it('shows a slot with no known state as Syncing', () => {
+    const [slotRow] = buildWithStates(makeSlotPair());
+
+    expect(slotRow.label).toMatch(/^Syncing · /);
+    expect(slotRow.id).toMatch(/^Syncing · /);
   });
 });

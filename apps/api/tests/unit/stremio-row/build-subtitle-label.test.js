@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {ConfidenceWord} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {buildSubtitleLabel} from '../../../src/lib/stremio-row/build-subtitle-label.js';
+import {SubtitleSyncState} from '../../../src/lib/subtitle-sync/subtitle-sync-enums.js';
 
 const OPENSUBTITLES_NAME = SubtitleSource.label(SubtitleSource.OPENSUBTITLES);
 const RELEASE_NAME = 'Show.S01E01.1080p.WEB-DL-NTb';
@@ -19,6 +20,23 @@ describe('buildSubtitleLabel', () => {
       }),
     ).toBe(`$ · ${EXACT_WORD} · ${OPENSUBTITLES_NAME} · HI · ${RELEASE_NAME}`);
   });
+
+  it.each(SubtitleSyncState.values)(
+    'leads a sync row with its %s state word before the $ part',
+    syncState => {
+      expect(
+        buildSubtitleLabel({
+          syncState,
+          confidenceWord: null,
+          subtitleSourceName: OPENSUBTITLES_NAME,
+          noteFlags: {isHearingImpaired: true, isQuotaCostly: true},
+          releaseName: RELEASE_NAME,
+        }),
+      ).toBe(
+        `${SubtitleSyncState.label(syncState)} · $ · ${OPENSUBTITLES_NAME} · HI · ${RELEASE_NAME}`,
+      );
+    },
+  );
 
   it('leads with $ before the source name when there is no confidence word', () => {
     expect(

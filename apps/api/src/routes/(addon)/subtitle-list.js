@@ -22,6 +22,17 @@ import {
   readVideoCandidates,
 } from '../../lib/subtitle-store/read-video-candidates.js';
 import {recordSubtitleFileUse} from '../../lib/subtitle-store/subtitle-file-use.js';
+import {chooseSyncReference} from '../../lib/subtitle-sync/choose-sync-reference.js';
+import {
+  readSubtitleSyncMaps,
+  toSubtitleSyncPairKey,
+} from '../../lib/subtitle-sync/read-subtitle-sync-maps.js';
+import {readSubtitleSyncPairs} from '../../lib/subtitle-sync/read-subtitle-sync-pairs.js';
+import {scheduleSubtitleSync} from '../../lib/subtitle-sync/run-subtitle-sync.js';
+import {
+  SubtitleSyncState,
+  SubtitleSyncVerdict,
+} from '../../lib/subtitle-sync/subtitle-sync-enums.js';
 import {getRequestBaseUrl} from '../_request-base-url.js';
 import {getSubtitleSourceRegistry} from '../_subtitle-source-registry.js';
 import {getVideoCatalog} from '../_video-catalog.js';
@@ -183,6 +194,10 @@ export default async function (fastify, opts) {
           candidates: videoCandidates,
           subtitleSourceRegistry,
         });
+        const syncReference =
+          cachedUserConfig.isSubtitleSyncEnabled && videoContext.videoHash
+            ? chooseSyncReference({candidates: videoCandidates, videoContext})
+            : null;
         const {rankedRows, hiddenSubtitleCount} = rankVideoCandidates({
           candidates,
           videoContext,
@@ -195,7 +210,24 @@ export default async function (fastify, opts) {
             }),
             new Map(),
           ),
+          syncReference,
+          subtitleSyncLanguageLimit: cachedUserConfig.subtitleSyncLanguageLimit,
         });
+        const syncSlotRows = rankedRows.filter(({isSyncSlot}) => isSyncSlot);
+        const syncStates =
+          syncSlotRows.length === 0
+            ? new Map()
+            : await readSyncSlotStates({
+                syncSlotRows,
+                syncReference,
+                videoId,
+              }).catch(error => {
+                request.log.warn(
+                  {errorName: error?.name},
+                  'Sync states could not be read, so every sync row shows as syncing.',
+                );
+                return new Map();
+              });
         const baseUrl = getRequestBaseUrl(request);
         const subtitles = buildStremioSubtitles({
           rankedRows,
@@ -203,7 +235,30 @@ export default async function (fastify, opts) {
           userConfigId,
           videoId,
           shouldKeepAssStyling,
+          syncReference,
+          syncStates,
         });
+        if (syncSlotRows.length > 0) {
+          reply.then(
+            () =>
+              Promise.try(() =>
+                scheduleSyncSlots({
+                  syncSlotRows,
+                  syncStates,
+                  syncReference,
+                  cachedUserConfig,
+                  videoContext,
+                  subtitleSourceRegistry,
+                }),
+              ).catch(error => {
+                request.log.warn(
+                  {errorName: error?.name},
+                  'Subtitle sync could not be scheduled.',
+                );
+              }),
+            noop,
+          );
+        }
         if (hiddenSubtitleCount > 0) {
           subtitles.push(
             buildNoticeRow({
@@ -265,6 +320,58 @@ async function readCredentialsBySource({cachedUserConfig, clients}) {
       ]),
     ),
   );
+}
+
+async function readSyncSlotStates({syncSlotRows, syncReference, videoId}) {
+  const syncPairs = await readSubtitleSyncPairs({
+    candidates: syncSlotRows,
+    referenceSubtitleId: syncReference.subtitleId,
+    videoId,
+  });
+  const syncMaps = await readSubtitleSyncMaps(compact([...syncPairs.values()]));
+  return new Map(
+    syncSlotRows.map(({subtitleId, urlCode}) => {
+      const syncPair = syncPairs.get(subtitleId);
+      return [
+        urlCode,
+        toSyncState(syncPair && syncMaps.get(toSubtitleSyncPairKey(syncPair))),
+      ];
+    }),
+  );
+}
+
+function toSyncState(syncMap) {
+  if (!syncMap) {
+    return SubtitleSyncState.SYNCING;
+  }
+  return syncMap.syncVerdict === SubtitleSyncVerdict.SYNCED
+    ? SubtitleSyncState.SYNCED
+    : SubtitleSyncState.UNSYNCED;
+}
+
+function scheduleSyncSlots({
+  syncSlotRows,
+  syncStates,
+  syncReference,
+  cachedUserConfig,
+  videoContext,
+  subtitleSourceRegistry,
+}) {
+  for (const {subtitleId, urlCode} of syncSlotRows) {
+    if (
+      (syncStates.get(urlCode) ?? SubtitleSyncState.SYNCING) ===
+      SubtitleSyncState.SYNCING
+    ) {
+      void scheduleSubtitleSync({
+        candidateSubtitleId: subtitleId,
+        referenceSubtitleId: syncReference.subtitleId,
+        userConfig: cachedUserConfig,
+        isViewerWaiting: false,
+        videoContext,
+        subtitleSourceRegistry,
+      });
+    }
+  }
 }
 
 function sendEmptySubtitleList(reply) {

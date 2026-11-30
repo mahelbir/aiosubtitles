@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {buildSubtitleId} from '../../../src/lib/stremio-row/build-subtitle-id.js';
+import {SubtitleSyncState} from '../../../src/lib/subtitle-sync/subtitle-sync-enums.js';
 import {URL_CODE} from '../../helpers/stremio-row.js';
 
 const MAX_ID_BYTES = 255;
@@ -36,6 +37,35 @@ describe('buildSubtitleId', () => {
         }),
       ).toBe(`${OPENSUBTITLES_NAME} · ${SHORT_CODE}`);
     }
+  });
+
+  it.each(SubtitleSyncState.values)(
+    'leads a sync row id with its %s state word',
+    syncState => {
+      expect(
+        buildSubtitleId({
+          syncState,
+          subtitleSourceName: OPENSUBTITLES_NAME,
+          releaseName: 'Show.S01E01.1080p.WEB-DL-NTb',
+          urlCode: URL_CODE,
+        }),
+      ).toBe(
+        `${SubtitleSyncState.label(syncState)} · ${OPENSUBTITLES_NAME} · Show.S01E01.1080p.WEB-DL-NTb · ${SHORT_CODE}`,
+      );
+    },
+  );
+
+  it('keeps a sync row id with a long release name within 255 bytes', () => {
+    const id = buildSubtitleId({
+      syncState: SubtitleSyncState.SYNCING,
+      subtitleSourceName: ALTYAZIDB_NAME,
+      releaseName: '字'.repeat(200),
+      urlCode: URL_CODE,
+    });
+
+    expect(Buffer.byteLength(id, 'utf8')).toBeLessThanOrEqual(MAX_ID_BYTES);
+    expect(id.startsWith(`Syncing · ${ALTYAZIDB_NAME} · 字`)).toBe(true);
+    expect(id.endsWith(`字 · ${SHORT_CODE}`)).toBe(true);
   });
 
   it('uses the whole url code when asked for the full code', () => {
