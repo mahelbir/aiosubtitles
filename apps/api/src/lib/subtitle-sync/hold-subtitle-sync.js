@@ -12,6 +12,10 @@ import {isSubtitleSyncLocked} from './subtitle-sync-lock.js';
 
 const SUBTITLE_SYNC_POLL_INTERVAL_MS = 250;
 
+const PENDING_SYNC_HOLD = Object.freeze({syncMap: null, isSyncPending: true});
+
+const SETTLED_SYNC_HOLD = Object.freeze({syncMap: null, isSyncPending: false});
+
 const pendingHolds = new Map();
 
 export function toSubtitleSyncHoldDeadlineMs(holdStartedAtMs = Date.now()) {
@@ -42,7 +46,7 @@ async function waitUntilDeadline(syncMapRead, holdDeadlineMs) {
     deadlineTimer = setTimeout(
       resolve,
       Math.max(0, holdDeadlineMs - Date.now()),
-      null,
+      PENDING_SYNC_HOLD,
     );
   });
   try {
@@ -65,12 +69,15 @@ async function pollSyncMap(syncHold, syncOptions) {
       subtitleSync.isSettled && !(await isSubtitleSyncLocked(pair));
     const syncMap = (await readSubtitleSyncMaps([pair])).get(pairKey);
     const remainingMs = syncHold.holdDeadlineMs - Date.now();
-    if (syncMap || remainingMs <= 0) {
-      return syncMap ?? null;
+    if (syncMap) {
+      return {syncMap, isSyncPending: false};
+    }
+    if (remainingMs <= 0) {
+      return PENDING_SYNC_HOLD;
     }
     if (isSyncIdle) {
       if (!canStartViewerSync) {
-        return null;
+        return SETTLED_SYNC_HOLD;
       }
       canStartViewerSync = false;
       subtitleSync = startViewerSync(syncOptions);

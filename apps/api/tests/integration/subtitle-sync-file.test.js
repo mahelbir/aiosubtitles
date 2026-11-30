@@ -229,6 +229,13 @@ function expectFailure(response, statusCode) {
   expect(response.headers['cache-control']).toBe(FAILURE_CACHE_CONTROL);
 }
 
+function expectUnsyncedNotice(response) {
+  expect(response.statusCode).toBe(StatusCodes.OK);
+  expect(response.headers['content-type']).toBe(SRT_CONTENT_TYPE);
+  expect(response.headers['cache-control']).toBe(FAILURE_CACHE_CONTROL);
+  expect(response.body).toBe(toNoticedSrt(CANDIDATE_SRT));
+}
+
 function toNoticedSrt(fileText) {
   return renderSrtText([
     {startMs: 0, endMs: NOTICE_END_MS, text: NOTICE_TEXT},
@@ -369,16 +376,34 @@ describe('a sync file without a timing map', () => {
     expect(new Set(responses.map(response => response.body)).size).toBe(1);
   });
 
-  it('answers 409 and stores no verdict while the worker pool is closed', async () => {
+  it('serves the notice uncached and stores no verdict while the worker pool is closed, then syncs a later request', async () => {
     const pair = await createSyncPair();
     await closeSubtitleSyncPool();
     onTestFinished(() =>
       openSubtitleSyncPool({threadCount: config.subtitleSyncConcurrency}),
     );
 
+    const closedPoolResponse = await requestSyncFile(pair);
+    const storedMapCount = await SubtitleSyncMap.count();
+    openSubtitleSyncPool({threadCount: config.subtitleSyncConcurrency});
+    const laterResponse = await requestSyncFile(pair);
+
+    expectUnsyncedNotice(closedPoolResponse);
+    expect(storedMapCount).toBe(0);
+    expect(laterResponse.statusCode).toBe(StatusCodes.OK);
+    expect(laterResponse.headers['cache-control']).toBe(SYNCED_CACHE_CONTROL);
+    expect((await readStoredSyncMap(pair)).syncVerdict).toBe(
+      SubtitleSyncVerdict.SYNCED,
+    );
+  });
+
+  it('serves the notice uncached and stores no verdict when the reference download fails', async () => {
+    const pair = await createSyncPair({isReferenceStored: false});
+
     const response = await requestSyncFile(pair);
 
-    expectFailure(response, StatusCodes.CONFLICT);
+    expectUnsyncedNotice(response);
+    expect(yifyClient.downloadSubtitle).toHaveBeenCalled();
     expect(await SubtitleSyncMap.count()).toBe(0);
   });
 

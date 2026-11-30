@@ -28,6 +28,7 @@ import {
   sendSubtitleFailure,
   toSubtitleFileRouteConfig,
   writeSyncedSubtitleFile,
+  writeUnsyncedSubtitleFile,
 } from './_subtitle-file-reply.js';
 
 const SUBTITLE_SYNC_FILE_SCHEMA = {
@@ -110,25 +111,30 @@ export default async function (fastify, opts) {
         candidateSubtitleId: candidateFile.candidateSubtitleId,
         referenceSubtitleId: referenceSubtitle.id,
       };
-      const syncMap =
-        (subtitle.isSitePack ? await readPairSyncMap(pair) : plainSyncMap) ??
-        (await holdSyncMap({
-          pair,
-          jobContext: await readJobContext(),
-          subtitleSourceRegistry,
-          holdDeadlineMs,
-        }));
-      if (!syncMap) {
+      const storedSyncMap = subtitle.isSitePack
+        ? await readPairSyncMap(pair)
+        : plainSyncMap;
+      const {syncMap, isSyncPending} = storedSyncMap
+        ? {syncMap: storedSyncMap, isSyncPending: false}
+        : await holdSyncMap({
+            pair,
+            jobContext: await readJobContext(),
+            subtitleSourceRegistry,
+            holdDeadlineMs,
+          });
+      if (isSyncPending) {
         return sendSubtitleFailure(
           reply,
           SubtitleMessage.SUBTITLE_SYNC_PENDING,
         );
       }
-      return writeSyncedSubtitleFile(reply, {
+      const fileReply = {
         parsedSubtitle: subtitleFile.parsedSubtitle,
         fileExtension,
-        syncMap,
-      });
+      };
+      return syncMap
+        ? writeSyncedSubtitleFile(reply, {...fileReply, syncMap})
+        : writeUnsyncedSubtitleFile(reply, fileReply);
     },
   );
 }

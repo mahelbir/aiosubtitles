@@ -6,6 +6,7 @@ import {config} from '../../config/index.js';
 import {RATE_LIMIT_HEADER_VALUE, RateLimitKey} from '../../lib/rate-limit.js';
 import {SubtitleMessage} from '../../lib/stremio-row/stremio-row-enums.js';
 import {renderSyncedSubtitleFile} from '../../lib/subtitle-sync/render-synced-subtitle.js';
+import {SubtitleSyncVerdict} from '../../lib/subtitle-sync/subtitle-sync-enums.js';
 import {readCachedUserConfig} from './_cached-user-config.js';
 
 const SUBTITLE_CONTENT_TYPES = Object.freeze({
@@ -20,6 +21,11 @@ const SYNCED_FILE_CACHE_CONTROL = 'no-cache';
 const UNCACHED_CACHE_CONTROL = 'no-store';
 
 const RETRY_AFTER_HEADER = 'retry-after';
+
+const UNSYNCED_SYNC_MAP = Object.freeze({
+  syncVerdict: SubtitleSyncVerdict.UNSYNCED,
+  timingMap: null,
+});
 
 const SUBTITLE_FILE_RATE_LIMITS = [
   {max: config.rateLimitSubtitleFileIpMax, timeWindow: config.rateLimitWindow},
@@ -62,6 +68,21 @@ export function writeSyncedSubtitleFile(
     cacheControl: SYNCED_FILE_CACHE_CONTROL,
   });
   return renderSyncedSubtitleFile({parsedSubtitle, fileExtension, syncMap});
+}
+
+export function writeUnsyncedSubtitleFile(
+  reply,
+  {parsedSubtitle, fileExtension},
+) {
+  writeFileHeaders(reply, {
+    fileExtension,
+    cacheControl: UNCACHED_CACHE_CONTROL,
+  });
+  return renderSyncedSubtitleFile({
+    parsedSubtitle,
+    fileExtension,
+    syncMap: UNSYNCED_SYNC_MAP,
+  });
 }
 
 export function writeMessageText(reply, messageText) {
