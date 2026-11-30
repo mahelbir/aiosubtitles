@@ -69,13 +69,30 @@ describe('pickSyncEngine', () => {
 });
 
 describe('SUBLOCK_SYNC_FIT_THRESHOLDS', () => {
-  it('keeps the SubLock grid values and every other shipped field', () => {
+  it('holds the SubLock threshold set', () => {
     expect(SUBLOCK_SYNC_FIT_THRESHOLDS).toStrictEqual({
-      ...SUBTITLE_SYNC_FIT_THRESHOLDS,
+      dialogueLength: {lineCount: 20, durationMs: 60_000},
+      activityFinal: 0.78,
+      peakMargin: 0.02,
       coverage: 0.84,
       meanGroupCost: 2.35,
+      slices: {
+        sliceCount: 6,
+        coverage: 0.72,
+        cost: 1.35,
+        medianResidualMs: 750,
+      },
       residualP90Ms: 500,
     });
+  });
+
+  it('shares no nested object with the shipped set', () => {
+    expect(SUBLOCK_SYNC_FIT_THRESHOLDS.slices).not.toBe(
+      SUBTITLE_SYNC_FIT_THRESHOLDS.slices,
+    );
+    expect(SUBLOCK_SYNC_FIT_THRESHOLDS.dialogueLength).not.toBe(
+      SUBTITLE_SYNC_FIT_THRESHOLDS.dialogueLength,
+    );
   });
 });
 
