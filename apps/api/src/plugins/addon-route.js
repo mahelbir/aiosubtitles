@@ -66,7 +66,7 @@ export default fp(
           {url: request.routeOptions.url, errorName: err.name, code: err.code},
           'Addon route failed',
         );
-        return replyAddonFallback(request, reply.code(StatusCodes.OK));
+        return replyAddonFallback(request, reply.code(StatusCodes.OK), err);
       };
     });
   },

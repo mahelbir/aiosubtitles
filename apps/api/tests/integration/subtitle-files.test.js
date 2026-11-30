@@ -380,7 +380,7 @@ describe('the subtitle file route', () => {
     expectFailure(response, StatusCodes.NOT_FOUND);
   });
 
-  it('answers 424 through the fallback for a url code of the wrong shape', async () => {
+  it('answers 404 through the fallback for a url code of the wrong shape', async () => {
     const {userConfig} = await createUserConfig();
 
     const response = await getSubtitleFile({
@@ -390,7 +390,7 @@ describe('the subtitle file route', () => {
       headers: {origin: STREMIO_ORIGIN},
     });
 
-    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
+    expectFailure(response, StatusCodes.NOT_FOUND);
     expect(response.headers['access-control-allow-origin']).toBe('*');
   });
 

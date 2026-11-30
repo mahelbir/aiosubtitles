@@ -776,18 +776,25 @@ describe('a sync file that cannot be served', () => {
     expect(Number(responses.at(-1).headers['retry-after'])).toBeGreaterThan(0);
   });
 
-  it('answers 424 through the fallback for a reference code of the wrong shape', async () => {
-    const pair = await createSyncPair();
+  it.each([
+    ['candidate', {urlCode: 'not-a-url-code'}],
+    ['reference', {referenceUrlCode: 'not-a-url-code'}],
+  ])(
+    'answers 404 through the fallback for a %s code of the wrong shape',
+    async (_codeName, codes) => {
+      const pair = await createSyncPair();
 
-    const response = await requestAddonPath(
-      toSyncFilePath({
-        userConfigId: pair.userConfig.id,
-        videoId: MOVIE_ID,
-        urlCode: pair.candidateSubtitle.urlCode,
-        referenceUrlCode: 'not-a-url-code',
-      }),
-    );
+      const response = await requestAddonPath(
+        toSyncFilePath({
+          userConfigId: pair.userConfig.id,
+          videoId: MOVIE_ID,
+          urlCode: pair.candidateSubtitle.urlCode,
+          referenceUrlCode: pair.referenceSubtitle.urlCode,
+          ...codes,
+        }),
+      );
 
-    expectFailure(response, StatusCodes.FAILED_DEPENDENCY);
-  });
+      expectFailure(response, StatusCodes.NOT_FOUND);
+    },
+  );
 });

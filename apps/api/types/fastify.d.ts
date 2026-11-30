@@ -121,6 +121,7 @@ declare module 'fastify' {
     replyAddonFallback?: (
       request: FastifyRequest,
       reply: FastifyReply,
+      error?: FastifyError,
     ) => FastifyReply;
   }
 }

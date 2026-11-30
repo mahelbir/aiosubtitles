@@ -22,6 +22,8 @@ const UNCACHED_CACHE_CONTROL = 'no-store';
 
 const RETRY_AFTER_HEADER = 'retry-after';
 
+const URL_CODE_PARAM_PATHS = new Set(['/urlCode', '/referenceUrlCode']);
+
 const UNSYNCED_SYNC_MAP = Object.freeze({
   syncVerdict: SubtitleSyncVerdict.UNSYNCED,
   timingMap: null,
@@ -41,8 +43,13 @@ export function toSubtitleFileRouteConfig() {
   return {
     isAddonRoute: true,
     rateLimits: SUBTITLE_FILE_RATE_LIMITS,
-    replyAddonFallback: (request, reply) =>
-      sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED),
+    replyAddonFallback: (request, reply, error) =>
+      sendSubtitleFailure(
+        reply,
+        hasMalformedUrlCode(error)
+          ? SubtitleMessage.SUBTITLE_NOT_FOUND
+          : SubtitleMessage.SUBTITLE_DOWNLOAD_FAILED,
+      ),
     onRateLimited: (request, result, reply) =>
       sendSubtitleFailure(
         reply.header(
@@ -98,6 +105,14 @@ export function sendSubtitleFailure(reply, subtitleMessage) {
     .code(SubtitleMessage.item(subtitleMessage).statusCode)
     .header('cache-control', UNCACHED_CACHE_CONTROL)
     .send();
+}
+
+function hasMalformedUrlCode(error) {
+  return (
+    error?.validation?.some(({instancePath}) =>
+      URL_CODE_PARAM_PATHS.has(instancePath),
+    ) ?? false
+  );
 }
 
 function writeFileHeaders(reply, {fileExtension, cacheControl}) {
