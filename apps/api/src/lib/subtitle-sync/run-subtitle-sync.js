@@ -11,6 +11,8 @@ import {
 import {
   enqueueSubtitleSyncJob,
   raiseSubtitleSyncPriority,
+  runBackgroundJob,
+  trackBackgroundJob,
 } from '../subtitle-background/background-queues.js';
 import {createBackgroundSpendCheck} from '../subtitle-background/quota-spending.js';
 import {
@@ -69,27 +71,32 @@ export function scheduleSubtitleSync({
   const pendingSync = pendingSyncs.get(pairKey);
   if (pendingSync) {
     if (isViewerWaiting) {
+      pendingSync.hasWaitingViewer = true;
       raiseSubtitleSyncPriority(pairKey);
     }
     return pendingSync.subtitleSync;
   }
-  const subtitleSync = enqueueSubtitleSyncJob({
-    jobId: pairKey,
-    isViewerWaiting,
-    runJob: ({signal}) =>
-      runSubtitleSync({
+  const syncJob = {isViewerWaiting, hasWaitingViewer: isViewerWaiting};
+  syncJob.subtitleSync = trackBackgroundJob(async ({signal}) => {
+    try {
+      await runSubtitleSync({
         pair,
+        syncJob,
         userConfig,
-        isViewerWaiting,
         videoContext,
         subtitleSourceRegistry,
         signal,
-      }),
+      });
+    } catch (error) {
+      if (!signal.aborted) {
+        logger.warn({err: error}, 'Subtitle sync job failed.');
+      }
+    }
   }).finally(() => {
     pendingSyncs.delete(pairKey);
   });
-  pendingSyncs.set(pairKey, {subtitleSync, isViewerWaiting});
-  return subtitleSync;
+  pendingSyncs.set(pairKey, syncJob);
+  return syncJob.subtitleSync;
 }
 
 export function isListSubtitleSyncPending(pair) {
@@ -98,7 +105,7 @@ export function isListSubtitleSyncPending(pair) {
   );
 }
 
-async function runSubtitleSync({pair, signal, ...syncOptions}) {
+async function runSubtitleSync({pair, syncJob, ...syncOptions}) {
   const lockToken = await takeSubtitleSyncLock(pair, SUBTITLE_SYNC_LOCK_MS);
   if (!lockToken) {
     return;
@@ -107,16 +114,24 @@ async function runSubtitleSync({pair, signal, ...syncOptions}) {
     if ((await readSubtitleSyncMaps([pair])).size > 0) {
       return;
     }
-    const pairSync = await syncStoredPair({pair, signal, ...syncOptions});
-    if (pairSync) {
-      await writeSyncMap(pairSync.syncPair, pairSync.syncResult);
+    const storedPair = await storePair({
+      pair,
+      isViewerWaiting: syncJob.isViewerWaiting,
+      ...syncOptions,
+    });
+    if (storedPair) {
+      await enqueueSubtitleSyncJob({
+        jobId: toSubtitleSyncPairKey(pair),
+        isViewerWaiting: syncJob.hasWaitingViewer,
+        runJob: ({signal}) => syncStoredPair({...storedPair, signal}),
+      });
     }
   } finally {
     await releaseSubtitleSyncLock(pair, lockToken);
   }
 }
 
-async function syncStoredPair({
+async function storePair({
   pair,
   userConfig,
   isViewerWaiting,
@@ -130,9 +145,6 @@ async function syncStoredPair({
   if (!isViewerWaiting && !jobUserConfig) {
     return null;
   }
-  const downloadSignal = AbortSignal.any(
-    [signal, createFileDownloadSignal()].filter(Boolean),
-  );
   const storedSubtitles = await Promise.all(
     [
       {subtitleId: pair.candidateSubtitleId, canBePack: true},
@@ -144,7 +156,7 @@ async function syncStoredPair({
         isViewerWaiting,
         videoContext,
         subtitleSourceRegistry,
-        signal: downloadSignal,
+        signal,
       }),
     ),
   );
@@ -162,6 +174,10 @@ async function syncStoredPair({
   ) {
     return null;
   }
+  return {syncPair, storedSubtitles};
+}
+
+async function syncStoredPair({syncPair, storedSubtitles, signal}) {
   const cuesBySubtitleId = await readCandidateCues(
     storedSubtitles.map(({id, siteFps}) => ({fileSubtitleId: id, siteFps})),
   );
@@ -171,7 +187,9 @@ async function syncStoredPair({
     candidateCues && referenceCues
       ? await alignPair({candidateCues, referenceCues, signal})
       : UNSYNCED_RESULT;
-  return syncResult && {syncPair, syncResult};
+  if (syncResult) {
+    await writeSyncMap(syncPair, syncResult);
+  }
 }
 
 async function storeSyncFile({subtitleId, canBePack, ...downloadOptions}) {
@@ -217,32 +235,54 @@ async function downloadSyncFile({
   subtitleSourceRegistry,
   signal,
 }) {
-  const client = subtitleSourceRegistry.getSubtitleSourceClient(
-    subtitle.subtitleSource,
-  );
-  if (
-    !client ||
-    (!isViewerWaiting &&
-      !isBackgroundDownloadAllowed({
-        client,
-        cachedUserConfig: userConfig,
-        candidate: subtitle,
-      }))
-  ) {
-    return false;
-  }
-  const subtitleDownload = await downloadSubtitleFile({
+  const {subtitleSource} = subtitle;
+  const client = subtitleSourceRegistry.getSubtitleSourceClient(subtitleSource);
+  const fileDownload = {
     subtitle,
     videoContext,
     cachedUserConfig: userConfig,
-    isBackground: !isViewerWaiting,
     subtitleSourceRegistry,
-    canSpendCredential: isViewerWaiting
-      ? undefined
-      : await createSyncSpendCheck({client, userConfig, signal}),
-    signal,
+  };
+  if (!client) {
+    return false;
+  }
+  if (isViewerWaiting) {
+    return isDownloadStored(
+      await downloadSubtitleFile({
+        ...fileDownload,
+        isBackground: false,
+        signal: toDownloadSignal(signal),
+      }),
+    );
+  }
+  if (
+    !isBackgroundDownloadAllowed({
+      client,
+      cachedUserConfig: userConfig,
+      candidate: subtitle,
+    })
+  ) {
+    return false;
+  }
+  const subtitleDownload = await runBackgroundJob({
+    subtitleSource,
+    runJob: async ({signal: queueSignal}) =>
+      downloadSubtitleFile({
+        ...fileDownload,
+        isBackground: true,
+        canSpendCredential: await createSyncSpendCheck({
+          client,
+          userConfig,
+          signal: queueSignal,
+        }),
+        signal: toDownloadSignal(queueSignal),
+      }),
   });
-  return isDownloadStored(subtitleDownload);
+  return subtitleDownload !== null && isDownloadStored(subtitleDownload);
+}
+
+function toDownloadSignal(signal) {
+  return AbortSignal.any([signal, createFileDownloadSignal()].filter(Boolean));
 }
 
 async function createSyncSpendCheck({client, userConfig, signal}) {

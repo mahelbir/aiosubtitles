@@ -1,3 +1,4 @@
+import {delay} from 'es-toolkit';
 import {strToU8, zipSync} from 'fflate';
 import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
@@ -10,6 +11,7 @@ import {Subtitle} from '../../src/db/models/subtitle.js';
 import {
   BACKGROUND_QUEUE_SIZE_MAX,
   drainBackgroundQueues,
+  enqueueBackgroundJob,
   enqueueSubtitleSyncJob,
   readBackgroundQueueSizes,
 } from '../../src/lib/subtitle-background/background-queues.js';
@@ -341,6 +343,35 @@ describe('scheduleSubtitleSync', () => {
     expect(
       await SubtitleFile.count({where: {subtitleId: referenceSubtitle.id}}),
     ).toBe(1);
+    expect(await SubtitleSyncMap.count()).toBe(1);
+  });
+
+  it('downloads for a list-started job only through the serial queue of the source', async () => {
+    const {gate, openGate} = createGate();
+    const [userConfig, candidateSubtitle, referenceSubtitle] =
+      await Promise.all([
+        readCachedUserConfig(),
+        createStoredSubtitle(CANDIDATE_SRT),
+        createSubtitle({subtitleSource: SubtitleSource.YIFY}),
+      ]);
+    enqueueBackgroundJob({
+      subtitleSource: SubtitleSource.YIFY,
+      runJob: () => gate,
+    });
+
+    const listSync = schedule({
+      candidateSubtitle,
+      referenceSubtitle,
+      userConfig,
+      isViewerWaiting: false,
+    });
+    await delay(300);
+    const gatedDownloadCount = yifyClient.downloadSubtitle.mock.calls.length;
+    openGate();
+    await listSync;
+
+    expect(gatedDownloadCount).toBe(0);
+    expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
     expect(await SubtitleSyncMap.count()).toBe(1);
   });
 

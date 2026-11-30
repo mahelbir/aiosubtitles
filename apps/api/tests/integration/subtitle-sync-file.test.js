@@ -460,6 +460,46 @@ describe('a sync file without a timing map', () => {
     );
   });
 
+  it('serves a held viewer of a stored pair while list jobs of other pairs wait on slow downloads', async () => {
+    const [pair, ...listPairs] = await Promise.all([
+      createSyncPair(),
+      ...Array.from({length: config.subtitleSyncConcurrency + 1}, () =>
+        createSyncPair({isReferenceStored: false}),
+      ),
+    ]);
+    let openDownloads;
+    const downloadGate = new Promise(resolve => {
+      openDownloads = resolve;
+    });
+    yifyClient.downloadSubtitle.mockImplementation(async () => {
+      await downloadGate;
+      return toDownload(REFERENCE_SRT);
+    });
+    const listUserConfigs = await Promise.all(
+      listPairs.map(listPair => userConfigCache.get(listPair.userConfig.id)),
+    );
+    const listSyncs = listPairs.map((listPair, pairIndex) =>
+      scheduleSubtitleSync({
+        candidateSubtitleId: listPair.candidateSubtitle.id,
+        referenceSubtitleId: listPair.referenceSubtitle.id,
+        userConfig: listUserConfigs[pairIndex],
+        isViewerWaiting: false,
+        videoContext: {videoId: MOVIE_ID},
+        subtitleSourceRegistry,
+      }),
+    );
+
+    const response = await requestSyncFile(pair);
+    openDownloads();
+    await Promise.all(listSyncs);
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    expect(response.headers['cache-control']).toBe(SYNCED_CACHE_CONTROL);
+    expect((await readStoredSyncMap(pair)).syncVerdict).toBe(
+      SubtitleSyncVerdict.SYNCED,
+    );
+  });
+
   it('keeps each held request to its own deadline while they share one job', async () => {
     const pair = await createSyncPair({isReferenceStored: false});
     const lateStartMs = config.subtitleSyncHoldDeadline - 200;
