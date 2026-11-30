@@ -478,6 +478,13 @@ describe('orderSubtitleRows with subtitle note placements', () => {
 
 describe('orderSubtitleRows with sync slots', () => {
   const SYNC_REFERENCE = {subtitleId: 'reference-id', urlCode: 'reference'};
+  const REFERENCE_FAMILY_FIELDS = {
+    confidenceWord: ConfidenceWord.EXACT,
+    referenceComparison: {
+      isSameTimeFamily: true,
+      familyReferenceSubtitleIds: [SYNC_REFERENCE.subtitleId],
+    },
+  };
 
   const makeLanguageRows = languageCode =>
     Array.from({length: 15}, (_, rowIndex) =>
@@ -485,7 +492,7 @@ describe('orderSubtitleRows with sync slots', () => {
         urlCode: `${languageCode}-${String(rowIndex).padStart(2, '0')}`,
         languageCode,
         totalScore: 100 - rowIndex,
-        confidenceWord: rowIndex % 3 === 0 ? null : ConfidenceWord.EXACT,
+        ...(rowIndex % 3 === 0 ? {} : REFERENCE_FAMILY_FIELDS),
       }),
     );
 

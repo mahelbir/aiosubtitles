@@ -1,5 +1,5 @@
 import {take} from 'es-toolkit';
-import {ConfidenceWord} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
+import {isInReferenceFamily} from './choose-sync-reference.js';
 
 export function selectSyncSlots({
   rows,
@@ -18,10 +18,9 @@ export function selectSyncSlots({
 
 function isSyncEligible(row, reference) {
   return (
-    row.confidenceWord !== ConfidenceWord.EXACT &&
     row.urlCode !== reference.urlCode &&
     row.fileSubtitleId !== reference.subtitleId &&
-    row.isMachineTranslated !== true &&
-    row.isAccountHidden !== true
+    !isInReferenceFamily(row, reference) &&
+    row.isMachineTranslated !== true
   );
 }

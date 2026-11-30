@@ -14,7 +14,7 @@ import {
   readBackgroundQueueSizes,
 } from '../../src/lib/subtitle-background/background-queues.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
-import {readSubtitleSyncPairKeys} from '../../src/lib/subtitle-sync/read-subtitle-sync-pair-keys.js';
+import {readSubtitleSyncPairs} from '../../src/lib/subtitle-sync/read-subtitle-sync-pairs.js';
 import {
   SUBTITLE_SYNC_ENGINE_TIMEOUT_MS,
   scheduleSubtitleSync,
@@ -450,13 +450,13 @@ describe('scheduleSubtitleSync', () => {
       subtitleSource: subtitle.subtitleSource,
       siteFileId: subtitle.siteFileId,
     }));
-    const readPairKeys = () =>
-      readSubtitleSyncPairKeys({
+    const readPairs = () =>
+      readSubtitleSyncPairs({
         candidates,
         referenceSubtitleId: referenceSubtitle.id,
         videoId: episodeContext.videoId,
       });
-    const unboundPairKeys = await readPairKeys();
+    const unboundPairs = await readPairs();
 
     await scheduleSubtitleSync({
       candidateSubtitleId: packSubtitle.id,
@@ -474,13 +474,20 @@ describe('scheduleSubtitleSync', () => {
         archiveEntryPath: 'Show.S01E01.720p.WEB.srt',
       },
     });
-    expect([...unboundPairKeys]).toEqual([
+    expect([...unboundPairs]).toEqual([
       [packSubtitle.id, null],
-      [plainSubtitle.id, `${plainSubtitle.id}:${referenceSubtitle.id}`],
+      [
+        plainSubtitle.id,
+        {
+          candidateSubtitleId: plainSubtitle.id,
+          referenceSubtitleId: referenceSubtitle.id,
+        },
+      ],
     ]);
-    expect((await readPairKeys()).get(packSubtitle.id)).toBe(
-      `${innerSubtitle.id}:${referenceSubtitle.id}`,
-    );
+    expect((await readPairs()).get(packSubtitle.id)).toEqual({
+      candidateSubtitleId: innerSubtitle.id,
+      referenceSubtitleId: referenceSubtitle.id,
+    });
     expect(await readSyncMapRows()).toEqual([
       expect.objectContaining({
         candidateSubtitleId: innerSubtitle.id,

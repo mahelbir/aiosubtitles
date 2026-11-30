@@ -1,8 +1,9 @@
 import {strToU8} from 'fflate';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {StatusCodes} from 'http-status-codes';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
+import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {COMPARISON_METHOD_VERSION} from '@repo/subtitle-core/timing/compare-cue-timings.js';
 import {SubtitleFileOrigin} from '../../src/db/models/subtitle-file.js';
 import {SubtitleReferenceComparison} from '../../src/db/models/subtitle-reference-comparison.js';
@@ -37,11 +38,32 @@ const MOVIE_RELEASE = 'The.Matrix.1999.1080p.BluRay.x264-AAA';
 const EPISODE_RELEASE = 'Show.S01E03.1080p.WEB-AAA';
 const STATE_WORD_PATTERN = /^(Synced|Syncing|Unsynced) · /;
 const SYNC_URL_PATTERN =
-  /\/subtitle-sync-files\/([^/]+)\/([\da-f]{64})\/([\da-f]{64})\.srt$/;
-const FILE_URL_PATTERN = /\/subtitle-files\/[^/]+\/([\da-f]{64})\.srt$/;
+  /\/subtitle-sync-files\/([^/]+)\/([\da-f]{64})\/([\da-f]{64})\.(srt|ass)$/;
+const FILE_URL_PATTERN = /\/subtitle-files\/[^/]+\/([\da-f]{64})\.(?:srt|ass)$/;
 const DELAY_STEP_MS = 1300;
+const ENGLISH_LINES = [
+  'I have to get home early tonight',
+  'My mother must have made dinner already',
+  'We should not be late for the meeting tomorrow',
+  'Please do not forget to close the door',
+  'The weather looks quite cold today',
+  'The children are playing in the garden',
+  'I left the book on top of the table',
+  'I have never seen this road before',
+  'The phone battery is almost empty',
+  'Would you like to have a coffee with me',
+  'The city lights can be seen from far away',
+  'Do not say you are cold, put on your coat',
+];
 
 const REFERENCE_CUES = buildDialogueTrack();
+
+const ENGLISH_REFERENCE_SRT = toTrackSrt(
+  REFERENCE_CUES.map((cue, cueIndex) => ({
+    ...cue,
+    text: `${ENGLISH_LINES[cueIndex % ENGLISH_LINES.length]} ${cueIndex + 1}.`,
+  })),
+);
 
 const thesubtitledbClient = createFixtureSubtitleSourceClient({
   subtitleSource: SubtitleSource.THESUBTITLEDB,
@@ -69,6 +91,10 @@ beforeEach(() => {
         new SourceUnavailableError({subtitleSource: client.subtitleSource}),
       );
   }
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 let fileDelayIndex = 0;
@@ -107,7 +133,7 @@ async function storeSubtitles(videoId, hitSpecs) {
           fileBytes: strToU8(fileText),
           fileNameHint: 'subtitle.srt',
           fileOrigin: SubtitleFileOrigin.DIRECT,
-          expectedLanguageCode: 'tur',
+          expectedLanguageCode: hit.languageCode,
           fallbackFrameRate: null,
         });
       }
@@ -239,10 +265,18 @@ describe('the sync slots of the subtitle list', () => {
       })),
     );
     expect(listSyncRows(subtitles.slice(3))).toEqual([]);
-    expect(listOriginalUrlCodes(subtitles.slice(3)).toSorted()).toEqual(
-      [reference, ...corroborators, ...eligibles]
-        .map(({urlCode}) => urlCode)
-        .toSorted(),
+    const originalUrlCodes = listOriginalUrlCodes(subtitles.slice(3));
+    expect(originalUrlCodes.slice(0, 7).toSorted()).toEqual(
+      [reference, ...corroborators].map(({urlCode}) => urlCode).toSorted(),
+    );
+    expect(originalUrlCodes.slice(7)).toEqual(
+      eligibles.map(({urlCode}) => urlCode),
+    );
+    const plainSubtitles = await getSubtitleList({
+      userConfig: await createListUserConfig({isSubtitleSyncEnabled: false}),
+    });
+    expect(originalUrlCodes).toEqual(
+      listOriginalUrlCodes(plainSubtitles).slice(0, 12),
     );
     for (const slotRow of subtitles.slice(0, 3)) {
       expect(readStateWord(slotRow)).toBe('Syncing');
@@ -316,7 +350,7 @@ describe('the sync slots of the subtitle list', () => {
     );
   });
 
-  it('gives Exact, reference, machine translated and undownloadable rows no slot', async () => {
+  it('gives the reference, its family and machine translated rows no slot, and lists no account-only row at all', async () => {
     const userConfig = await createListUserConfig();
     const {reference, corroborators, rest} = await storeSyncVideo({
       eligibleCount: 0,
@@ -343,6 +377,119 @@ describe('the sync slots of the subtitle list', () => {
     );
     expect(subtitles.map(({url}) => url).join('\n')).not.toContain(
       rest[1].urlCode,
+    );
+  });
+
+  it('gives a slot to the rows of a hash match family the chosen reference disagrees with', async () => {
+    const userConfig = await createListUserConfig();
+    const [reference, otherHashMatch, otherFamily, ...corroborators] =
+      await storeSubtitles(MOVIE_ID, [
+        {
+          hit: makeHit({hashMatchVideoHashes: [VIDEO_HASH]}),
+          fileText: toTrackSrt(REFERENCE_CUES),
+        },
+        {hit: makeHit({hashMatchVideoHashes: [VIDEO_HASH]})},
+        {hit: makeHit({siteDownloadCount: 10})},
+        {hit: makeHit()},
+        {hit: makeHit()},
+      ]);
+    await Promise.all([
+      compareWithReference(corroborators, reference, true),
+      compareWithReference(corroborators, otherHashMatch, false),
+      compareWithReference([otherHashMatch, otherFamily], reference, false),
+      compareWithReference([otherFamily], otherHashMatch, true),
+    ]);
+
+    const subtitles = await getSubtitleList({userConfig});
+
+    const otherFamilyRow = subtitles.find(({url}) =>
+      url.endsWith(`/subtitle-files/${MOVIE_ID}/${otherFamily.urlCode}.srt`),
+    );
+    expect(otherFamilyRow.label).toMatch(/^Exact · /);
+    expect(
+      listSyncRows(subtitles)
+        .map(({urlCode}) => urlCode)
+        .toSorted(),
+    ).toEqual([otherHashMatch.urlCode, otherFamily.urlCode].toSorted());
+    expect(
+      new Set(
+        listSyncRows(subtitles).map(({referenceUrlCode}) => referenceUrlCode),
+      ),
+    ).toEqual(new Set([reference.urlCode]));
+  });
+
+  it('times the slots against a reference in a language the user does not list', async () => {
+    const userConfig = await createListUserConfig({languageCodes: ['tur']});
+    const [reference, corroborator, candidate] = await storeSubtitles(
+      MOVIE_ID,
+      [
+        {
+          hit: makeHit({
+            languageCode: 'eng',
+            hashMatchVideoHashes: [VIDEO_HASH],
+          }),
+          fileText: ENGLISH_REFERENCE_SRT,
+        },
+        {hit: makeHit()},
+        {hit: makeHit()},
+      ],
+    );
+    await Promise.all([
+      compareWithReference([corroborator], reference, true),
+      compareWithReference([candidate], reference, false),
+    ]);
+
+    const subtitles = await getSubtitleList({userConfig});
+
+    expect(listSyncRows(subtitles)).toEqual([
+      {
+        videoId: MOVIE_ID,
+        urlCode: candidate.urlCode,
+        referenceUrlCode: reference.urlCode,
+      },
+    ]);
+    expect(subtitles.map(({lang}) => lang)).toEqual(['tur', 'tur', 'tur']);
+    expect(listOriginalUrlCodes(subtitles)).not.toContain(reference.urlCode);
+  });
+
+  it('links an ASS slot to an ASS sync file while the user keeps ASS styling', async () => {
+    const userConfig = await createListUserConfig({shouldKeepAssStyling: true});
+    const {reference, eligibles} = await storeSyncVideo({
+      eligibleCount: 1,
+      machineTranslatedCount: 0,
+    });
+    await Subtitle.update(
+      {fileExtension: SubtitleFileExtension.ASS},
+      {where: {id: eligibles[0].id}},
+    );
+
+    const [slotRow] = await getSubtitleList({userConfig});
+
+    expect(slotRow.url).toBe(
+      `${getTestAppBaseUrl()}/addon/${userConfig.id}/subtitle-sync-files/${MOVIE_ID}/${eligibles[0].urlCode}/${reference.urlCode}.ass`,
+    );
+  });
+
+  it('shows every slot as Syncing and schedules each when its state cannot be read', async () => {
+    const userConfig = await createListUserConfig();
+    const {reference, eligibles} = await storeSyncVideo({eligibleCount: 2});
+    await createSubtitleSyncMap(eligibles[0], reference);
+    const withScope = SubtitleSyncMap.withScope.bind(SubtitleSyncMap);
+    vi.spyOn(SubtitleSyncMap, 'withScope')
+      .mockImplementationOnce(() => {
+        throw new Error('Sync maps are unreachable.');
+      })
+      .mockImplementation(withScope);
+
+    const subtitles = await getSubtitleList({userConfig});
+    await waitForSyncMaps(2);
+
+    expect(subtitles.slice(0, 2).map(readStateWord)).toEqual([
+      'Syncing',
+      'Syncing',
+    ]);
+    expect(listSyncRows(subtitles).map(({urlCode}) => urlCode)).toEqual(
+      eligibles.map(({urlCode}) => urlCode),
     );
   });
 
@@ -523,7 +670,7 @@ describe('the sync reference of the subtitle list', () => {
     expect(await readReferenceUrlCode()).toBe(references[1].urlCode);
   });
 
-  it('picks the hash match with the most dialogue cues among equally corroborated ones', async () => {
+  it('picks the hash match with the most stored cues among equally corroborated ones', async () => {
     const {references} = await storeReferences([
       {
         corroboratorCount: 1,

@@ -9,11 +9,6 @@ export function toSubtitleSyncPairKey({
   return `${candidateSubtitleId}:${referenceSubtitleId}`;
 }
 
-export function fromSubtitleSyncPairKey(pairKey) {
-  const [candidateSubtitleId, referenceSubtitleId] = pairKey.split(':');
-  return {candidateSubtitleId, referenceSubtitleId};
-}
-
 export async function readSubtitleSyncMaps(pairs) {
   const syncMaps = new Map();
   if (pairs.length === 0) {

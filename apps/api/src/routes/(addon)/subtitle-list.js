@@ -24,10 +24,10 @@ import {
 import {recordSubtitleFileUse} from '../../lib/subtitle-store/subtitle-file-use.js';
 import {chooseSyncReference} from '../../lib/subtitle-sync/choose-sync-reference.js';
 import {
-  fromSubtitleSyncPairKey,
   readSubtitleSyncMaps,
+  toSubtitleSyncPairKey,
 } from '../../lib/subtitle-sync/read-subtitle-sync-maps.js';
-import {readSubtitleSyncPairKeys} from '../../lib/subtitle-sync/read-subtitle-sync-pair-keys.js';
+import {readSubtitleSyncPairs} from '../../lib/subtitle-sync/read-subtitle-sync-pairs.js';
 import {scheduleSubtitleSync} from '../../lib/subtitle-sync/run-subtitle-sync.js';
 import {
   SubtitleSyncState,
@@ -188,26 +188,16 @@ export default async function (fastify, opts) {
         void recordSubtitleFileUse(
           compact(videoCandidates.map(({fileSubtitleId}) => fileSubtitleId)),
         );
-        const [candidates, syncReference] = await Promise.all([
-          collectVideoCandidates({
-            cachedUserConfig,
-            videoContext,
-            candidates: videoCandidates,
-            subtitleSourceRegistry,
-          }),
+        const candidates = await collectVideoCandidates({
+          cachedUserConfig,
+          videoContext,
+          candidates: videoCandidates,
+          subtitleSourceRegistry,
+        });
+        const syncReference =
           cachedUserConfig.isSubtitleSyncEnabled && videoContext.videoHash
-            ? chooseSyncReference({
-                candidates: videoCandidates,
-                videoContext,
-              }).catch(error => {
-                request.log.warn(
-                  {errorName: error?.name},
-                  'The sync reference could not be read, so the list has no sync rows.',
-                );
-                return null;
-              })
-            : null,
-        ]);
+            ? chooseSyncReference({candidates: videoCandidates, videoContext})
+            : null;
         const {rankedRows, hiddenSubtitleCount} = rankVideoCandidates({
           candidates,
           videoContext,
@@ -333,19 +323,20 @@ async function readCredentialsBySource({cachedUserConfig, clients}) {
 }
 
 async function readSyncSlotStates({syncSlotRows, syncReference, videoId}) {
-  const pairKeys = await readSubtitleSyncPairKeys({
+  const syncPairs = await readSubtitleSyncPairs({
     candidates: syncSlotRows,
     referenceSubtitleId: syncReference.subtitleId,
     videoId,
   });
-  const syncMaps = await readSubtitleSyncMaps(
-    compact([...pairKeys.values()]).map(fromSubtitleSyncPairKey),
-  );
+  const syncMaps = await readSubtitleSyncMaps(compact([...syncPairs.values()]));
   return new Map(
-    syncSlotRows.map(({subtitleId, urlCode}) => [
-      urlCode,
-      toSyncState(syncMaps.get(pairKeys.get(subtitleId))),
-    ]),
+    syncSlotRows.map(({subtitleId, urlCode}) => {
+      const syncPair = syncPairs.get(subtitleId);
+      return [
+        urlCode,
+        toSyncState(syncPair && syncMaps.get(toSubtitleSyncPairKey(syncPair))),
+      ];
+    }),
   );
 }
 

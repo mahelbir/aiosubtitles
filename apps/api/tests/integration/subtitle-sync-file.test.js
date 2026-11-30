@@ -10,7 +10,10 @@ import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {TimingMapKind} from '@repo/shared/constants/timing-map.js';
 import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {parseSubtitleText} from '@repo/subtitle-core/file-format/parse-subtitle.js';
-import {renderSrtText} from '@repo/subtitle-core/file-format/render-subtitle.js';
+import {
+  renderSrtText,
+  renderSubtitleFile,
+} from '@repo/subtitle-core/file-format/render-subtitle.js';
 import {
   applyTimingMap,
   applyTimingMapToAssText,
@@ -514,6 +517,46 @@ describe('a sync file for a season pack', () => {
     });
     expect(await SubtitleSyncMap.count()).toBe(1);
   });
+
+  it.each([
+    [SubtitleFileExtension.ASS, SubtitleFileExtension.SRT, SRT_CONTENT_TYPE],
+    [SubtitleFileExtension.SRT, SubtitleFileExtension.ASS, ASS_CONTENT_TYPE],
+  ])(
+    'serves an unbound pack whose %s entry is named by a %s url in the named format',
+    async (entryExtension, fileExtension, contentType) => {
+      const pair = await createPackPair();
+      const entryText = renderSubtitleFile({
+        parsedSubtitle: parseTrack(CANDIDATE_SRT),
+        fileExtension: entryExtension,
+      });
+      yifyClient.downloadSubtitle.mockResolvedValue({
+        fileBytes: zipSync({
+          [`Show.S01E01.720p.WEB.${entryExtension}`]: strToU8(entryText),
+        }),
+        fileNameHint: 'Show.S01.zip',
+        extractedEntryPath: null,
+      });
+
+      const response = await requestAddonPath(
+        toSyncFilePath({
+          userConfigId: pair.userConfig.id,
+          videoId: `${SERIES_ID}:1:1`,
+          urlCode: pair.candidateSubtitle.urlCode,
+          referenceUrlCode: pair.referenceSubtitle.urlCode,
+          fileExtension,
+        }),
+      );
+
+      expect(response.statusCode).toBe(StatusCodes.OK);
+      expect(response.headers['content-type']).toBe(contentType);
+      expect(
+        parseSubtitleText({
+          text: response.body,
+          fileNameHint: `subtitle.${fileExtension}`,
+        }).cues.length,
+      ).toBe(REFERENCE_CUES.length);
+    },
+  );
 
   it('answers 404 for an episode the pack does not hold', async () => {
     const pair = await createPackPair();
