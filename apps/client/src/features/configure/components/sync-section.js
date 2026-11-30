@@ -45,7 +45,7 @@ function AutomaticSyncCard() {
           >
             <NumberInput
               label="Synced subtitles per language"
-              help="Synced subtitles count toward the subtitles per language. Downloads for sync spend a source’s quota only while its Improve the list switch is on."
+              help="Synced subtitles count toward the subtitles per language. Background downloads for sync spend a source’s quota only while its Improve the list switch is on."
               min={SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN}
               max={clamp(
                 subtitleLanguageLimit ?? SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX,
