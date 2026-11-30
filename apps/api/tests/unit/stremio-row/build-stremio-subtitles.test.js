@@ -88,7 +88,7 @@ describe('buildStremioSubtitles', () => {
         id: `${OPENSUBTITLES_NAME} · ${CLOSEST_RELEASE_NAME} · 3fa9c2d1`,
         url: toFileUrl(SubtitleFileExtension.ASS),
         lang: 'tur',
-        label: `$ · ${ConfidenceWord.label(ConfidenceWord.EXACT)} · ${OPENSUBTITLES_NAME} · HI · ${CLOSEST_RELEASE_NAME}`,
+        label: `$ · ${ConfidenceWord.label(ConfidenceWord.EXACT)} · HI · ${OPENSUBTITLES_NAME} · ${CLOSEST_RELEASE_NAME}`,
         subtitleFileName: CLOSEST_RELEASE_NAME,
       },
     ]);
@@ -243,7 +243,7 @@ describe('buildStremioSubtitles with sync slots', () => {
         id: `${stateWord} · ${OPENSUBTITLES_NAME} · ${OWN_RELEASE_NAME} · 3fa9c2d1`,
         url: `${BASE_URL}/addon/${USER_CONFIG_ID}/subtitle-sync-files/${VIDEO_ID}/${URL_CODE}/${SYNC_REFERENCE.urlCode}.ass`,
         lang: 'eng',
-        label: `${stateWord} · $ · ${OPENSUBTITLES_NAME} · ${CLOSEST_RELEASE_NAME}`,
+        label: `$ · ${stateWord} · ${OPENSUBTITLES_NAME} · ${CLOSEST_RELEASE_NAME}`,
         subtitleFileName: CLOSEST_RELEASE_NAME,
       });
       expect(originalRow).toEqual({
@@ -259,7 +259,7 @@ describe('buildStremioSubtitles with sync slots', () => {
   it('shows a slot with no known state as Syncing', () => {
     const [slotRow] = buildWithStates(makeSlotPair());
 
-    expect(slotRow.label).toMatch(/^Syncing · /);
+    expect(slotRow.label).toMatch(/^\$ · Syncing · /);
     expect(slotRow.id).toMatch(/^Syncing · /);
   });
 });

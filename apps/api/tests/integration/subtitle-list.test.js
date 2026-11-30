@@ -1132,7 +1132,7 @@ describe('the subtitle list options', () => {
       toUrlCode(hearingImpairedHit),
     ]);
     expect(subtitles[1].label).toBe(
-      `Exact · TheSubtitleDB · HI · ${MOVIE_RELEASE}`,
+      `Exact · HI · TheSubtitleDB · ${MOVIE_RELEASE}`,
     );
   });
 

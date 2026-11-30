@@ -18,11 +18,11 @@ describe('buildSubtitleLabel', () => {
         noteFlags: {isHearingImpaired: true, isQuotaCostly: true},
         releaseName: RELEASE_NAME,
       }),
-    ).toBe(`$ · ${EXACT_WORD} · ${OPENSUBTITLES_NAME} · HI · ${RELEASE_NAME}`);
+    ).toBe(`$ · ${EXACT_WORD} · HI · ${OPENSUBTITLES_NAME} · ${RELEASE_NAME}`);
   });
 
   it.each(SubtitleSyncState.values)(
-    'leads a sync row with its %s state word before the $ part',
+    'puts the %s state word of a sync row after the $ part',
     syncState => {
       expect(
         buildSubtitleLabel({
@@ -33,7 +33,7 @@ describe('buildSubtitleLabel', () => {
           releaseName: RELEASE_NAME,
         }),
       ).toBe(
-        `${SubtitleSyncState.label(syncState)} · $ · ${OPENSUBTITLES_NAME} · HI · ${RELEASE_NAME}`,
+        `$ · ${SubtitleSyncState.label(syncState)} · HI · ${OPENSUBTITLES_NAME} · ${RELEASE_NAME}`,
       );
     },
   );
@@ -63,7 +63,7 @@ describe('buildSubtitleLabel', () => {
         releaseName: RELEASE_NAME,
       }),
     ).toBe(
-      `$ · ${CLOSE_WORD} · ${OPENSUBTITLES_NAME} · HI · Forced · MT · ${RELEASE_NAME}`,
+      `$ · ${CLOSE_WORD} · HI · Forced · MT · ${OPENSUBTITLES_NAME} · ${RELEASE_NAME}`,
     );
   });
 
@@ -92,7 +92,7 @@ describe('buildSubtitleLabel', () => {
           noteFlags: {isHearingImpaired: true},
           releaseName,
         }),
-      ).toBe(`${EXACT_WORD} · ${OPENSUBTITLES_NAME} · HI`);
+      ).toBe(`${EXACT_WORD} · HI · ${OPENSUBTITLES_NAME}`);
     }
   });
 });

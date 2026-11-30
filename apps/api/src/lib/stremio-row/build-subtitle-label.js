@@ -27,13 +27,13 @@ export const buildSubtitleLabel = ({
   releaseName,
 }) =>
   [
-    readSyncStateWord(syncState),
     noteFlags.isQuotaCostly ? QUOTA_COSTLY_MARK : null,
+    readSyncStateWord(syncState),
     confidenceWord === null ? null : ConfidenceWord.label(confidenceWord),
-    subtitleSourceName,
     ...subtitleNoteList
       .filter(({noteFlagName}) => noteFlags[noteFlagName])
       .map(({rowLabel}) => rowLabel),
+    subtitleSourceName,
     getPresentReleaseName(releaseName),
   ]
     .filter(labelPart => labelPart !== null)
