@@ -1,12 +1,10 @@
 import {performance} from 'node:perf_hooks';
-import {
-  checkSyncFit,
-  SUBTITLE_SYNC_FIT_THRESHOLDS,
-} from '@repo/subtitle-core/sync/check-sync-fit.js';
+import {checkSyncFit} from '@repo/subtitle-core/sync/check-sync-fit.js';
 import {
   applyTimingMap,
   IDENTITY_TIMING_MAP,
 } from '@repo/subtitle-core/sync/timing-map.js';
+import {SUBLOCK_SYNC_FIT_THRESHOLDS} from '../constants/sublock-sync-fit-thresholds.js';
 import {scoreRetimedCues, summarizeLineErrors} from './score-retimed.js';
 
 export const SYNC_JOB_TIMEOUT_MS = 60_000;
@@ -73,7 +71,7 @@ export const runSyncJob = async ({engine, video, jobCandidate, reference}) => {
   };
   return {
     ...syncJob,
-    isSynced: judgeSyncJob({syncJob, thresholds: SUBTITLE_SYNC_FIT_THRESHOLDS}),
+    isSynced: judgeSyncJob({syncJob, thresholds: SUBLOCK_SYNC_FIT_THRESHOLDS}),
   };
 };
 

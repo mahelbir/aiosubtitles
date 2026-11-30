@@ -9,7 +9,7 @@ const REFERENCE_CUES = Array.from({length: 60}, (_, cueIndex) => ({
 }));
 
 describe('alignSubtitleSync', () => {
-  it('answers a timing map and the fit facts for a shifted copy', async () => {
+  it('syncs a cleanly shifted copy through the own-split engine under the shipped thresholds', async () => {
     const syncResult = await alignSubtitleSync({
       candidateCues: REFERENCE_CUES.map(cue => ({
         ...cue,
@@ -22,10 +22,14 @@ describe('alignSubtitleSync', () => {
 
     expect(syncResult).toEqual({
       isEngineFailed: false,
-      timingMap: expect.objectContaining({kind: TimingMapKind.SHIFT}),
-      isSynced: expect.any(Boolean),
-      coverage: expect.any(Number),
-      residualP90Ms: expect.anything(),
+      timingMap: {
+        kind: TimingMapKind.SHIFT,
+        rate: 1,
+        pieces: [{startMs: 0, shiftMs: -1500}],
+      },
+      isSynced: true,
+      coverage: 1,
+      residualP90Ms: 0,
     });
   });
 

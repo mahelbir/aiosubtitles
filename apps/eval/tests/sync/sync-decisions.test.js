@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-fit.js';
+import {SUBLOCK_SYNC_FIT_THRESHOLDS} from '../../src/constants/sublock-sync-fit-thresholds.js';
 import {
   isTierShipped,
   pickAcceptedThresholdSet,
@@ -67,6 +68,34 @@ describe('pickSyncEngine', () => {
   });
 });
 
+describe('SUBLOCK_SYNC_FIT_THRESHOLDS', () => {
+  it('holds the SubLock threshold set', () => {
+    expect(SUBLOCK_SYNC_FIT_THRESHOLDS).toStrictEqual({
+      dialogueLength: {lineCount: 20, durationMs: 60_000},
+      activityFinal: 0.78,
+      peakMargin: 0.02,
+      coverage: 0.84,
+      meanGroupCost: 2.35,
+      slices: {
+        sliceCount: 6,
+        coverage: 0.72,
+        cost: 1.35,
+        medianResidualMs: 750,
+      },
+      residualP90Ms: 500,
+    });
+  });
+
+  it('shares no nested object with the shipped set', () => {
+    expect(SUBLOCK_SYNC_FIT_THRESHOLDS.slices).not.toBe(
+      SUBTITLE_SYNC_FIT_THRESHOLDS.slices,
+    );
+    expect(SUBLOCK_SYNC_FIT_THRESHOLDS.dialogueLength).not.toBe(
+      SUBTITLE_SYNC_FIT_THRESHOLDS.dialogueLength,
+    );
+  });
+});
+
 describe('SYNC_FIT_THRESHOLD_GRID', () => {
   it('holds 27 sets around SubLock set, SubLock set among them', () => {
     expect(SYNC_FIT_THRESHOLD_GRID).toHaveLength(27);
@@ -74,7 +103,7 @@ describe('SYNC_FIT_THRESHOLD_GRID', () => {
       ({changedFieldCount}) => changedFieldCount === 0,
     );
     expect(sublockSets).toHaveLength(1);
-    expect(sublockSets[0].thresholds).toEqual(SUBTITLE_SYNC_FIT_THRESHOLDS);
+    expect(sublockSets[0].thresholds).toEqual(SUBLOCK_SYNC_FIT_THRESHOLDS);
   });
 
   it('changes only coverage, mean group cost and residual p90', () => {
@@ -85,7 +114,7 @@ describe('SYNC_FIT_THRESHOLD_GRID', () => {
         meanGroupCost: 0,
         residualP90Ms: 0,
       }).toEqual({
-        ...SUBTITLE_SYNC_FIT_THRESHOLDS,
+        ...SUBLOCK_SYNC_FIT_THRESHOLDS,
         coverage: 0,
         meanGroupCost: 0,
         residualP90Ms: 0,
@@ -106,7 +135,7 @@ describe('pickAcceptedThresholdSet', () => {
     jobCount: 100,
     syncedCount: 50,
     confidentWrongCount: 0,
-    thresholds: {...SUBTITLE_SYNC_FIT_THRESHOLDS, ...thresholdFields},
+    thresholds: {...SUBLOCK_SYNC_FIT_THRESHOLDS, ...thresholdFields},
     ...fields,
   });
 

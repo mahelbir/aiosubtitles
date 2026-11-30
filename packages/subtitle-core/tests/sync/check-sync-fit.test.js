@@ -6,6 +6,16 @@ import {
 } from '../../src/sync/check-sync-fit.js';
 import {cuesOf, delayed, dialogueTrackOf} from '../helpers/sync-cues.js';
 
+const FIT_THRESHOLDS = {
+  dialogueLength: {lineCount: 20, durationMs: 60_000},
+  activityFinal: 0.78,
+  peakMargin: 0.02,
+  coverage: 0.88,
+  meanGroupCost: 2.0,
+  slices: {sliceCount: 6, coverage: 0.72, cost: 1.35, medianResidualMs: 750},
+  residualP90Ms: 500,
+};
+
 const referenceCues = dialogueTrackOf({seed: 7, cueCount: 400});
 
 const checkAgainstReference = correctedCues =>
@@ -13,8 +23,27 @@ const checkAgainstReference = correctedCues =>
     correctedCues,
     referenceCues,
     hasReferenceText: true,
-    thresholds: SUBTITLE_SYNC_FIT_THRESHOLDS,
+    thresholds: FIT_THRESHOLDS,
   });
+
+describe('SUBTITLE_SYNC_FIT_THRESHOLDS', () => {
+  it('holds the strictest SubLock-derived set of the tied grid sets', () => {
+    expect(SUBTITLE_SYNC_FIT_THRESHOLDS).toStrictEqual({
+      dialogueLength: {lineCount: 20, durationMs: 60_000},
+      activityFinal: 0.78,
+      peakMargin: 0.02,
+      coverage: 0.88,
+      meanGroupCost: 2.0,
+      slices: {
+        sliceCount: 6,
+        coverage: 0.72,
+        cost: 1.35,
+        medianResidualMs: 750,
+      },
+      residualP90Ms: 500,
+    });
+  });
+});
 
 describe('checkSyncFit', () => {
   it('passes a copy of the reference', () => {
@@ -68,7 +97,7 @@ describe('checkSyncFit', () => {
       correctedCues: periodicCues,
       referenceCues: periodicCues,
       hasReferenceText: true,
-      thresholds: SUBTITLE_SYNC_FIT_THRESHOLDS,
+      thresholds: FIT_THRESHOLDS,
     });
     expect(syncFit.isSynced).toBe(false);
     expect(syncFit.failedGates).toEqual([SubtitleSyncFitGate.PEAK_MARGIN]);
@@ -85,7 +114,7 @@ describe('checkSyncFit', () => {
       correctedCues: shortCues,
       referenceCues: shortCues,
       hasReferenceText: true,
-      thresholds: SUBTITLE_SYNC_FIT_THRESHOLDS,
+      thresholds: FIT_THRESHOLDS,
     });
     expect(syncFit.isSynced).toBe(false);
     expect(syncFit.failedGates).toEqual([SubtitleSyncFitGate.DIALOGUE_LENGTH]);
@@ -96,7 +125,7 @@ describe('checkSyncFit', () => {
       correctedCues: referenceCues,
       referenceCues: referenceCues.map(cue => ({...cue, text: ''})),
       hasReferenceText: false,
-      thresholds: SUBTITLE_SYNC_FIT_THRESHOLDS,
+      thresholds: FIT_THRESHOLDS,
     });
     expect(syncFit.isSynced).toBe(true);
   });

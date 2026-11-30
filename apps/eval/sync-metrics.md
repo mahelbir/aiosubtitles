@@ -56,7 +56,7 @@ report and stops with that message, so a broken engine is never scored as unchan
 failed is reported as not scored, with its first message, and does not ship (§6).
 
 The verdict of a job is `checkSyncFit` on the re-timed cues against the job's reference, with the threshold set under
-test. The bake-off uses `SUBTITLE_SYNC_FIT_THRESHOLDS` (SubLock's set).
+test. The bake-off uses `SUBLOCK_SYNC_FIT_THRESHOLDS` (SubLock's set).
 
 ## 2. Per-line error
 
@@ -134,7 +134,7 @@ on how many jobs it is defined.
 
 - Jobs: every job candidate of any class, in both reference modes (§1.2), one run, with the engine named by
   `--engine`.
-- Threshold sets: SubLock's set (`SUBTITLE_SYNC_FIT_THRESHOLDS`) and the grid below. Each grid set changes only the
+- Threshold sets: SubLock's set (`SUBLOCK_SYNC_FIT_THRESHOLDS`) and the grid below. Each grid set changes only the
   three listed fields of SubLock's set; every other field keeps SubLock's value. The grid holds 27 sets, SubLock's set
   among them.
 
