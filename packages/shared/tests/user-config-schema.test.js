@@ -426,6 +426,16 @@ describe('subtitle sync', () => {
     }
   });
 
+  it('stays silent on the limits while the sync switch itself is invalid', () => {
+    expect(
+      getIssuePaths(syncLimitCheckSchema, {
+        isSubtitleSyncEnabled: 'yes',
+        subtitleSyncLanguageLimit: 4,
+        subtitleLanguageLimit: 3,
+      }),
+    ).toEqual([['isSubtitleSyncEnabled']]);
+  });
+
   it('refuses a default sync limit above a lower per-language limit', () => {
     expect(
       getIssuePaths(

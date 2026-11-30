@@ -154,7 +154,11 @@ export const subtitleSyncLanguageLimitField = z
 
 export function getSubtitleSyncLanguageLimitCheck() {
   return getCrossFieldCheck(
-    ['subtitleSyncLanguageLimit', 'subtitleLanguageLimit'],
+    [
+      'isSubtitleSyncEnabled',
+      'subtitleSyncLanguageLimit',
+      'subtitleLanguageLimit',
+    ],
     ({
       isSubtitleSyncEnabled,
       subtitleSyncLanguageLimit,
