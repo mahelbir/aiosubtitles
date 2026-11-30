@@ -1,4 +1,4 @@
-import {delay, isNil, partition, sumBy} from 'es-toolkit';
+import {isNil, partition, sumBy} from 'es-toolkit';
 import {CredentialStatus} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {
@@ -7,6 +7,7 @@ import {
 } from '@repo/shared/lib/list-improvement-switch.js';
 import {config} from '../../config/index.js';
 import {createLogger} from '../logger.js';
+import {waitOutShortBudgetRefusals} from '../subtitle-search/subtitle-source-budget.js';
 import {userConfigCache} from '../user-config-cache.js';
 import {
   hasFreeDownloadPath,
@@ -19,10 +20,6 @@ import {
   limitPerLanguage,
   orderByNameScore,
 } from './background-downloads.js';
-
-const SHORT_BUDGET_WINDOW_MAX_MS = 10000;
-
-const SHORT_WINDOW_ATTEMPT_MAX = 3;
 
 const STOPPED_DOWNLOAD = Object.freeze({isStored: false, isStopped: true});
 
@@ -193,33 +190,14 @@ function hasStoredFile({fileFacts}) {
 }
 
 async function downloadWithinWindows({signal, ...downloadOptions}) {
-  for (
-    let attemptNumber = 1;
-    attemptNumber <= SHORT_WINDOW_ATTEMPT_MAX;
-    attemptNumber += 1
-  ) {
-    if (signal?.aborted) {
-      return STOPPED_DOWNLOAD;
-    }
-    const subtitleDownload = await downloadCandidate(downloadOptions);
-    if (!subtitleDownload.isBudgetRefused) {
-      return {isStored: isDownloadStored(subtitleDownload), isStopped: false};
-    }
-    if (
-      subtitleDownload.refusedWindowMs > SHORT_BUDGET_WINDOW_MAX_MS ||
-      attemptNumber === SHORT_WINDOW_ATTEMPT_MAX
-    ) {
-      return STOPPED_DOWNLOAD;
-    }
-    try {
-      await delay(Math.max(0, subtitleDownload.retryAtMs - Date.now()), {
-        signal,
-      });
-    } catch {
-      return STOPPED_DOWNLOAD;
-    }
+  const subtitleDownload = await waitOutShortBudgetRefusals(
+    () => downloadCandidate(downloadOptions),
+    {signal},
+  );
+  if (!subtitleDownload || subtitleDownload.isBudgetRefused) {
+    return STOPPED_DOWNLOAD;
   }
-  return STOPPED_DOWNLOAD;
+  return {isStored: isDownloadStored(subtitleDownload), isStopped: false};
 }
 
 async function readQuotaChecks(client, credentials) {

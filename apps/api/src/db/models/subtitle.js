@@ -33,6 +33,7 @@ export class Subtitle extends BaseModel {
     'siteFileUrl',
     'isSitePack',
     'isQuotaCostly',
+    'sitePartFileIds',
   ];
   static candidateAttributes = [
     ...Subtitle.downloadAttributes,
@@ -117,6 +118,11 @@ Subtitle.init(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false,
+    },
+    sitePartFileIds: {
+      type: DataTypes.ARRAY(DataTypes.TEXT),
+      allowNull: false,
+      defaultValue: [],
     },
     siteMetadataUpdatedAt: {
       type: DataTypes.DATE,

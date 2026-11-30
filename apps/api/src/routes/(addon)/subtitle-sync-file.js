@@ -15,6 +15,7 @@ import {
   readSubtitleSyncMaps,
   toSubtitleSyncPairKey,
 } from '../../lib/subtitle-sync/read-subtitle-sync-maps.js';
+import {isSyncOnly} from '../../lib/subtitle-sync/select-sync-slots.js';
 import {getSubtitleSourceRegistry} from '../_subtitle-source-registry.js';
 import {getVideoCatalog} from '../_video-catalog.js';
 import {readCachedUserConfig} from './_cached-user-config.js';
@@ -66,7 +67,12 @@ export default async function (fastify, opts) {
           where: {urlCode: referenceUrlCode},
         }),
       ]);
-      if (!subtitle || !referenceSubtitle || referenceSubtitle.isSitePack) {
+      if (
+        !subtitle ||
+        !referenceSubtitle ||
+        referenceSubtitle.isSitePack ||
+        isSyncOnly(referenceSubtitle)
+      ) {
         return sendSubtitleFailure(reply, SubtitleMessage.SUBTITLE_NOT_FOUND);
       }
       const readJobContext = once(async () => {

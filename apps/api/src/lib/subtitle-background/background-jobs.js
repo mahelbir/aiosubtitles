@@ -20,6 +20,7 @@ import {
   readDownloadCredentials,
   readUsableCredentials,
 } from '../subtitle-source-credentials.js';
+import {isSyncOnly} from '../subtitle-sync/select-sync-slots.js';
 import {userConfigCache} from '../user-config-cache.js';
 import {
   isHashMatchVerified,
@@ -59,8 +60,8 @@ export function scheduleListBackgroundWork({
   const {languageCodes, subtitleSourceSwitchStates} = cachedUserConfig;
   const isSourceOn = subtitleSource =>
     subtitleSourceSwitchStates[subtitleSource] !== false;
-  const enabledCandidates = candidates.filter(candidate =>
-    isSourceOn(candidate.subtitleSource),
+  const enabledCandidates = candidates.filter(
+    candidate => isSourceOn(candidate.subtitleSource) && !isSyncOnly(candidate),
   );
   const references = listVideoReferences({
     candidates: enabledCandidates,

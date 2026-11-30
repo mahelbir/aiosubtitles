@@ -22,6 +22,10 @@ const AUDIO_TAG_PATTERN =
 const FRAME_RATE_PATTERN =
   /(?<![\p{L}\p{N}])(\d{2,3}(?:\.\d{1,3})?)[ ._]?fps(?![\p{L}\p{N}])/iu;
 const CD_PART_PATTERN = /(?<![\p{L}\p{N}])cd[ ._-]?(\d{1,2})(?![\p{L}\p{N}])/iu;
+const CD_PART_MARK_PATTERN = new RegExp(
+  `[ ._-]?${CD_PART_PATTERN.source}`,
+  CD_PART_PATTERN.flags,
+);
 const RESOLUTION_TOKEN_PATTERN = /^(?:\d{3,4}[pi]|4k)$/u;
 const PACK_NAME_TOKEN = 'paket';
 
@@ -95,6 +99,12 @@ const readMatchedNumber = (releaseName, numberPattern) => {
   return numberMatch == null ? null : Number(numberMatch[1]);
 };
 
+export const readCdPartNumber = releaseName =>
+  readMatchedNumber(releaseName, CD_PART_PATTERN);
+
+export const dropCdPart = releaseName =>
+  releaseName.replace(CD_PART_MARK_PATTERN, '');
+
 const readResolutionHeight = resolution =>
   resolution == null ? null : Number.parseInt(resolution, 10);
 
@@ -127,7 +137,7 @@ export const parseReleaseName = (
     seasonNumbers,
     episodeNumbers,
     isSeasonPack,
-    partNumber: readMatchedNumber(releaseName, CD_PART_PATTERN),
+    partNumber: readCdPartNumber(releaseName),
     releaseGroup: parsedName.releaseGroup ?? null,
     releaseSourceFamily: readReleaseSourceFamily(parsedName.source),
     isRemux: parsedName.isRemux === true,

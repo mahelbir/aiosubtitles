@@ -285,7 +285,7 @@ describe('opensubtitlesMapping.buildSearchRequest', () => {
 });
 
 describe('opensubtitlesMapping.toSearchHits', () => {
-  it('maps a hash match, both aliases and the quota flag, and drops a CD set', async () => {
+  it('maps a hash match, both aliases and the quota flag', async () => {
     const [hit, ...rest] = await readEpisodeHits();
     expect(hit).toEqual({
       subtitleSource: SubtitleSource.OPENSUBTITLES,
@@ -314,10 +314,121 @@ describe('opensubtitlesMapping.toSearchHits', () => {
     expect(rest.some(other => other.siteFileId === '7003')).toBe(false);
   });
 
+  it('turns a CD1 + CD2 set into one hit carrying both part file ids', async () => {
+    const hits = await readEpisodeHits();
+    expect(findHit(hits, '7002+7003')).toEqual({
+      subtitleSource: SubtitleSource.OPENSUBTITLES,
+      siteFileId: '7002+7003',
+      sitePartFileIds: ['7002', '7003'],
+      languageCode: 'tur',
+      releaseNames: ['Game.of.Thrones.S01E02.DVDRip.XviD-CD'],
+      fileExtension: 'srt',
+      isSitePack: false,
+      isHearingImpaired: false,
+      isForced: false,
+      isMachineTranslated: false,
+      isUploaderTrusted: false,
+      isQuotaCostly: true,
+      siteDownloadCount: 88,
+      siteFps: 25,
+      siteFileUrl: null,
+      siteCueCount: null,
+      siteDurationMs: null,
+      hashMatchVideoHashes: [],
+      subtitleAliases: [],
+    });
+  });
+
+  it('orders the parts by their CD number and drops the CD mark from every name', async () => {
+    const cdItem = await readSubtitleItem('9300002');
+    const [firstFile, secondFile] = cdItem.attributes.files;
+    const [hit] = mapItems([
+      {
+        ...cdItem,
+        attributes: {
+          ...cdItem.attributes,
+          release: 'Game.of.Thrones.S01E02.DVDRip.CD1.XviD-CD',
+          files: [secondFile, firstFile],
+        },
+      },
+    ]);
+    expect(hit.sitePartFileIds).toEqual(['7002', '7003']);
+    expect(hit.releaseNames).toEqual(['Game.of.Thrones.S01E02.DVDRip.XviD-CD']);
+  });
+
+  it('drops a CD set whose parts name different releases', async () => {
+    const cdItem = await readSubtitleItem('9300002');
+    const [firstFile, secondFile] = cdItem.attributes.files;
+    expect(
+      mapItems([
+        {
+          ...cdItem,
+          attributes: {
+            ...cdItem.attributes,
+            files: [
+              firstFile,
+              {
+                ...secondFile,
+                file_name: 'Game.of.Thrones.S01E02.720p.HDTV-CTU.cd2.srt',
+              },
+            ],
+          },
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('drops a two-file set that is not a CD1 + CD2 pair', async () => {
+    const cdItem = await readSubtitleItem('9300002');
+    const [firstFile, secondFile] = cdItem.attributes.files;
+    const withFiles = files => ({
+      ...cdItem,
+      attributes: {...cdItem.attributes, files},
+    });
+    expect(
+      mapItems([
+        withFiles([firstFile, {...secondFile, cd_number: 1}]),
+        withFiles([firstFile, {...secondFile, cd_number: 3}]),
+        withFiles([
+          {...firstFile, file_name: 'Game.of.Thrones.S01E02.no.italic.srt'},
+          {...secondFile, file_name: 'Game.of.Thrones.S01E02.italic.srt'},
+        ]),
+        withFiles([firstFile, {...secondFile, file_id: null}]),
+        withFiles([firstFile, {...secondFile, file_name: null}]),
+        withFiles([firstFile, {...secondFile, file_id: firstFile.file_id}]),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('drops a set of three or more files', async () => {
+    const cdItem = await readSubtitleItem('9300002');
+    const [firstFile, secondFile] = cdItem.attributes.files;
+    expect(
+      mapItems([
+        {
+          ...cdItem,
+          attributes: {
+            ...cdItem.attributes,
+            files: [
+              firstFile,
+              secondFile,
+              {
+                file_id: 7010,
+                cd_number: 3,
+                file_name: 'Game.of.Thrones.S01E02.DVDRip.XviD-CD.cd3.srt',
+              },
+            ],
+          },
+        },
+      ]),
+    ).toEqual([]);
+  });
+
   it('keeps the site order and drops unmapped languages and empty file lists', async () => {
     const hits = await readEpisodeHits();
     expect(hits.map(hit => [hit.siteFileId, hit.languageCode])).toEqual([
       ['7001', 'tur'],
+      ['7002+7003', 'tur'],
       ['7004', 'pob'],
       ['7005', 'por'],
       ['7008', 'zho'],

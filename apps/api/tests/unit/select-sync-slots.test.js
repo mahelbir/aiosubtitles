@@ -1,6 +1,9 @@
 import {describe, expect, it} from 'vitest';
 import {ConfidenceWord} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
-import {selectSyncSlots} from '../../src/lib/subtitle-sync/select-sync-slots.js';
+import {
+  isSyncOnly,
+  selectSyncSlots,
+} from '../../src/lib/subtitle-sync/select-sync-slots.js';
 import {makeRankedRow} from '../helpers/stremio-row.js';
 
 const REFERENCE = {subtitleId: 'reference-id', urlCode: 'reference-code'};
@@ -87,6 +90,36 @@ describe('selectSyncSlots', () => {
     });
 
     expect(urlCodesOf(slotRows)).toEqual(['close', 'pack']);
+  });
+
+  it('gives a CD-merged row a slot even in the reference time family', () => {
+    const slotRows = selectSyncSlots({
+      rows: [
+        makeRankedRow({
+          urlCode: 'merged-family',
+          sitePartFileIds: ['7002', '7003'],
+          referenceComparison: {
+            isSameTimeFamily: true,
+            familyReferenceSubtitleIds: [REFERENCE.subtitleId],
+          },
+        }),
+        makeRankedRow({
+          urlCode: 'merged-machine',
+          sitePartFileIds: ['7004', '7005'],
+          isMachineTranslated: true,
+        }),
+      ],
+      reference: REFERENCE,
+      subtitleSyncLanguageLimit: 5,
+      subtitleLanguageLimit: 15,
+    });
+
+    expect(urlCodesOf(slotRows)).toEqual(['merged-family']);
+  });
+
+  it('reads a row with site parts as sync-only', () => {
+    expect(isSyncOnly(makeRankedRow({sitePartFileIds: ['1', '2']}))).toBe(true);
+    expect(isSyncOnly(makeRankedRow())).toBe(false);
   });
 
   it('gives a slot to an Exact row of another hash match family', () => {

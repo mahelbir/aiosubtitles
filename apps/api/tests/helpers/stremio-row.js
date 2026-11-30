@@ -6,6 +6,7 @@ export const BASE_URL = 'https://h';
 
 export const makeRankedRow = (overrides = {}) => ({
   ...makeCandidate(),
+  sitePartFileIds: [],
   totalScore: 0,
   confidenceWord: null,
   subtitleFileName: null,

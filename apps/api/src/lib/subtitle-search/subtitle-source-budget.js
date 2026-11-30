@@ -1,4 +1,4 @@
-import {clamp, partition} from 'es-toolkit';
+import {clamp, delay, partition} from 'es-toolkit';
 import {config} from '../../config/index.js';
 import {redis} from '../../redis/index.js';
 import {SubtitleSourceBudgetScope} from '../subtitle-sources/subtitle-source-contract.js';
@@ -16,6 +16,10 @@ export const DEFAULT_DOWNLOAD_BUDGET = Object.freeze({
 });
 
 const BUDGET_PREFIX = 'subtitle-source-budget:v1:';
+
+const SHORT_BUDGET_WINDOW_MAX_MS = 10000;
+
+const SHORT_BUDGET_ATTEMPT_MAX = 3;
 
 redis.defineCommand('spendSubtitleSourceBudget', {
   lua: `
@@ -130,4 +134,25 @@ export async function trySpendSubtitleSourceBudget({
     refusedRequestMax: budgetArguments[refusedIndex * 2],
     retryAtMs: (Math.floor(nowMs / windowMs) + 1) * windowMs,
   };
+}
+
+export async function waitOutShortBudgetRefusals(attemptCall, {signal} = {}) {
+  for (let attemptNumber = 1; ; attemptNumber += 1) {
+    if (signal?.aborted) {
+      return null;
+    }
+    const callAnswer = await attemptCall();
+    if (
+      !callAnswer?.isBudgetRefused ||
+      callAnswer.refusedWindowMs > SHORT_BUDGET_WINDOW_MAX_MS ||
+      attemptNumber === SHORT_BUDGET_ATTEMPT_MAX
+    ) {
+      return callAnswer;
+    }
+    try {
+      await delay(Math.max(0, callAnswer.retryAtMs - Date.now()), {signal});
+    } catch {
+      return null;
+    }
+  }
 }

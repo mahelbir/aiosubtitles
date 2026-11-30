@@ -454,7 +454,34 @@ describe('toSubtitleRowValues', () => {
       siteFileUrl: 'https://dl.subdl.test/7781.zip',
       siteCueCount: 640,
       siteDurationMs: 2580000,
+      sitePartFileIds: [],
     });
+  });
+
+  it('carries the part file ids of a multi-part hit and names it by its own site file id', () => {
+    const values = toSubtitleRowValues(
+      makeSubtitleSourceHit({
+        siteFileId: '7002+7003',
+        sitePartFileIds: ['7002', '7003'],
+      }),
+    );
+    expect(values.sitePartFileIds).toEqual(['7002', '7003']);
+    expect(values.urlCode).not.toBe(
+      toSubtitleRowValues(makeSubtitleSourceHit({siteFileId: '7002'})).urlCode,
+    );
+  });
+
+  it('keeps the part file ids of a hit and refuses an empty one', () => {
+    expect(
+      subtitleSourceHitSchema.parse(
+        makeSubtitleSourceHit({sitePartFileIds: ['7002', '7003']}),
+      ).sitePartFileIds,
+    ).toEqual(['7002', '7003']);
+    expect(
+      subtitleSourceHitSchema.safeParse(
+        makeSubtitleSourceHit({sitePartFileIds: ['7002', '']}),
+      ).success,
+    ).toBe(false);
   });
 });
 

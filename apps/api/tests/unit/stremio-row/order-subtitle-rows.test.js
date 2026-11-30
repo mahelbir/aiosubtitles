@@ -563,6 +563,44 @@ describe('orderSubtitleRows with sync slots', () => {
     );
   });
 
+  it('lists a CD-merged row only as a slot, never as an original row', () => {
+    const mergedRow = makeRankedRow({
+      urlCode: 'merged',
+      languageCode: 'tur',
+      totalScore: 200,
+      sitePartFileIds: ['7002', '7003'],
+    });
+    const orderedRows = orderWithSlots({
+      rankedRows: [mergedRow, ...makeLanguageRows('tur')],
+    });
+
+    expect(urlCodesOf(orderedRows.slice(0, 3))).toEqual([
+      'merged',
+      'tur-00',
+      'tur-03',
+    ]);
+    expect(
+      orderedRows.filter(({urlCode}) => urlCode === 'merged'),
+    ).toMatchObject([{isSyncSlot: true}]);
+    expect(orderedRows).toHaveLength(15);
+  });
+
+  it('lists no CD-merged row at all without a reference', () => {
+    const orderedRows = orderWithSlots({
+      rankedRows: [
+        makeRankedRow({
+          urlCode: 'merged',
+          languageCode: 'tur',
+          sitePartFileIds: ['7002', '7003'],
+        }),
+        makeRankedRow({urlCode: 'plain', languageCode: 'tur'}),
+      ],
+      syncReference: null,
+    });
+
+    expect(urlCodesOf(orderedRows)).toEqual(['plain']);
+  });
+
   it('gives no slot to a hidden row', () => {
     const orderedRows = orderSubtitleRows({
       rankedRows: [

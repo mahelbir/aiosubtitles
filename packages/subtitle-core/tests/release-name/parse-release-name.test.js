@@ -4,7 +4,11 @@ import {
   ReleaseSourceFamily,
 } from '../../src/constants/subtitle-core-enums.js';
 import {tokenizeReleaseName} from '../../src/release-name/name-tokens.js';
-import {parseReleaseName} from '../../src/release-name/parse-release-name.js';
+import {
+  dropCdPart,
+  parseReleaseName,
+  readCdPartNumber,
+} from '../../src/release-name/parse-release-name.js';
 import {inferReleaseSourceFamilyFromAudio} from '../../src/release-name/release-source-family.js';
 import {findHardRejectReason} from '../../src/scoring/find-hard-reject.js';
 import {
@@ -263,6 +267,21 @@ describe('parseReleaseName', () => {
         releaseYear: 2010,
         releaseSourceFamily: ReleaseSourceFamily.DVD,
       });
+    });
+
+    it('reads the CD part number of a name alone', () => {
+      expect(readCdPartNumber('Movie.2010.DVDRip.XviD-GRP.cd2')).toBe(2);
+      expect(readCdPartNumber('Movie.2010.DVDRip.XviD-CD')).toBeNull();
+    });
+
+    it('drops the CD part mark with its separator and leaves the rest of the name', () => {
+      expect(dropCdPart('Movie.2010.CD1.DVDRip.XviD-GRP')).toBe(
+        'Movie.2010.DVDRip.XviD-GRP',
+      );
+      expect(dropCdPart('cd2.Movie.2010')).toBe('.Movie.2010');
+      expect(dropCdPart('Movie.2010.DVDRip.XviD-CD')).toBe(
+        'Movie.2010.DVDRip.XviD-CD',
+      );
     });
 
     it('reads no part number from a Part word in the title', () => {
