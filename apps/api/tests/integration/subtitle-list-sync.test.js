@@ -359,6 +359,32 @@ describe('the sync slots of the subtitle list', () => {
     );
   });
 
+  it('keeps answering the list when the sync it schedules fails, and schedules it again on the next request', async () => {
+    const userConfig = await createListUserConfig();
+    await storeSyncVideo({eligibleCount: 2, machineTranslatedCount: 0});
+    const withScope = SubtitleSyncMap.withScope.bind(SubtitleSyncMap);
+    const syncMapScope = vi
+      .spyOn(SubtitleSyncMap, 'withScope')
+      .mockImplementationOnce(withScope)
+      .mockImplementation(() => {
+        throw new Error('Sync maps are unreachable.');
+      });
+
+    const failedSubtitles = await getSubtitleList({userConfig});
+    await drainBackgroundQueues();
+    const failedSyncMapCount = await SubtitleSyncMap.count();
+    syncMapScope.mockRestore();
+    const laterSubtitles = await getSubtitleList({userConfig});
+    await waitForSyncMaps(2);
+
+    expect(failedSubtitles.slice(0, 2).map(readStateWord)).toEqual([
+      'Syncing',
+      'Syncing',
+    ]);
+    expect(failedSyncMapCount).toBe(0);
+    expect(listSyncRows(laterSubtitles)).toEqual(listSyncRows(failedSubtitles));
+  });
+
   it('gives the reference, its family and an AI translation row no slot, an uploaded machine translated row one, and lists no account-only row at all', async () => {
     thesubtitledbClient.canDownloadInBackground = vi.fn(
       ({siteFileId}) => !siteFileId.startsWith(AI_TRANSLATION_SITE_FILE_ID),

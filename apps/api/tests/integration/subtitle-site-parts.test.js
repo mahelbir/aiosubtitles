@@ -70,8 +70,22 @@ const opensubtitlesClient = createFixtureSubtitleSourceClient({
   canDownloadWithoutCredential: vi.fn(() => false),
 });
 
+const sharedKeyClient = createFixtureSubtitleSourceClient({
+  subtitleSource: SubtitleSource.THESUBTITLEDB,
+  credentialKinds: [CredentialKind.API_KEY],
+  canDownloadWithSharedCredential: true,
+  downloadBudgets: [
+    {
+      budgetScope: SubtitleSourceBudgetScope.SUBTITLE_SOURCE,
+      windowMs: LONG_BUDGET_WINDOW_MS,
+      requestMax: 1,
+    },
+  ],
+});
+
 const subtitleSourceRegistry = createSubtitleSourceRegistry([
   opensubtitlesClient,
+  sharedKeyClient,
 ]);
 
 setTestAppOptions({
@@ -82,13 +96,15 @@ setTestAppOptions({
 beforeEach(() => {
   opensubtitlesClient.downloadBudgets = [];
   delete opensubtitlesClient.readQuota;
-  opensubtitlesClient.downloadSubtitle
-    .mockReset()
-    .mockImplementation(async ({siteFileId}) => ({
-      fileBytes: strToU8(PART_SRTS.get(siteFileId)),
-      fileNameHint: `part-${siteFileId}.srt`,
-      extractedEntryPath: null,
-    }));
+  for (const client of [opensubtitlesClient, sharedKeyClient]) {
+    client.downloadSubtitle
+      .mockReset()
+      .mockImplementation(async ({siteFileId}) => ({
+        fileBytes: strToU8(PART_SRTS.get(siteFileId)),
+        fileNameHint: `part-${siteFileId}.srt`,
+        extractedEntryPath: null,
+      }));
+  }
 });
 
 function setCredentialBudget(windowMs) {
@@ -277,6 +293,35 @@ describe('the sync job of a CD1 + CD2 candidate', () => {
       [],
     ]);
     expect(listDownloadedFileIds()).toEqual(SITE_PART_FILE_IDS);
+  });
+
+  it('leaves the budget of a server path call to its shared key pool when it checks the parts', async () => {
+    const userConfig = await userConfigCache.get(
+      (await createUserConfig()).userConfig.id,
+    );
+    const candidateSubtitle = await createSubtitle({
+      subtitleSource: sharedKeyClient.subtitleSource,
+      siteFileId: SITE_PART_FILE_IDS.join('+'),
+      sitePartFileIds: SITE_PART_FILE_IDS,
+    });
+
+    const subtitleDownload = await downloadSubtitleFile({
+      subtitle: await Subtitle.withScope('withStoredFile').findByPk(
+        candidateSubtitle.id,
+      ),
+      videoContext: VIDEO_CONTEXT,
+      cachedUserConfig: userConfig,
+      isBackground: false,
+      subtitleSourceRegistry,
+    });
+
+    expect(subtitleDownload.subtitleMessage).toBeUndefined();
+    expect(
+      sharedKeyClient.downloadSubtitle.mock.calls.map(
+        ([{siteFileId}, credential]) => [siteFileId, credential],
+      ),
+    ).toEqual(SITE_PART_FILE_IDS.map(siteFileId => [siteFileId, null]));
+    expect(await countStoredFiles(candidateSubtitle)).toBe(1);
   });
 
   it('waits out a short credential window between the parts', async () => {
