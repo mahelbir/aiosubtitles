@@ -1516,7 +1516,9 @@ describe('the subtitle list reference comparison', () => {
   }
 
   it('marks a subtitle in the time family of the hash reference as Exact', async () => {
-    const {userConfig} = await createListUserConfig();
+    const {userConfig} = await createListUserConfig({
+      isSubtitleSyncEnabled: false,
+    });
     const {referenceUrlCode, familyUrlCode, popularUrlCode} =
       await storeReferenceFamily({isSameTimeFamily: true});
 

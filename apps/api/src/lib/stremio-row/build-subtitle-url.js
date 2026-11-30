@@ -14,16 +14,47 @@ const isVideoIdTooLong = (videoId, encodedVideoId) => {
   return measuredVideoId.length > VIDEO_ID_LENGTH_MAX;
 };
 
+const buildVideoFileUrl = ({
+  baseUrl,
+  userConfigId,
+  videoId,
+  fileRoute,
+  filePath,
+}) => {
+  const encodedVideoId = encodeVideoId(videoId);
+  if (isVideoIdTooLong(videoId, encodedVideoId)) {
+    return null;
+  }
+  return `${getAddonUrl({baseUrl, userConfigId})}/${fileRoute}/${encodedVideoId}/${filePath}`;
+};
+
 export const buildSubtitleUrl = ({
   baseUrl,
   userConfigId,
   videoId,
   urlCode,
   fileExtension,
-}) => {
-  const encodedVideoId = encodeVideoId(videoId);
-  if (isVideoIdTooLong(videoId, encodedVideoId)) {
-    return null;
-  }
-  return `${getAddonUrl({baseUrl, userConfigId})}/subtitle-files/${encodedVideoId}/${urlCode}.${fileExtension}`;
-};
+}) =>
+  buildVideoFileUrl({
+    baseUrl,
+    userConfigId,
+    videoId,
+    fileRoute: 'subtitle-files',
+    filePath: `${urlCode}.${fileExtension}`,
+  });
+
+export const buildSubtitleSyncUrl = ({
+  baseUrl,
+  userConfigId,
+  videoId,
+  urlCode,
+  referenceUrlCode,
+  fileExtension,
+}) =>
+  buildVideoFileUrl({
+    baseUrl,
+    userConfigId,
+    videoId,
+    fileRoute: 'subtitle-sync-files',
+    filePath: `${urlCode}/${referenceUrlCode}.${fileExtension}`,
+  });

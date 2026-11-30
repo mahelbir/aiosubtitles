@@ -1,6 +1,11 @@
 import {describe, expect, it} from 'vitest';
-import {buildSubtitleUrl} from '../../../src/lib/stremio-row/build-subtitle-url.js';
+import {
+  buildSubtitleSyncUrl,
+  buildSubtitleUrl,
+} from '../../../src/lib/stremio-row/build-subtitle-url.js';
 import {BASE_URL, URL_CODE, USER_CONFIG_ID} from '../../helpers/stremio-row.js';
+
+const REFERENCE_URL_CODE = 'b'.repeat(64);
 
 const MAX_URL_BYTES = 1024;
 const MAX_VIDEO_ID_LENGTH = 128;
@@ -110,6 +115,49 @@ describe('buildSubtitleUrl', () => {
     });
     expect(url).toEqual(expect.any(String));
     expect(url).toContain('%20'.repeat(MAX_VIDEO_ID_LENGTH));
+    expect(Buffer.byteLength(url, 'utf8')).toBeLessThan(MAX_URL_BYTES);
+  });
+});
+
+describe('buildSubtitleSyncUrl', () => {
+  it('names the episode, the candidate and the reference', () => {
+    expect(
+      buildSubtitleSyncUrl({
+        baseUrl: BASE_URL,
+        userConfigId: USER_CONFIG_ID,
+        videoId: 'tt1:1:2',
+        urlCode: URL_CODE,
+        referenceUrlCode: REFERENCE_URL_CODE,
+        fileExtension: 'ass',
+      }),
+    ).toBe(
+      `https://h/addon/${USER_CONFIG_ID}/subtitle-sync-files/tt1:1:2/${URL_CODE}/${REFERENCE_URL_CODE}.ass`,
+    );
+  });
+
+  it('refuses a video id over 128 characters', () => {
+    expect(
+      buildSubtitleSyncUrl({
+        baseUrl: BASE_URL,
+        userConfigId: USER_CONFIG_ID,
+        videoId: 't'.repeat(MAX_VIDEO_ID_LENGTH + 1),
+        urlCode: URL_CODE,
+        referenceUrlCode: REFERENCE_URL_CODE,
+        fileExtension: 'srt',
+      }),
+    ).toBeNull();
+  });
+
+  it('stays under 1024 bytes for a 128-character ASCII video id that is fully encoded', () => {
+    const url = buildSubtitleSyncUrl({
+      baseUrl: 'https://aiosubtitles.example.com',
+      userConfigId: USER_CONFIG_ID,
+      videoId: ' '.repeat(MAX_VIDEO_ID_LENGTH),
+      urlCode: URL_CODE,
+      referenceUrlCode: REFERENCE_URL_CODE,
+      fileExtension: 'srt',
+    });
+
     expect(Buffer.byteLength(url, 'utf8')).toBeLessThan(MAX_URL_BYTES);
   });
 });

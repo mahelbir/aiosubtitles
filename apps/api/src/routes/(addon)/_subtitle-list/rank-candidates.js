@@ -57,6 +57,8 @@ export function rankVideoCandidates({
   subtitleLanguageLimit,
   subtitleNotePlacements,
   cuesByFileSubtitleId = new Map(),
+  syncReference = null,
+  subtitleSyncLanguageLimit = 0,
 }) {
   const readCandidateRelease = memoize(
     ({releaseName, isSitePack}) => parseReleaseName(releaseName, {isSitePack}),
@@ -82,6 +84,8 @@ export function rankVideoCandidates({
       languageCodes,
       subtitleLanguageLimit,
       subtitleNotePlacements: notePlacements,
+      syncReference,
+      subtitleSyncLanguageLimit,
     }),
     hiddenSubtitleCount: languageRankings.reduce(
       (hiddenCount, languageRanking) =>

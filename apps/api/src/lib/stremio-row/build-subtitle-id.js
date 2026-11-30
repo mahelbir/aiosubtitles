@@ -1,6 +1,7 @@
 import {
   getPresentReleaseName,
   LABEL_SEPARATOR,
+  readSyncStateWord,
 } from './build-subtitle-label.js';
 
 const MAX_ID_BYTES = 255;
@@ -26,6 +27,7 @@ const cutToByteLength = (text, maxByteLength) => {
 };
 
 export const buildSubtitleId = ({
+  syncState = null,
   subtitleSourceName,
   releaseName,
   urlCode,
@@ -34,8 +36,11 @@ export const buildSubtitleId = ({
   const codePart = isFullUrlCode
     ? urlCode
     : urlCode.slice(0, SHORT_URL_CODE_LENGTH);
+  const sourcePart = [readSyncStateWord(syncState), subtitleSourceName]
+    .filter(idPart => idPart !== null)
+    .join(LABEL_SEPARATOR);
   const fixedByteLength = getByteLength(
-    [subtitleSourceName, '', codePart].join(LABEL_SEPARATOR),
+    [sourcePart, '', codePart].join(LABEL_SEPARATOR),
   );
   const releasePart = getPresentReleaseName(
     cutToByteLength(
@@ -43,7 +48,7 @@ export const buildSubtitleId = ({
       MAX_ID_BYTES - fixedByteLength,
     ),
   );
-  return [subtitleSourceName, releasePart, codePart]
+  return [sourcePart, releasePart, codePart]
     .filter(idPart => idPart !== null)
     .join(LABEL_SEPARATOR);
 };
