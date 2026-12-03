@@ -31,7 +31,11 @@ const readHelperFileBytes = async ({helperDatasetRoot, manifestFile}) => {
   }
 };
 
-const readHelperFile = async ({helperDatasetRoot, manifestFile}) => {
+const readHelperFile = async ({
+  helperDatasetRoot,
+  manifestFile,
+  languageCode,
+}) => {
   const bytes = await readHelperFileBytes({helperDatasetRoot, manifestFile});
   if (sha256(bytes) !== manifestFile.sha256) {
     throw new HelperDatasetIntegrityError(
@@ -42,7 +46,7 @@ const readHelperFile = async ({helperDatasetRoot, manifestFile}) => {
   const {fileFacts, parsedSubtitle} = buildFileFacts({
     bytes,
     fileNameHint: null,
-    expectedLanguageCode: HELPER_LANGUAGE_CODE,
+    expectedLanguageCode: languageCode,
     fallbackFrameRate: null,
   });
   const {cues} = parsedSubtitle;
@@ -50,7 +54,7 @@ const readHelperFile = async ({helperDatasetRoot, manifestFile}) => {
     caseCode: manifestFile.caseCode,
     helperFile: {
       candidateId: manifestFile.helperFileId,
-      languageCode: HELPER_LANGUAGE_CODE,
+      languageCode,
       isHelperFile: true,
       releaseNames: manifestFile.releaseNames,
       selectionRank: manifestFile.selectionRank,
@@ -67,7 +71,11 @@ export const readHelperLanguageDataset = async ({helperDatasetRoot}) => {
   );
   const caseHelperFiles = await Promise.all(
     manifest.files.map(manifestFile =>
-      readHelperFile({helperDatasetRoot, manifestFile}),
+      readHelperFile({
+        helperDatasetRoot,
+        manifestFile,
+        languageCode: manifest.languageCode,
+      }),
     ),
   );
   const caseHelperFilesByCase = groupBy(

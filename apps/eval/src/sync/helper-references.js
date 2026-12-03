@@ -1,0 +1,116 @@
+import {orderBy} from 'es-toolkit';
+import {isMeaninglessName} from '@repo/subtitle-core/release-name/meaningless-name.js';
+import {toReleaseNameKey} from '@repo/subtitle-core/release-name/release-name-key.js';
+import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-fit.js';
+import {compareCueTimings} from '@repo/subtitle-core/timing/compare-cue-timings.js';
+import {SyncReferenceMode} from '../constants/sync-reference-mode.js';
+import {listJobCandidates} from './read-sync-videos.js';
+import {orderByDialogue, toTextReference} from './sync-references.js';
+
+const toHelperReference = (referenceMode, referenceFile) =>
+  referenceFile === undefined
+    ? null
+    : {
+        ...toTextReference(referenceMode, referenceFile),
+        referenceLanguageCode: referenceFile.languageCode,
+      };
+
+const isInTimeFamily = ({candidateCues, referenceCues, timingSettings}) =>
+  compareCueTimings({candidateCues, referenceCues, timingSettings})
+    .isSameTimeFamily;
+
+const toVideoNameKey = videoFilename =>
+  videoFilename == null || isMeaninglessName(videoFilename)
+    ? ''
+    : toReleaseNameKey(videoFilename);
+
+export const pickExactNameReference = (video, {helperFiles}) => {
+  const videoNameKey = toVideoNameKey(video.videoFilename);
+  if (videoNameKey === '') {
+    return null;
+  }
+  const [bestMatch] = orderByDialogue(
+    [...helperFiles, ...video.candidates].filter(poolFile =>
+      poolFile.releaseNames.some(
+        releaseName => toReleaseNameKey(releaseName) === videoNameKey,
+      ),
+    ),
+  );
+  return toHelperReference(SyncReferenceMode.EXACT_NAME, bestMatch);
+};
+
+const countCorroborators = ({referenceFile, poolFiles, timingSettings}) =>
+  poolFiles.filter(
+    poolFile =>
+      poolFile.contentKey !== referenceFile.contentKey &&
+      isInTimeFamily({
+        candidateCues: poolFile.cues,
+        referenceCues: referenceFile.cues,
+        timingSettings,
+      }),
+  ).length;
+
+export const pickConsensusReference = (
+  video,
+  {helperFiles, corroboratorMin, timingSettings},
+) => {
+  const consensusEntries = helperFiles.map(helperFile => {
+    const userLanguageCorroboratorCount = countCorroborators({
+      referenceFile: helperFile,
+      poolFiles: video.candidates,
+      timingSettings,
+    });
+    const helperCorroboratorCount = countCorroborators({
+      referenceFile: helperFile,
+      poolFiles: helperFiles,
+      timingSettings,
+    });
+    return {
+      helperFile,
+      userLanguageCorroboratorCount,
+      corroboratorCount:
+        userLanguageCorroboratorCount + helperCorroboratorCount,
+    };
+  });
+  const [bestEntry] = orderBy(
+    consensusEntries.filter(
+      consensusEntry =>
+        consensusEntry.userLanguageCorroboratorCount >= 1 &&
+        consensusEntry.corroboratorCount >= corroboratorMin,
+    ),
+    [
+      'corroboratorCount',
+      ({helperFile}) => helperFile.dialogueCueCount,
+      ({helperFile}) => helperFile.candidateId,
+    ],
+    ['desc', 'desc', 'asc'],
+  );
+  return toHelperReference(SyncReferenceMode.CONSENSUS, bestEntry?.helperFile);
+};
+
+export const listHelperTierJobSpecs = (
+  video,
+  reference,
+  {jobClasses, timingSettings},
+) =>
+  listJobCandidates(video, jobClasses)
+    .filter(
+      jobCandidate =>
+        jobCandidate.candidateId !== reference.referenceCandidateId &&
+        !isInTimeFamily({
+          candidateCues: jobCandidate.cues,
+          referenceCues: reference.referenceCues,
+          timingSettings,
+        }),
+    )
+    .map(jobCandidate => ({video, jobCandidate, reference}));
+
+export const pickPairThresholds = ({
+  reference,
+  jobCandidate,
+  crossLanguageThresholds,
+}) =>
+  crossLanguageThresholds !== null &&
+  reference.referenceLanguageCode !== jobCandidate.languageCode
+    ? crossLanguageThresholds
+    : SUBTITLE_SYNC_FIT_THRESHOLDS;

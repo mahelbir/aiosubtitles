@@ -12,7 +12,7 @@ const isReferenceEligible = corpusCandidate =>
   corpusCandidate.rawSha256 !== null;
 
 const readSyncCandidate = async ({corpusCandidate, frozenStore}) => {
-  const {parsedSubtitle} = buildFileFacts({
+  const {fileFacts, parsedSubtitle} = buildFileFacts({
     bytes: await frozenStore.readBlob(corpusCandidate.rawSha256),
     fileNameHint: null,
     expectedLanguageCode: corpusCandidate.languageCode,
@@ -24,6 +24,8 @@ const readSyncCandidate = async ({corpusCandidate, frozenStore}) => {
     expectedClass: corpusCandidate.expectedClass,
     timeFamily: corpusCandidate.timeFamily,
     releaseNames: corpusCandidate.parsedRowId.releaseNames,
+    languageCode: corpusCandidate.languageCode,
+    contentKey: fileFacts.contentKey,
     cues,
     dialogueCueCount: selectDialogueCues(cues, {hasText: true}).length,
   };
@@ -31,6 +33,7 @@ const readSyncCandidate = async ({corpusCandidate, frozenStore}) => {
 
 const readSyncVideo = async ({evalCase, frozenStore}) => ({
   videoCode: evalCase.caseCode,
+  videoFilename: evalCase.videoFilename,
   truthAuditStatus: evalCase.truthAuditStatus,
   truthKind: evalCase.truthKind,
   truthCues: toTruthCues(evalCase.truthCues),

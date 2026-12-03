@@ -1,4 +1,11 @@
-import {appendFile, cp, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {
+  appendFile,
+  cp,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
@@ -78,6 +85,22 @@ describe('readHelperLanguageDataset', () => {
     expect(helperFiles[0].cues.length).toBeGreaterThan(0);
     expect(helperFiles[0].contentKey).toEqual(expect.any(String));
     expect(helperFiles[0].contentKey).not.toBe(helperFiles[1].contentKey);
+  });
+
+  it("takes each helper file's language from the manifest", async () => {
+    const helperDatasetRoot = await copyFixture();
+    const manifestPath = join(helperDatasetRoot, 'manifest.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+    await writeFile(
+      manifestPath,
+      JSON.stringify({...manifest, languageCode: 'fre'}),
+    );
+    const helperFilesByCase = await readHelperLanguageDataset({
+      helperDatasetRoot,
+    });
+    expect(
+      helperFilesByCase.get('V90').map(({languageCode}) => languageCode),
+    ).toEqual(['fre', 'fre']);
   });
 
   it('refuses a file whose bytes differ from the manifest', async () => {

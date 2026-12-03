@@ -5,10 +5,10 @@ import {SyncReferenceMode} from '../constants/sync-reference-mode.js';
 
 export const TIER_THREE_FAMILY_SIZE_MINS = Object.freeze([2, 3, 4]);
 
-const orderByDialogue = candidates =>
+export const orderByDialogue = candidates =>
   orderBy(candidates, ['dialogueCueCount', 'candidateId'], ['desc', 'asc']);
 
-const toTextReference = (referenceMode, candidate) =>
+export const toTextReference = (referenceMode, candidate) =>
   candidate === undefined
     ? null
     : {
