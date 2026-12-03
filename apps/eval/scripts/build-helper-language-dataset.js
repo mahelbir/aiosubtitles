@@ -7,6 +7,7 @@ import {readJsonFile, writeJsonFile} from '../src/json-file.js';
 import {
   HELPER_LANGUAGE_CODE,
   HELPER_MANIFEST_FILE_NAME,
+  MISSING_PATH_ERROR_CODE,
 } from '../src/sync/helper-language-dataset.js';
 
 const HELPER_DATASET_VERSION = 1;
@@ -15,7 +16,6 @@ const HELPER_SELECTION_RULE =
 const SELECTION_RANK_DIGITS = 2;
 const HELPER_FILE_EXTENSION = '.srt';
 const PATH_OPTION_NAMES = ['trial-downloads', 'output'];
-const MISSING_FOLDER_ERROR_CODE = 'ENOENT';
 
 const parseBuilderArgs = argv => {
   const {values: builderOptions} = parseArgs({
@@ -42,7 +42,7 @@ const isFolderEmpty = async folderPath => {
   try {
     return (await readdir(folderPath)).length === 0;
   } catch (error) {
-    if (error.code === MISSING_FOLDER_ERROR_CODE) {
+    if (error.code === MISSING_PATH_ERROR_CODE) {
       return true;
     }
     throw error;

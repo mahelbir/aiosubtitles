@@ -8,8 +8,7 @@ import {readJsonFile} from '../json-file.js';
 
 export const HELPER_MANIFEST_FILE_NAME = 'manifest.json';
 export const HELPER_LANGUAGE_CODE = 'eng';
-
-const MISSING_FILE_ERROR_CODE = 'ENOENT';
+export const MISSING_PATH_ERROR_CODE = 'ENOENT';
 
 export class HelperDatasetIntegrityError extends Error {
   constructor(helperFileId, problem) {
@@ -22,7 +21,7 @@ const readHelperFileBytes = async ({helperDatasetRoot, manifestFile}) => {
   try {
     return await readFile(join(helperDatasetRoot, manifestFile.relativePath));
   } catch (error) {
-    if (error.code === MISSING_FILE_ERROR_CODE) {
+    if (error.code === MISSING_PATH_ERROR_CODE) {
       throw new HelperDatasetIntegrityError(
         manifestFile.helperFileId,
         'is missing',

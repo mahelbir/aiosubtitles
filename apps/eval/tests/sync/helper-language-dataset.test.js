@@ -1,7 +1,7 @@
 import {appendFile, cp, mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it} from 'vitest';
 import {
   HelperDatasetIntegrityError,
   readHelperLanguageDataset,
@@ -14,8 +14,21 @@ const FIXTURE_ROOT = join(
   'helper-language-mini',
 );
 
+const copiedDatasetRoots = [];
+
+afterEach(async () => {
+  await Promise.all(
+    copiedDatasetRoots
+      .splice(0)
+      .map(copiedDatasetRoot =>
+        rm(copiedDatasetRoot, {recursive: true, force: true}),
+      ),
+  );
+});
+
 const copyFixture = async () => {
   const helperDatasetRoot = await mkdtemp(join(tmpdir(), 'eval-helper-'));
+  copiedDatasetRoots.push(helperDatasetRoot);
   await cp(FIXTURE_ROOT, helperDatasetRoot, {recursive: true});
   return helperDatasetRoot;
 };
