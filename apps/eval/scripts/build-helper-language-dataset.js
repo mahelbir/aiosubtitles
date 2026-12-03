@@ -3,16 +3,19 @@ import {isAbsolute, join} from 'node:path';
 import {parseArgs} from 'node:util';
 import {groupBy} from 'es-toolkit';
 import {sha256} from 'melperjs/node';
-import {readJsonFile, writeJsonFile} from '../src/json-file.js';
+import {
+  MISSING_PATH_ERROR_CODE,
+  readJsonFile,
+  writeJsonFile,
+} from '../src/json-file.js';
 import {
   HELPER_LANGUAGE_CODE,
   HELPER_MANIFEST_FILE_NAME,
-  MISSING_PATH_ERROR_CODE,
 } from '../src/sync/helper-language-dataset.js';
 
 const HELPER_DATASET_VERSION = 1;
 const HELPER_SELECTION_RULE =
-  'At most 10 files per case, never from OpenSubtitles: exact-name hits first; then, in rounds, hits of the same source family from another release group; then, in rounds, any hit. In every round the source with the fewest picks and a release name not yet picked comes first, and site packs come last.';
+  'Only files the trial marked valid are kept. At most 10 files per case, never from OpenSubtitles: exact-name hits first; then, in rounds, hits of the same source family from another release group; then, in rounds, any hit. In every round the source with the fewest picks and a release name not yet picked comes first, and site packs come last.';
 const SELECTION_RANK_DIGITS = 2;
 const HELPER_FILE_EXTENSION = '.srt';
 const PATH_OPTION_NAMES = ['trial-downloads', 'output'];

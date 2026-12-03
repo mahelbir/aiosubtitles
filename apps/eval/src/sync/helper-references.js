@@ -1,6 +1,8 @@
 import {orderBy} from 'es-toolkit';
-import {isMeaninglessName} from '@repo/subtitle-core/release-name/meaningless-name.js';
-import {toReleaseNameKey} from '@repo/subtitle-core/release-name/release-name-key.js';
+import {
+  hasReleaseNameKey,
+  toStreamNameKey,
+} from '@repo/subtitle-core/release-name/release-name-key.js';
 import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-fit.js';
 import {compareCueTimings} from '@repo/subtitle-core/timing/compare-cue-timings.js';
 import {SyncReferenceMode} from '../constants/sync-reference-mode.js';
@@ -19,21 +21,14 @@ const isInTimeFamily = ({candidateCues, referenceCues, timingSettings}) =>
   compareCueTimings({candidateCues, referenceCues, timingSettings})
     .isSameTimeFamily;
 
-const toVideoNameKey = videoFilename =>
-  videoFilename == null || isMeaninglessName(videoFilename)
-    ? ''
-    : toReleaseNameKey(videoFilename);
-
 export const pickExactNameReference = (video, {helperFiles}) => {
-  const videoNameKey = toVideoNameKey(video.videoFilename);
-  if (videoNameKey === '') {
+  const streamNameKey = toStreamNameKey(video.videoFilename);
+  if (streamNameKey === null) {
     return null;
   }
   const [bestMatch] = orderByDialogue(
     [...helperFiles, ...video.candidates].filter(poolFile =>
-      poolFile.releaseNames.some(
-        releaseName => toReleaseNameKey(releaseName) === videoNameKey,
-      ),
+      hasReleaseNameKey(poolFile.releaseNames, streamNameKey),
     ),
   );
   return toHelperReference(SyncReferenceMode.EXACT_NAME, bestMatch);

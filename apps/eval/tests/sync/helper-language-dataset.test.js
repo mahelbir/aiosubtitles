@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {
   appendFile,
   cp,
@@ -67,7 +68,7 @@ const copyFixtureWithMissingFile = async helperFileId => {
 
 describe('readHelperLanguageDataset', () => {
   it('reads every file of a case in selection order with cues and a content key', async () => {
-    const helperFilesByCase = await readHelperLanguageDataset({
+    const {helperFilesByCase} = await readHelperLanguageDataset({
       helperDatasetRoot: FIXTURE_ROOT,
     });
     const helperFiles = helperFilesByCase.get('V90');
@@ -87,6 +88,16 @@ describe('readHelperLanguageDataset', () => {
     expect(helperFiles[0].contentKey).not.toBe(helperFiles[1].contentKey);
   });
 
+  it('gives the SHA-256 of the manifest bytes it read', async () => {
+    const manifestBytes = await readFile(join(FIXTURE_ROOT, 'manifest.json'));
+    const {manifestSha256} = await readHelperLanguageDataset({
+      helperDatasetRoot: FIXTURE_ROOT,
+    });
+    expect(manifestSha256).toBe(
+      createHash('sha256').update(manifestBytes).digest('hex'),
+    );
+  });
+
   it("takes each helper file's language from the manifest", async () => {
     const helperDatasetRoot = await copyFixture();
     const manifestPath = join(helperDatasetRoot, 'manifest.json');
@@ -95,7 +106,7 @@ describe('readHelperLanguageDataset', () => {
       manifestPath,
       JSON.stringify({...manifest, languageCode: 'fre'}),
     );
-    const helperFilesByCase = await readHelperLanguageDataset({
+    const {helperFilesByCase} = await readHelperLanguageDataset({
       helperDatasetRoot,
     });
     expect(

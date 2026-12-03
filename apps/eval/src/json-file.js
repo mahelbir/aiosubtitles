@@ -3,6 +3,8 @@ import {dirname} from 'node:path';
 
 const JSON_INDENT = 2;
 
+export const MISSING_PATH_ERROR_CODE = 'ENOENT';
+
 export const readJsonFile = async filePath =>
   JSON.parse(await readFile(filePath, 'utf8'));
 

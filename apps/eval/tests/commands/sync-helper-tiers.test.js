@@ -6,8 +6,8 @@ import {EvalUsageError, parseEvalArgs} from '../../src/cli-args.js';
 import {runSyncHelperTiersCommand} from '../../src/commands/sync-helper-tiers.js';
 import {FIXTURE_PRIVATE_VALUES} from '../support/atlas-fixture.js';
 import {
-  HELPER_FIXTURE_FILE_IDS as HELPER_FILE_IDS,
-  HELPER_FIXTURE_RELEASE_NAME as HELPER_RELEASE_NAME,
+  HELPER_FIXTURE_FILE_IDS,
+  HELPER_FIXTURE_RELEASE_NAME,
   readReportSection,
   writeHelperDataset,
 } from '../support/helper-dataset-fixture.js';
@@ -143,8 +143,8 @@ describe('runSyncHelperTiersCommand', () => {
     for (const privateValue of [
       ...FIXTURE_PRIVATE_VALUES,
       ...SYNC_FIXTURE_PRIVATE_FRAGMENTS,
-      ...HELPER_FILE_IDS,
-      HELPER_RELEASE_NAME,
+      ...HELPER_FIXTURE_FILE_IDS,
+      HELPER_FIXTURE_RELEASE_NAME,
       'V90/h',
     ]) {
       expect(reportText).not.toContain(privateValue);
@@ -174,7 +174,7 @@ describe('runSyncHelperTiersCommand without a cross-language pair', () => {
     expect(committedReportText).toContain(
       'Accepted cross-language set: none, the shipped set applies.',
     );
-    for (const helperFileId of HELPER_FILE_IDS) {
+    for (const helperFileId of HELPER_FIXTURE_FILE_IDS) {
       expect(committedReportText).not.toContain(helperFileId);
     }
   });

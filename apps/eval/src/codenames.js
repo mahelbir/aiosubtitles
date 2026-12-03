@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {isString, pick} from 'es-toolkit';
 import {Codename} from './constants/codename.js';
+import {MISSING_PATH_ERROR_CODE} from './json-file.js';
 
 const CODENAME_VALUES = Codename.toList().map(({value}) => value);
 
@@ -22,7 +23,7 @@ const readCodenamesText = async codenamesPath => {
   try {
     return await readFile(codenamesPath, 'utf8');
   } catch (error) {
-    if (error.code === 'ENOENT') {
+    if (error.code === MISSING_PATH_ERROR_CODE) {
       return null;
     }
     throw error;

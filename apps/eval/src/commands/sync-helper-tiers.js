@@ -1,7 +1,4 @@
-import {readFile} from 'node:fs/promises';
-import {join} from 'node:path';
 import {countBy, groupBy, isEqual, memoize, uniqBy} from 'es-toolkit';
-import {sha256} from 'melperjs/node';
 import {SubtitleSyncFitGate} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {DEFAULT_TIMING_SETTINGS} from '@repo/subtitle-core/timing/compare-cue-timings.js';
 import {ExpectedClass} from '../constants/expected-class.js';
@@ -16,10 +13,7 @@ import {
   MISSING_CELL,
 } from '../report/format-cells.js';
 import {writeReport} from '../report/write-report.js';
-import {
-  HELPER_MANIFEST_FILE_NAME,
-  readHelperLanguageDataset,
-} from '../sync/helper-language-dataset.js';
+import {readHelperLanguageDataset} from '../sync/helper-language-dataset.js';
 import {
   isCrossLanguagePair,
   listHelperTierJobSpecs,
@@ -233,9 +227,15 @@ const scoreHelperChain = async ({
   consensusTimingSettings = DEFAULT_TIMING_SETTINGS,
 }) => {
   const {videos} = tierContext;
+  const exactNameReferenceByVideo = new Map(
+    videos.map(video => [
+      video,
+      pickExactName(tierContext, video, helperFileCap),
+    ]),
+  );
   const exactNameVideoCodes = new Set(
     videos
-      .filter(video => pickExactName(tierContext, video, helperFileCap))
+      .filter(video => exactNameReferenceByVideo.get(video) !== null)
       .map(video => video.videoCode),
   );
   const exactNameTier = scoreHelperTier(
@@ -243,8 +243,7 @@ const scoreHelperChain = async ({
       await runTierJobs({
         tierContext,
         videos,
-        pickReference: video =>
-          pickExactName(tierContext, video, helperFileCap),
+        pickReference: video => exactNameReferenceByVideo.get(video),
         timingSettings: DEFAULT_TIMING_SETTINGS,
       }),
       crossLanguageThresholds,
@@ -576,9 +575,6 @@ const listHelperPrivateValues = ({videos, helperFilesByCase}) => [
     ]),
 ];
 
-const readManifestSha256 = async helperDatasetRoot =>
-  sha256(await readFile(join(helperDatasetRoot, HELPER_MANIFEST_FILE_NAME)));
-
 export const runSyncHelperTiersCommand = async ({
   atlasRoot,
   codenames,
@@ -592,14 +588,12 @@ export const runSyncHelperTiersCommand = async ({
   const engine = loadSyncEngine(commandOptions);
   const [
     videos,
-    helperFilesByCase,
-    manifestSha256,
+    {helperFilesByCase, manifestSha256},
     runFingerprint,
     reportPrivateValues,
   ] = await Promise.all([
     readSyncVideos({atlasRoot, codenames}),
     readHelperLanguageDataset({helperDatasetRoot}),
-    readManifestSha256(helperDatasetRoot),
     readRunFingerprint(atlasRoot, {metricsPath: SYNC_METRICS_V2_PATH}),
     readReportPrivateValues({atlasRoot, codenames}),
   ]);

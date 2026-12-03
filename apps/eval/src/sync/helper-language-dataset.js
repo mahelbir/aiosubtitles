@@ -4,11 +4,10 @@ import {groupBy, sortBy} from 'es-toolkit';
 import {sha256} from 'melperjs/node';
 import {buildFileFacts} from '@repo/subtitle-core/file-format/file-facts.js';
 import {selectDialogueCues} from '@repo/subtitle-core/sync/dialogue-cues.js';
-import {readJsonFile} from '../json-file.js';
+import {MISSING_PATH_ERROR_CODE} from '../json-file.js';
 
 export const HELPER_MANIFEST_FILE_NAME = 'manifest.json';
 export const HELPER_LANGUAGE_CODE = 'eng';
-export const MISSING_PATH_ERROR_CODE = 'ENOENT';
 
 export class HelperDatasetIntegrityError extends Error {
   constructor(helperFileId, problem) {
@@ -66,9 +65,10 @@ const readHelperFile = async ({
 };
 
 export const readHelperLanguageDataset = async ({helperDatasetRoot}) => {
-  const manifest = await readJsonFile(
+  const manifestBytes = await readFile(
     join(helperDatasetRoot, HELPER_MANIFEST_FILE_NAME),
   );
+  const manifest = JSON.parse(manifestBytes.toString('utf8'));
   const caseHelperFiles = await Promise.all(
     manifest.files.map(manifestFile =>
       readHelperFile({
@@ -82,13 +82,16 @@ export const readHelperLanguageDataset = async ({helperDatasetRoot}) => {
     caseHelperFiles,
     ({caseCode}) => caseCode,
   );
-  return new Map(
-    Object.entries(caseHelperFilesByCase).map(([caseCode, caseFiles]) => [
-      caseCode,
-      sortBy(
-        caseFiles.map(({helperFile}) => helperFile),
-        ['selectionRank'],
-      ),
-    ]),
-  );
+  return {
+    helperFilesByCase: new Map(
+      Object.entries(caseHelperFilesByCase).map(([caseCode, caseFiles]) => [
+        caseCode,
+        sortBy(
+          caseFiles.map(({helperFile}) => helperFile),
+          ['selectionRank'],
+        ),
+      ]),
+    ),
+    manifestSha256: sha256(manifestBytes),
+  };
 };
