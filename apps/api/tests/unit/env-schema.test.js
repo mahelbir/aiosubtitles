@@ -183,6 +183,7 @@ describe('the subtitle service keys', () => {
   it('fall back to their defaults when left unset', () => {
     expect(parseEnv({}).data).toMatchObject({
       SUBTITLE_SEARCH_DEADLINE: 7000,
+      SUBTITLE_LIST_DEADLINE: 9500,
       SUBTITLE_SEARCH_CACHE_TTL: 3600,
       SUBTITLE_BACKGROUND_RATE_SHARE: 0.5,
       SUBTITLE_BACKGROUND_QUOTA_SHARE: 0.5,
@@ -190,8 +191,8 @@ describe('the subtitle service keys', () => {
       SUBTITLE_CANDIDATE_STORE_TTL: 2592000,
       SUBTITLE_FILE_STORE_TTL: 2592000,
       SUBTITLE_FILE_STORE_SIZE_MAX: 1073741824,
-      SUBTITLE_SYNC_HOLD_DEADLINE: 12500,
-      SUBTITLE_SYNC_CONCURRENCY: 2,
+      SUBTITLE_SYNC_HOLD_DEADLINE: 13000,
+      SUBTITLE_SYNC_CONCURRENCY: 4,
       USER_CONFIG_CACHE_TTL: 60,
       USER_CONFIG_SESSION_TTL: 1800,
     });
@@ -261,6 +262,55 @@ describe('the subtitle service keys', () => {
     });
     expect(parseEnv({SUBTITLE_SEARCH_DEADLINE: '9000'}).data).toMatchObject({
       SUBTITLE_SEARCH_DEADLINE: 9000,
+    });
+  });
+
+  it.each(['999', '9501', '9000.5'])(
+    'refuse a list deadline of %s ms, so the boot fails',
+    deadline => {
+      const {success, error} = parseEnv({SUBTITLE_LIST_DEADLINE: deadline});
+      expect(success).toBe(false);
+      expect(error.issues.map(issue => issue.path)).toEqual([
+        ['SUBTITLE_LIST_DEADLINE'],
+      ]);
+    },
+  );
+
+  it('take a list deadline at either end of its range', () => {
+    expect(
+      parseEnv({
+        SUBTITLE_SEARCH_DEADLINE: '1000',
+        SUBTITLE_LIST_DEADLINE: '1000',
+      }).data,
+    ).toMatchObject({SUBTITLE_LIST_DEADLINE: 1000});
+    expect(parseEnv({SUBTITLE_LIST_DEADLINE: '9500'}).data).toMatchObject({
+      SUBTITLE_LIST_DEADLINE: 9500,
+    });
+  });
+
+  it('refuse a list deadline that ends before the search deadline', () => {
+    const {success, error} = parseEnv({
+      SUBTITLE_SEARCH_DEADLINE: '8000',
+      SUBTITLE_LIST_DEADLINE: '7999',
+    });
+    expect(success).toBe(false);
+    expect(error.issues).toEqual([
+      expect.objectContaining({
+        path: ['SUBTITLE_LIST_DEADLINE'],
+        message: 'Must be at least SUBTITLE_SEARCH_DEADLINE',
+      }),
+    ]);
+  });
+
+  it('take a list deadline as long as the search deadline', () => {
+    expect(
+      parseEnv({
+        SUBTITLE_SEARCH_DEADLINE: '8000',
+        SUBTITLE_LIST_DEADLINE: '8000',
+      }).data,
+    ).toMatchObject({
+      SUBTITLE_SEARCH_DEADLINE: 8000,
+      SUBTITLE_LIST_DEADLINE: 8000,
     });
   });
 
@@ -353,6 +403,7 @@ describe('the subtitle service keys', () => {
     expect(Object.keys(config)).toEqual(
       expect.arrayContaining([
         'subtitleSearchDeadline',
+        'subtitleListDeadline',
         'subtitleSearchCacheTtl',
         'subtitleBackgroundRateShare',
         'subtitleBackgroundQuotaShare',
@@ -371,6 +422,7 @@ describe('the subtitle service keys', () => {
   describe('when each key holds a value of its own', () => {
     const distinctEnv = {
       SUBTITLE_SEARCH_DEADLINE: '1001',
+      SUBTITLE_LIST_DEADLINE: '1003',
       SUBTITLE_SEARCH_CACHE_TTL: '1002',
       SUBTITLE_BACKGROUND_RATE_SHARE: '0.11',
       SUBTITLE_BACKGROUND_QUOTA_SHARE: '0.12',
@@ -400,6 +452,7 @@ describe('the subtitle service keys', () => {
 
       expect(distinctConfig).toMatchObject({
         subtitleSearchDeadline: 1001,
+        subtitleListDeadline: 1003,
         subtitleSearchCacheTtl: 1002,
         subtitleBackgroundRateShare: 0.11,
         subtitleBackgroundQuotaShare: 0.12,

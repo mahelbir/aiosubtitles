@@ -13,6 +13,8 @@ const ADDRESS_LIST_MESSAGE =
 const BUNDLED_DB_HOST = 'network-alias-postgres';
 const SUBTITLE_SEARCH_DEADLINE_MIN = 1000;
 const SUBTITLE_SEARCH_DEADLINE_MAX = 9000;
+const SUBTITLE_LIST_DEADLINE_MIN = 1000;
+const SUBTITLE_LIST_DEADLINE_MAX = 9500;
 const SUBTITLE_SYNC_HOLD_DEADLINE_MIN = 1000;
 const SUBTITLE_SYNC_HOLD_DEADLINE_MAX = 14000;
 const SUBTITLE_SYNC_CONCURRENCY_MAX = 16;
@@ -66,6 +68,17 @@ function getCandidateStoreCheck() {
     {
       message: 'Must be at least SUBTITLE_SEARCH_CACHE_TTL',
       path: ['SUBTITLE_CANDIDATE_STORE_TTL'],
+    },
+  );
+}
+
+function getListDeadlineCheck() {
+  return getCrossFieldCheck(
+    ['SUBTITLE_SEARCH_DEADLINE', 'SUBTITLE_LIST_DEADLINE'],
+    env => env.SUBTITLE_LIST_DEADLINE >= env.SUBTITLE_SEARCH_DEADLINE,
+    {
+      message: 'Must be at least SUBTITLE_SEARCH_DEADLINE',
+      path: ['SUBTITLE_LIST_DEADLINE'],
     },
   );
 }
@@ -171,6 +184,12 @@ export function getEnvSchema({appPath}) {
       .min(SUBTITLE_SEARCH_DEADLINE_MIN)
       .max(SUBTITLE_SEARCH_DEADLINE_MAX)
       .default(7000),
+    SUBTITLE_LIST_DEADLINE: z.coerce
+      .number()
+      .int()
+      .min(SUBTITLE_LIST_DEADLINE_MIN)
+      .max(SUBTITLE_LIST_DEADLINE_MAX)
+      .default(9500),
     SUBTITLE_SEARCH_CACHE_TTL: ttlField.default(3600),
     SUBTITLE_BACKGROUND_RATE_SHARE: shareField.default(0.5),
     SUBTITLE_BACKGROUND_QUOTA_SHARE: shareField.default(0.5),
@@ -183,10 +202,10 @@ export function getEnvSchema({appPath}) {
       .int()
       .min(SUBTITLE_SYNC_HOLD_DEADLINE_MIN)
       .max(SUBTITLE_SYNC_HOLD_DEADLINE_MAX)
-      .default(12500),
+      .default(13000),
     SUBTITLE_SYNC_CONCURRENCY: positiveIntField
       .max(SUBTITLE_SYNC_CONCURRENCY_MAX)
-      .default(2),
+      .default(4),
     USER_CONFIG_CACHE_TTL: ttlField.default(60),
     USER_CONFIG_SESSION_TTL: positiveIntField.default(1800),
   });
@@ -196,6 +215,7 @@ export function getEnvSchema({appPath}) {
       getDbCredentialCheck('DB_USER'),
       getDbCredentialCheck('DB_PASS'),
       getCandidateStoreCheck(),
+      getListDeadlineCheck(),
     )
     .overwrite(fillBundledDbCredentials);
 }
