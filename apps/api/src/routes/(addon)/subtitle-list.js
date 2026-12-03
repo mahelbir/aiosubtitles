@@ -251,8 +251,9 @@ export default async function (fastify, opts) {
               videoContext,
               isReferenceDownloadAllowed: candidate =>
                 isBackgroundSyncDownloadAllowed({
-                  client: subtitleSourceRegistry.getSubtitleSourceClient(
-                    candidate.subtitleSource,
+                  client: searchClients.find(
+                    ({subtitleSource}) =>
+                      subtitleSource === candidate.subtitleSource,
                   ),
                   cachedUserConfig,
                   candidate,

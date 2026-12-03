@@ -98,7 +98,11 @@ const opensubtitlesClient = createFixtureSubtitleSourceClient({
   canDownloadWithoutCredential: vi.fn(() => false),
 });
 
-const fixtureClients = [thesubtitledbClient, opensubtitlesClient];
+const yifyClient = createFixtureSubtitleSourceClient({
+  subtitleSource: SubtitleSource.YIFY,
+});
+
+const fixtureClients = [thesubtitledbClient, opensubtitlesClient, yifyClient];
 
 setTestAppOptions({
   subtitleSourceRegistry: createSubtitleSourceRegistry(fixtureClients),
@@ -1446,6 +1450,52 @@ describe('the unstored exact release-name reference of a first play', () => {
     expect(listSyncRows(subtitles)).toEqual([]);
     expect(thesubtitledbClient.downloadSubtitle).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['chooses an', 'its source is on and available', {}, true, 2],
+    [
+      'chooses no',
+      'the user turned its source off',
+      {[SubtitleSource.YIFY]: false},
+      true,
+      0,
+    ],
+    ['chooses no', 'its source is unavailable', {}, false, 0],
+  ])(
+    '%s unstored linked exact-name match when %s',
+    async (
+      _choice,
+      _caseName,
+      switchStates,
+      isSourceAvailable,
+      syncRowCount,
+    ) => {
+      yifyClient.isAvailable.mockReturnValue(isSourceAvailable);
+      onTestFinished(() => yifyClient.isAvailable.mockReturnValue(true));
+      const userConfig = await createListUserConfig({
+        subtitleSourceSwitchStates: {
+          ...makeSwitchStatesOnly(
+            fixtureClients.map(({subtitleSource}) => subtitleSource),
+          ),
+          ...switchStates,
+        },
+      });
+      await storeSubtitles(MOVIE_ID, [
+        {
+          hit: makeHit({subtitleSource: SubtitleSource.YIFY}),
+          isStored: false,
+        },
+      ]);
+      thesubtitledbClient.searchSubtitles.mockResolvedValue([
+        makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 900}),
+        makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 800}),
+      ]);
+
+      const subtitles = await getFirstPlayList(userConfig);
+
+      expect(listSyncRows(subtitles)).toHaveLength(syncRowCount);
+    },
+  );
 
   it('chooses no unstored exact-name match its source cannot download in the background', async () => {
     const userConfig = await createListUserConfig();
