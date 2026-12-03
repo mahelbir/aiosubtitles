@@ -163,6 +163,7 @@ describe('committed metrics pairs', () => {
   it.each([
     ['metrics.md', 'metrics.lock'],
     ['sync-metrics.md', 'sync-metrics.lock'],
+    ['sync-metrics-v2.md', 'sync-metrics-v2.lock'],
   ])('keeps the frozen %s matching %s', async (metricsName, lockName) => {
     await expect(
       assertMetricsLock({
@@ -172,11 +173,14 @@ describe('committed metrics pairs', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('holds no owner marker in the frozen sync metrics', async () => {
-    const syncMetricsText = await readFile(
-      join(evalPath, 'sync-metrics.md'),
-      'utf8',
-    );
-    expect(syncMetricsText).not.toContain('OWNER:');
-  });
+  it.each(['sync-metrics.md', 'sync-metrics-v2.md'])(
+    'holds no owner marker in the frozen %s',
+    async metricsName => {
+      const syncMetricsText = await readFile(
+        join(evalPath, metricsName),
+        'utf8',
+      );
+      expect(syncMetricsText).not.toContain('OWNER:');
+    },
+  );
 });

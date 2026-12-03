@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {assertMetricsLock, MetricsLockError} from '../src/metrics-lock.js';
 import {runEvalCli} from '../src/cli.js';
+import {METRICS_LOCK_PAIRS} from '../src/eval-paths.js';
 import {ATLAS_FIXTURE_ROOT} from './support/atlas-fixture.js';
 
 vi.mock('node:fs/promises', async importOriginal => {
@@ -56,9 +57,11 @@ describe('runEvalCli metrics lock', () => {
       readsBeforeSettle = readPathsUnder(ATLAS_FIXTURE_ROOT);
       throw new MetricsLockError();
     };
-    vi.mocked(assertMetricsLock)
-      .mockImplementationOnce(settleLateWithMismatch)
-      .mockImplementationOnce(settleLateWithMismatch);
+    METRICS_LOCK_PAIRS.forEach(() =>
+      vi
+        .mocked(assertMetricsLock)
+        .mockImplementationOnce(settleLateWithMismatch),
+    );
     await expect(
       runEvalCli({
         argv: ['inspect', '--atlas', ATLAS_FIXTURE_ROOT],
@@ -69,25 +72,21 @@ describe('runEvalCli metrics lock', () => {
     expect(readPathsUnder(ATLAS_FIXTURE_ROOT)).toEqual([]);
   });
 
-  it('checks the committed metrics pair of the eval app', async () => {
-    await runEvalCli({
-      argv: ['inspect', '--atlas', MISSING_ATLAS_ROOT],
-      writeLine: () => {},
-    }).catch(() => {});
-    expect(assertMetricsLock).toHaveBeenCalledWith({
-      metricsPath: join(EVAL_ROOT, 'metrics.md'),
-      lockPath: join(EVAL_ROOT, 'metrics.lock'),
-    });
-  });
-
-  it('checks the committed sync metrics pair of the eval app', async () => {
-    await runEvalCli({
-      argv: ['inspect', '--atlas', MISSING_ATLAS_ROOT],
-      writeLine: () => {},
-    }).catch(() => {});
-    expect(assertMetricsLock).toHaveBeenCalledWith({
-      metricsPath: join(EVAL_ROOT, 'sync-metrics.md'),
-      lockPath: join(EVAL_ROOT, 'sync-metrics.lock'),
-    });
-  });
+  it.each([
+    ['metrics.md', 'metrics.lock'],
+    ['sync-metrics.md', 'sync-metrics.lock'],
+    ['sync-metrics-v2.md', 'sync-metrics-v2.lock'],
+  ])(
+    'checks the committed %s pair of the eval app',
+    async (metricsName, lockName) => {
+      await runEvalCli({
+        argv: ['inspect', '--atlas', MISSING_ATLAS_ROOT],
+        writeLine: () => {},
+      }).catch(() => {});
+      expect(assertMetricsLock).toHaveBeenCalledWith({
+        metricsPath: join(EVAL_ROOT, metricsName),
+        lockPath: join(EVAL_ROOT, lockName),
+      });
+    },
+  );
 });
