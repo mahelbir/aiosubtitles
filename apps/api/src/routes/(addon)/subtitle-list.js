@@ -30,6 +30,7 @@ import {
 } from '../../lib/subtitle-source-credentials.js';
 import {toSubtitleRowValues} from '../../lib/subtitle-sources/subtitle-source-contract.js';
 import {
+  isSingleSubtitleFile,
   readCandidateCues,
   readVideoCandidates,
 } from '../../lib/subtitle-store/read-video-candidates.js';
@@ -70,6 +71,8 @@ import {createRequestDeadline} from './_subtitle-list/request-deadline.js';
 import {resolveListVideo} from './_subtitle-list/resolve-list-video.js';
 
 const LIST_CACHE_CONTROL = 'no-store';
+
+const SYNC_STATE_READ_RESERVE_MS = 250;
 
 const EMPTY_SUBTITLE_LIST = Object.freeze({subtitles: []});
 
@@ -148,6 +151,11 @@ export default async function (fastify, opts) {
         );
         const listDeadline = createRequestDeadline(
           requestStartedAt + config.subtitleListDeadline,
+        );
+        const syncJobDeadline = createRequestDeadline(
+          requestStartedAt +
+            config.subtitleListDeadline -
+            SYNC_STATE_READ_RESERVE_MS,
         );
         reply.header('cache-control', LIST_CACHE_CONTROL);
         const {
@@ -286,6 +294,7 @@ export default async function (fastify, opts) {
         const syncSlotRows = rankedRows.filter(({isSyncSlot}) => isSyncSlot);
         const syncStates = await settleSyncSlotStates({
           request,
+          syncJobDeadline,
           listDeadline,
           syncSlotRows,
           syncReference,
@@ -405,6 +414,7 @@ function toSyncState(syncMap) {
 
 async function settleSyncSlotStates({
   request,
+  syncJobDeadline,
   listDeadline,
   syncSlotRows,
   syncReference,
@@ -453,12 +463,14 @@ async function settleSyncSlotStates({
       videoContext,
       candidateSubtitleIds: uniq([
         ...compact(videoCandidates.map(({fileSubtitleId}) => fileSubtitleId)),
-        ...syncSlotRows.map(({subtitleId}) => subtitleId),
+        ...syncSlotRows
+          .filter(isSingleSubtitleFile)
+          .map(({subtitleId}) => subtitleId),
       ]),
     });
   }
-  await listDeadline.raceDeadline(Promise.all(syncJobs), null);
-  return readStates();
+  await syncJobDeadline.raceDeadline(Promise.all(syncJobs), null);
+  return listDeadline.raceDeadline(readStates(), syncStates);
 }
 
 function sendEmptySubtitleList(reply) {

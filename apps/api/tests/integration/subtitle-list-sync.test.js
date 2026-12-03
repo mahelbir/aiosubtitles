@@ -1,4 +1,5 @@
 import {strToU8} from 'fflate';
+import {Op} from 'sequelize';
 import {
   afterEach,
   beforeEach,
@@ -52,6 +53,7 @@ const EPISODE_RELEASE = 'Show.S01E03.1080p.WEB-AAA';
 const STATE_WORD_PATTERN = /^(Synced|Syncing|Unsynced) · /;
 const SYNC_LOCK_PREFIX = 'subtitle-sync-lock:';
 const LIST_DEADLINE_TOLERANCE_MS = 750;
+const LIST_DEADLINE_READ_RESERVE_MAX_MS = 500;
 const OPENSUBTITLES_ACCOUNT = {
   subtitleSource: SubtitleSource.OPENSUBTITLES,
   credentialKind: CredentialKind.ACCOUNT,
@@ -399,6 +401,42 @@ describe('the sync slots of the subtitle list', () => {
         })),
       ),
     );
+  });
+
+  it('answers by the list deadline with the first states when the state re-read hangs', async () => {
+    const userConfig = await createListUserConfig();
+    await storeSyncVideo({eligibleCount: 2, machineTranslatedCount: 0});
+    const stateReadGate = Promise.withResolvers();
+    onTestFinished(() => stateReadGate.resolve());
+    const withScope = SubtitleSyncMap.withScope.bind(SubtitleSyncMap);
+    let slotStateReadCount = 0;
+    vi.spyOn(SubtitleSyncMap, 'withScope').mockImplementation(
+      (...scopeArgs) => {
+        const scopedModel = withScope(...scopeArgs);
+        return {
+          findAll: async findOptions => {
+            if (findOptions.where[Op.or].length > 1) {
+              slotStateReadCount += 1;
+              if (slotStateReadCount > 1) {
+                await stateReadGate.promise;
+              }
+            }
+            return scopedModel.findAll(findOptions);
+          },
+        };
+      },
+    );
+
+    const {subtitles, elapsedMs} = await measureSubtitleList({userConfig});
+    stateReadGate.resolve();
+    await drainBackgroundQueues();
+
+    expect(slotStateReadCount).toBe(2);
+    expect(listSyncStateWords(subtitles)).toEqual(['Syncing', 'Syncing']);
+    expect(elapsedMs).toBeLessThan(
+      config.subtitleListDeadline + LIST_DEADLINE_TOLERANCE_MS,
+    );
+    expect(await SubtitleSyncMap.count()).toBe(2);
   });
 
   it('answers a play whose slots all have maps at once, starting no sync job', async () => {
@@ -1240,7 +1278,9 @@ describe('the unstored exact release-name reference of a first play', () => {
     );
 
     expect(listSyncStateWords(subtitles)).toEqual(['Syncing', 'Syncing']);
-    expect(elapsedMs).toBeGreaterThanOrEqual(config.subtitleListDeadline - 50);
+    expect(elapsedMs).toBeGreaterThanOrEqual(
+      config.subtitleListDeadline - LIST_DEADLINE_READ_RESERVE_MAX_MS,
+    );
     expect(elapsedMs).toBeLessThan(
       config.subtitleListDeadline + LIST_DEADLINE_TOLERANCE_MS,
     );

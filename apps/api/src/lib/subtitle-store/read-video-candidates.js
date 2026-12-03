@@ -417,7 +417,7 @@ function isUnstoredSyncReferenceFile(candidate) {
   return isSingleSubtitleFile(candidate) && candidate.fileFacts === null;
 }
 
-function isSingleSubtitleFile(candidate) {
+export function isSingleSubtitleFile(candidate) {
   return !candidate.isSitePack && !hasSiteParts(candidate);
 }
 
