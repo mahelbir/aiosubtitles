@@ -2,7 +2,10 @@ import {setImmediate as yieldToEventLoop} from 'node:timers/promises';
 import {strToU8} from 'fflate';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {StatusCodes} from 'http-status-codes';
-import {CredentialKind} from '@repo/shared/constants/credential.js';
+import {
+  CredentialKind,
+  CredentialStatus,
+} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {SubtitleFileOrigin} from '../../src/db/models/subtitle-file.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
@@ -89,10 +92,28 @@ const opensubtitlesClient = createFixtureSubtitleSourceClient({
   credentialKinds: [CredentialKind.ACCOUNT, CredentialKind.API_KEY],
 });
 
+const wyzieClient = createFixtureSubtitleSourceClient({
+  subtitleSource: SubtitleSource.WYZIE,
+  credentialKinds: [CredentialKind.API_KEY],
+  canSearchWithoutCredential: vi.fn(() => false),
+  canDownloadWithoutCredential: vi.fn(() => false),
+  readQuota: vi.fn(),
+});
+
+const communityClient = createFixtureSubtitleSourceClient({
+  subtitleSource: SubtitleSource.STREMIO_COMMUNITY_SUBTITLES,
+  credentialKinds: [CredentialKind.ACCESS_TOKEN],
+  isSearchCredentialScoped: true,
+  canSearchWithoutCredential: vi.fn(() => false),
+  canDownloadWithoutCredential: vi.fn(() => false),
+});
+
 const fixtureClients = [
   thesubtitledbClient,
   yifyClient,
   subdlClient,
+  wyzieClient,
+  communityClient,
   opensubtitlesClient,
 ];
 
@@ -112,6 +133,7 @@ beforeEach(() => {
       .mockReset()
       .mockImplementation(async () => toDownload(nextTrackSrt()));
   }
+  wyzieClient.readQuota.mockReset();
 });
 
 afterEach(async () => {
@@ -313,6 +335,63 @@ describe('the sync helper language search', () => {
     expect(subdlClient.searchSubtitles).toHaveBeenCalledWith(
       expect.objectContaining({languageCodes: [HELPER_LANGUAGE]}),
       expect.objectContaining({apiKey: 'subdl-key'}),
+    );
+  });
+
+  it('skips a source whose user key is past its background quota share, and searches it within the share', async () => {
+    const credentials = [
+      {
+        subtitleSource: SubtitleSource.WYZIE,
+        credentialKind: CredentialKind.API_KEY,
+        credentialSecret: {apiKey: 'wyzie-key'},
+      },
+    ];
+    const [spentConfig, freshConfig] = await Promise.all([
+      createHelperUserConfig({credentials}),
+      createHelperUserConfig({credentials}),
+    ]);
+    wyzieClient.readQuota.mockResolvedValue({
+      credentialStatus: CredentialStatus.VALID,
+      quotaRemainingCount: 100,
+      quotaAllowedCount: 1000,
+      quotaResetAt: null,
+    });
+
+    await getSubtitleList({userConfig: spentConfig});
+    const spentSources = listHelperSearchSources();
+    wyzieClient.searchSubtitles.mockClear();
+    wyzieClient.readQuota.mockResolvedValue({
+      credentialStatus: CredentialStatus.VALID,
+      quotaRemainingCount: 1000,
+      quotaAllowedCount: 1000,
+      quotaResetAt: null,
+    });
+    await getSubtitleList({userConfig: freshConfig});
+
+    expect(wyzieClient.readQuota).toHaveBeenCalled();
+    expect(spentSources).not.toContain(SubtitleSource.WYZIE);
+    expect(wyzieClient.searchSubtitles).toHaveBeenCalledWith(
+      expect.objectContaining({languageCodes: [HELPER_LANGUAGE]}),
+      expect.objectContaining({apiKey: 'wyzie-key'}),
+    );
+  });
+
+  it('never searches a credential-scoped source', async () => {
+    const userConfig = await createHelperUserConfig({
+      credentials: [
+        {
+          subtitleSource: SubtitleSource.STREMIO_COMMUNITY_SUBTITLES,
+          credentialKind: CredentialKind.ACCESS_TOKEN,
+          credentialSecret: {accessToken: 'community-token'},
+        },
+      ],
+    });
+
+    await getSubtitleList({userConfig});
+
+    expect(communityClient.searchSubtitles).toHaveBeenCalled();
+    expect(listHelperSearchSources()).not.toContain(
+      SubtitleSource.STREMIO_COMMUNITY_SUBTITLES,
     );
   });
 });

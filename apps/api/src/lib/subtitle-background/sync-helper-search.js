@@ -24,6 +24,7 @@ import {
   toPlayKey,
 } from './background-jobs.js';
 import {runBackgroundJob, trackBackgroundJob} from './background-queues.js';
+import {createBackgroundSpendCheck} from './quota-spending.js';
 
 export const SUBTITLE_SYNC_HELPER_DOWNLOAD_MAX = 10;
 
@@ -166,18 +167,26 @@ async function runSyncHelperSearch({
     videoId: videoContext.videoId,
     videoContext,
   });
-  const downloadedIds = await downloadExactNameCandidates({
+  await downloadExactNameCandidates({
     candidates,
     videoContext,
     cachedUserConfig,
     subtitleSourceRegistry,
   });
+  if (signal.aborted) {
+    return;
+  }
+  const storedCandidates = await readVideoCandidates({
+    videoId: videoContext.videoId,
+    videoContext,
+  });
   await compareWithReferences({
     videoContext,
-    candidateSubtitleIds: uniq([
-      ...downloadedIds,
-      ...candidates.map(({fileSubtitleId}) => fileSubtitleId).filter(Boolean),
-    ]),
+    candidateSubtitleIds: uniq(
+      storedCandidates
+        .map(({fileSubtitleId}) => fileSubtitleId)
+        .filter(Boolean),
+    ),
   });
 }
 
@@ -204,6 +213,15 @@ async function searchHelperLanguage({
     credentials,
   });
   if (hasConfiguredCredential && switchedCredentials.length === 0) {
+    return;
+  }
+  const canSpendCredential = createBackgroundSpendCheck({
+    client,
+    cachedUserConfig: jobUserConfig,
+    credentials: switchedCredentials,
+    signal,
+  });
+  if (canSpendCredential && !(await canSpendCredential())) {
     return;
   }
   await searchSubtitleSource({
@@ -265,12 +283,8 @@ function isExactNameDownloadTarget({
   );
 }
 
-function canSearchSyncHelperLanguage({
-  subtitleSource,
-  isSearchCredentialScoped,
-}) {
+function canSearchSyncHelperLanguage({subtitleSource}) {
   return (
-    !isSearchCredentialScoped &&
     SubtitleSource.has(subtitleSource) &&
     SubtitleSource.item(subtitleSource).canSearchSyncHelperLanguage === true
   );

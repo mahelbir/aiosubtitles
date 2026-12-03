@@ -124,7 +124,7 @@ describe('SubtitleSource', () => {
     ]);
   });
 
-  it('searches the sync helper language on every source but OpenSubtitles', () => {
+  it('searches the sync helper language on every source but OpenSubtitles and Community Subtitles', () => {
     const subtitleSourceList = SubtitleSource.toList({
       extra: subtitleSourceItem => ({
         canSearchSyncHelperLanguage:
@@ -142,7 +142,10 @@ describe('SubtitleSource', () => {
       subtitleSourceList
         .filter(({canSearchSyncHelperLanguage}) => !canSearchSyncHelperLanguage)
         .map(({value}) => value),
-    ).toEqual([SubtitleSource.OPENSUBTITLES]);
+    ).toEqual([
+      SubtitleSource.OPENSUBTITLES,
+      SubtitleSource.STREMIO_COMMUNITY_SUBTITLES,
+    ]);
   });
 
   it.each(SUBTITLE_SOURCES)(

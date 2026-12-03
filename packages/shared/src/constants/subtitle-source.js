@@ -113,7 +113,7 @@ export const SubtitleSource = Enum({
     value: 'stremio-community-subtitles',
     label: 'Community Subtitles',
     isListImprovementOnByDefault: true,
-    canSearchSyncHelperLanguage: true,
+    canSearchSyncHelperLanguage: false,
     subtitleSourcePhase: 2,
     credentialRequirement: CredentialRequirement.REQUIRED,
     credentialKinds: [CredentialKind.ACCESS_TOKEN],

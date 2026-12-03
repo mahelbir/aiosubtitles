@@ -263,26 +263,34 @@ export default async function (fastify, opts) {
           syncStates,
         });
         if (syncSlotRows.length > 0) {
-          reply.then(
-            () =>
-              Promise.try(() =>
-                scheduleSyncSlots({
-                  syncSlotRows,
-                  syncStates,
-                  syncReference,
-                  cachedUserConfig,
-                  videoContext,
-                  subtitleSourceRegistry,
-                }),
-              ).catch(error => {
-                request.log.warn(
-                  {errorName: error?.name},
-                  'Subtitle sync could not be scheduled.',
-                );
+          scheduleAfterReply({
+            request,
+            reply,
+            failureMessage: 'Subtitle sync could not be scheduled.',
+            scheduleWork: () =>
+              scheduleSyncSlots({
+                syncSlotRows,
+                syncStates,
+                syncReference,
+                cachedUserConfig,
+                videoContext,
+                subtitleSourceRegistry,
               }),
-            noop,
-          );
+          });
         }
+        scheduleAfterReply({
+          request,
+          reply,
+          failureMessage: 'The sync helper search could not be scheduled.',
+          scheduleWork: () =>
+            scheduleSyncHelperSearch({
+              cachedUserConfig,
+              videoContext,
+              searchQuery,
+              syncReference,
+              subtitleSourceRegistry,
+            }),
+        });
         if (hiddenSubtitleCount > 0) {
           subtitles.push(
             buildNoticeRow({
@@ -308,35 +316,33 @@ export default async function (fastify, opts) {
         if (credentialsBySource === null) {
           return {subtitles};
         }
-        reply.then(
-          () =>
-            Promise.try(() => {
-              scheduleListBackgroundWork({
-                cachedUserConfig,
-                videoContext,
-                candidates: videoCandidates,
-                credentialsBySource,
-                subtitleSourceRegistry,
-              });
-              scheduleSyncHelperSearch({
-                cachedUserConfig,
-                videoContext,
-                searchQuery,
-                syncReference,
-                subtitleSourceRegistry,
-              });
-            }).catch(error => {
-              request.log.warn(
-                {errorName: error?.name},
-                'Background work could not be scheduled.',
-              );
+        scheduleAfterReply({
+          request,
+          reply,
+          failureMessage: 'Background work could not be scheduled.',
+          scheduleWork: () =>
+            scheduleListBackgroundWork({
+              cachedUserConfig,
+              videoContext,
+              candidates: videoCandidates,
+              credentialsBySource,
+              subtitleSourceRegistry,
             }),
-          noop,
-        );
+        });
         return {subtitles};
       },
     );
   }
+}
+
+function scheduleAfterReply({request, reply, failureMessage, scheduleWork}) {
+  reply.then(
+    () =>
+      Promise.try(scheduleWork).catch(error => {
+        request.log.warn({errorName: error?.name}, failureMessage);
+      }),
+    noop,
+  );
 }
 
 async function readCredentialsBySource({cachedUserConfig, clients}) {
