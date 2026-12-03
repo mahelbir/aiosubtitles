@@ -231,7 +231,8 @@ product chooses it.
 
 - Every helper file is a possible reference.
 - Its corroborators are the other helper files and the user-language candidates that `compareCueTimings` puts in its
-  time family. A file with the reference's content key never corroborates.
+  time family. A file with the reference's content key never corroborates. Corroborators are counted by distinct
+  content key; copies of one file count once.
 - A helper file qualifies when it has at least one user-language corroborator and at least _m_ corroborators in all.
   _m_ is measured at 1, 2 and 3; those are family sizes 2, 3 and 4 with the reference counted.
 - Among the qualifying files, the one with the most corroborators wins, then the most dialogue cues, then the lowest

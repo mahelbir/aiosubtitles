@@ -147,6 +147,18 @@ describe('pickConsensusReference', () => {
     expect(pickConsensusAt(video, helperFiles, 1)).toBeNull();
   });
 
+  it('counts corroborators sharing a content key once', () => {
+    const helperFiles = [
+      toHelperFile('V90/h01'),
+      toHelperFile('V90/h02', {contentKey: 'copied-key'}),
+    ];
+    const video = toVideo([toCandidate('V90/c1', {contentKey: 'copied-key'})]);
+    expect(pickConsensusAt(video, helperFiles, 2)).toBeNull();
+    expect(pickConsensusAt(video, helperFiles, 1)?.referenceCandidateId).toBe(
+      'V90/h01',
+    );
+  });
+
   it('honours the corroborator minimum', () => {
     const helperFiles = [toHelperFile('V90/h01'), toHelperFile('V90/h02')];
     const video = toVideo([toCandidate('V90/c1')]);

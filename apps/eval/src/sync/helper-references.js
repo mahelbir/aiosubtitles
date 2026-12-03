@@ -39,7 +39,7 @@ export const pickExactNameReference = (video, {helperFiles}) => {
   return toHelperReference(SyncReferenceMode.EXACT_NAME, bestMatch);
 };
 
-const countCorroborators = ({referenceFile, poolFiles, timingSettings}) =>
+const listCorroborators = ({referenceFile, poolFiles, timingSettings}) =>
   poolFiles.filter(
     poolFile =>
       poolFile.contentKey !== referenceFile.contentKey &&
@@ -48,28 +48,35 @@ const countCorroborators = ({referenceFile, poolFiles, timingSettings}) =>
         referenceCues: referenceFile.cues,
         timingSettings,
       }),
-  ).length;
+  );
+
+const countContentKeys = corroborators =>
+  new Set(corroborators.map(({contentKey}) => contentKey)).size;
 
 export const pickConsensusReference = (
   video,
   {helperFiles, corroboratorMin, timingSettings},
 ) => {
   const consensusEntries = helperFiles.map(helperFile => {
-    const userLanguageCorroboratorCount = countCorroborators({
+    const userLanguageCorroborators = listCorroborators({
       referenceFile: helperFile,
       poolFiles: video.candidates,
       timingSettings,
     });
-    const helperCorroboratorCount = countCorroborators({
+    const helperCorroborators = listCorroborators({
       referenceFile: helperFile,
       poolFiles: helperFiles,
       timingSettings,
     });
     return {
       helperFile,
-      userLanguageCorroboratorCount,
-      corroboratorCount:
-        userLanguageCorroboratorCount + helperCorroboratorCount,
+      userLanguageCorroboratorCount: countContentKeys(
+        userLanguageCorroborators,
+      ),
+      corroboratorCount: countContentKeys([
+        ...userLanguageCorroborators,
+        ...helperCorroborators,
+      ]),
     };
   });
   const [bestEntry] = orderBy(

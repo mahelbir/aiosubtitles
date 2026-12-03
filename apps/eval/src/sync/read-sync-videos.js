@@ -33,7 +33,7 @@ const readSyncCandidate = async ({corpusCandidate, frozenStore}) => {
 
 const readSyncVideo = async ({evalCase, frozenStore}) => ({
   videoCode: evalCase.caseCode,
-  videoFilename: evalCase.videoFilename,
+  videoFilename: evalCase.video.videoFilename,
   truthAuditStatus: evalCase.truthAuditStatus,
   truthKind: evalCase.truthKind,
   truthCues: toTruthCues(evalCase.truthCues),
