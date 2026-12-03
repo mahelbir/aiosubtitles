@@ -18,6 +18,7 @@ import {
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_MAX,
   SUBTITLE_LANGUAGE_LIMIT_MIN,
+  SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT,
   SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
   SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX,
   SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN,
@@ -91,8 +92,13 @@ export const userConfigPasswordField = z
     `Password must be at most ${USER_CONFIG_PASSWORD_LENGTH_MAX} characters`,
   );
 
+const subtitleLanguageField = getEnumField(
+  SubtitleLanguage,
+  'Choose a language from the list',
+);
+
 export const languageCodesField = z
-  .array(getEnumField(SubtitleLanguage, 'Choose a language from the list'))
+  .array(subtitleLanguageField)
   .min(USER_CONFIG_LANGUAGE_CODES_MIN, 'Choose at least one language')
   .max(
     USER_CONFIG_LANGUAGE_CODES_MAX,
@@ -151,6 +157,10 @@ export const subtitleSyncLanguageLimitField = z
   .min(SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN, SUBTITLE_SYNC_LANGUAGE_LIMIT_MESSAGE)
   .max(SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX, SUBTITLE_SYNC_LANGUAGE_LIMIT_MESSAGE)
   .default(SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT);
+
+export const subtitleSyncHelperLanguageField = subtitleLanguageField
+  .nullable()
+  .default(SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT);
 
 export function getSubtitleSyncLanguageLimitCheck() {
   return getCrossFieldCheck(
@@ -399,6 +409,7 @@ export const userConfigPreferenceFields = {
   shouldKeepAssStyling: shouldKeepAssStylingField,
   isSubtitleSyncEnabled: isSubtitleSyncEnabledField,
   subtitleSyncLanguageLimit: subtitleSyncLanguageLimitField,
+  subtitleSyncHelperLanguage: subtitleSyncHelperLanguageField,
 };
 
 const newUserConfigFields = {
@@ -473,6 +484,7 @@ export const userConfigSchema = z.object({
   shouldKeepAssStyling: z.boolean(),
   isSubtitleSyncEnabled: z.boolean(),
   subtitleSyncLanguageLimit: subtitleSyncLanguageLimitField.unwrap(),
+  subtitleSyncHelperLanguage: subtitleSyncHelperLanguageField.unwrap(),
   credentials: z.array(maskedCredentialSchema),
 });
 
@@ -481,6 +493,7 @@ export const subtitleSyncSettingsSchema = userConfigSchema
     isSubtitleSyncEnabled: true,
     subtitleSyncLanguageLimit: true,
     subtitleLanguageLimit: true,
+    subtitleSyncHelperLanguage: true,
   })
   .check(getSubtitleSyncLanguageLimitCheck());
 

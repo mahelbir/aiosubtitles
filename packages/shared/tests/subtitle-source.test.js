@@ -124,6 +124,27 @@ describe('SubtitleSource', () => {
     ]);
   });
 
+  it('searches the sync helper language on every source but OpenSubtitles', () => {
+    const subtitleSourceList = SubtitleSource.toList({
+      extra: subtitleSourceItem => ({
+        canSearchSyncHelperLanguage:
+          subtitleSourceItem.raw.canSearchSyncHelperLanguage,
+      }),
+    });
+
+    expect(
+      subtitleSourceList.every(
+        ({canSearchSyncHelperLanguage}) =>
+          typeof canSearchSyncHelperLanguage === 'boolean',
+      ),
+    ).toBe(true);
+    expect(
+      subtitleSourceList
+        .filter(({canSearchSyncHelperLanguage}) => !canSearchSyncHelperLanguage)
+        .map(({value}) => value),
+    ).toEqual([SubtitleSource.OPENSUBTITLES]);
+  });
+
   it.each(SUBTITLE_SOURCES)(
     'describes %s',
     (subtitleSource, label, subtitleSourcePhase, credentialRequirement) => {

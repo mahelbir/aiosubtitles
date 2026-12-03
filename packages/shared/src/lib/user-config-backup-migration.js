@@ -37,7 +37,20 @@ function addSubtitleSyncOptions(backup) {
   };
 }
 
+function addSubtitleSyncHelperLanguage(backup) {
+  return isPlainObject(backup.userConfig)
+    ? {
+        ...backup,
+        userConfig: {
+          subtitleSyncHelperLanguage: 'eng',
+          ...backup.userConfig,
+        },
+      }
+    : backup;
+}
+
 export const userConfigBackupMigration = createVersionMigration([
   addSubtitleOptions,
   addSubtitleSyncOptions,
+  addSubtitleSyncHelperLanguage,
 ]);

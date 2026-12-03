@@ -47,6 +47,7 @@ const SAVED_USER_CONFIG = {
   shouldKeepAssStyling: true,
   isSubtitleSyncEnabled: false,
   subtitleSyncLanguageLimit: 2,
+  subtitleSyncHelperLanguage: null,
   credentials: [
     {
       credentialId: '7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
@@ -190,6 +191,7 @@ describe('createUserConfigBackup', () => {
           shouldKeepAssStyling: true,
           isSubtitleSyncEnabled: false,
           subtitleSyncLanguageLimit: 2,
+          subtitleSyncHelperLanguage: null,
         },
       }),
       leftOutCredentialCount: 0,
@@ -323,6 +325,46 @@ describe('readUserConfigBackup', () => {
       isSubtitleSyncEnabled: false,
       subtitleSyncLanguageLimit: 2,
     });
+  });
+
+  it('adds the English sync helper to a version 3 file and keeps its other settings', () => {
+    const backup = JSON.parse(readFixture('v3.json'));
+
+    expect(read(readFixture('v3.json')).data.userConfigBackup).toEqual({
+      ...backup,
+      formatVersion: 4,
+      userConfig: {...backup.userConfig, subtitleSyncHelperLanguage: 'eng'},
+    });
+  });
+
+  it('keeps a sync helper language a version 3 file already carries', () => {
+    const backup = JSON.parse(readFixture('v3.json'));
+    const text = JSON.stringify({
+      ...backup,
+      userConfig: {...backup.userConfig, subtitleSyncHelperLanguage: null},
+    });
+
+    expect(
+      read(text).data.userConfigBackup.userConfig.subtitleSyncHelperLanguage,
+    ).toBeNull();
+  });
+
+  it('reads a version 4 file back unchanged', () => {
+    expect(read(readFixture('v4.json')).data.userConfigBackup).toEqual(
+      JSON.parse(readFixture('v4.json')),
+    );
+  });
+
+  it('refuses a sync helper language outside the catalog', () => {
+    const backup = JSON.parse(readFixture('v4.json'));
+    const text = JSON.stringify({
+      ...backup,
+      userConfig: {...backup.userConfig, subtitleSyncHelperLanguage: 'en'},
+    });
+
+    expect(read(text).error?.issues.map(({path}) => path)).toEqual([
+      ['userConfig', 'subtitleSyncHelperLanguage'],
+    ]);
   });
 
   it('refuses more synced subtitles than subtitles per language while sync is on', () => {
@@ -703,6 +745,9 @@ describe('released backup formats', () => {
       .userConfig;
 
     expect(properties.languageCodes.items.enum).toBe(CATALOG_PLACEHOLDER);
+    expect(properties.subtitleSyncHelperLanguage.anyOf[0].enum).toBe(
+      CATALOG_PLACEHOLDER,
+    );
     expect(properties.subtitleSourceSwitchStates.propertyNames.enum).toBe(
       CATALOG_PLACEHOLDER,
     );

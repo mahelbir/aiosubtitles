@@ -22,6 +22,8 @@ export const SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX = 5;
 
 export const SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT = 3;
 
+export const SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT = 'eng';
+
 export const CREDENTIAL_SECRET_LENGTH_MAX = 512;
 
 export const USER_CONFIG_BACKUP_FORMAT = 'aiosubtitles-user-config';

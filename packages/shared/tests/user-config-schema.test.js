@@ -36,6 +36,7 @@ import {
   subtitleSourceOptionSchema,
   subtitleNotePlacementsField,
   subtitleSourceSwitchStatesField,
+  subtitleSyncHelperLanguageField,
   subtitleSyncLanguageLimitField,
   subtitleSyncSettingsSchema,
   updateUserConfigSchema,
@@ -488,6 +489,7 @@ describe('subtitle sync', () => {
         isSubtitleSyncEnabled: true,
         subtitleSyncLanguageLimit: 5,
         subtitleLanguageLimit: 3,
+        subtitleSyncHelperLanguage: 'eng',
       }),
     ).toEqual([['subtitleSyncLanguageLimit']]);
     expect(
@@ -495,8 +497,51 @@ describe('subtitle sync', () => {
         isSubtitleSyncEnabled: false,
         subtitleSyncLanguageLimit: 5,
         subtitleLanguageLimit: 3,
+        subtitleSyncHelperLanguage: 'eng',
       }).success,
     ).toBe(true);
+  });
+
+  it('defaults the sync helper language to English for a new configuration', () => {
+    expect(
+      createUserConfigSchema.parse(getNewConfig()).subtitleSyncHelperLanguage,
+    ).toBe('eng');
+    expect(subtitleSyncHelperLanguageField.parse(undefined)).toBe('eng');
+  });
+
+  it.each(['eng', 'tur', null])(
+    'takes %s as the sync helper language',
+    language => {
+      expect(subtitleSyncHelperLanguageField.parse(language)).toBe(language);
+    },
+  );
+
+  it.each(['xx', 'en'])('refuses %s as the sync helper language', language => {
+    expect(getIssueMessages(subtitleSyncHelperLanguageField, language)).toEqual(
+      ['Choose a language from the list'],
+    );
+  });
+
+  it('takes a sync helper language the configuration already lists', () => {
+    expect(
+      createUserConfigSchema.parse(
+        getNewConfig({subtitleSyncHelperLanguage: 'tur'}),
+      ).subtitleSyncHelperLanguage,
+    ).toBe('tur');
+  });
+
+  it('takes the sync helper language in a patch and in the stored sync settings', () => {
+    expect(
+      updateUserConfigSchema.parse({subtitleSyncHelperLanguage: null}),
+    ).toEqual({subtitleSyncHelperLanguage: null});
+    expect(
+      subtitleSyncSettingsSchema.parse({
+        isSubtitleSyncEnabled: true,
+        subtitleSyncLanguageLimit: 3,
+        subtitleLanguageLimit: 5,
+        subtitleSyncHelperLanguage: 'eng',
+      }),
+    ).toMatchObject({subtitleSyncHelperLanguage: 'eng'});
   });
 
   it('leaves a patch that sends one limit alone', () => {
@@ -1156,6 +1201,7 @@ describe('user config edge cases', () => {
         shouldKeepAssStyling: false,
         isSubtitleSyncEnabled: true,
         subtitleSyncLanguageLimit: 3,
+        subtitleSyncHelperLanguage: 'eng',
         credentials: [],
       }),
     ).toEqual([['subtitleLanguageLimit']]);
@@ -1217,6 +1263,7 @@ describe('response schemas', () => {
       shouldKeepAssStyling: true,
       isSubtitleSyncEnabled: false,
       subtitleSyncLanguageLimit: 5,
+      subtitleSyncHelperLanguage: null,
       credentials: [maskedCredential],
     };
     expect(userConfigSchema.parse(userConfig)).toEqual(userConfig);
@@ -1238,6 +1285,7 @@ describe('response schemas', () => {
           shouldKeepAssStyling: false,
           isSubtitleSyncEnabled: true,
           subtitleSyncLanguageLimit: 3,
+          subtitleSyncHelperLanguage: 'eng',
           credentials: [],
         })
         .error?.issues.map(({path}) => path),

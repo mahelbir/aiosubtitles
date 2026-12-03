@@ -1,10 +1,10 @@
 {
-  "formatVersion": 3,
+  "formatVersion": 4,
   "shape": {
     "type": "object",
     "properties": {
       "format": {"type": "string", "const": "aiosubtitles-user-config"},
-      "formatVersion": {"type": "number", "const": 3},
+      "formatVersion": {"type": "number", "const": 4},
       "addonManifestVersion": {"type": "string", "minLength": 1, "maxLength": 32},
       "exportedAt": {"type": "string", "format": "date-time"},
       "userConfig": {
@@ -62,6 +62,10 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 5
+          },
+          "subtitleSyncHelperLanguage": {
+            "default": "eng",
+            "anyOf": [{"type": "string", "enum": "<catalog>"}, {"type": "null"}]
           },
           "credentials": {
             "type": "array",
