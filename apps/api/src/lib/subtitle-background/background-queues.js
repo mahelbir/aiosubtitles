@@ -72,10 +72,6 @@ export function enqueueBackgroundJob({subtitleSource, jobKey, runJob}) {
   return addBackgroundJob({subtitleSource, jobKey, runJob}) !== null;
 }
 
-export async function runBackgroundJob({subtitleSource, runJob}) {
-  return addBackgroundJob({subtitleSource, runJob});
-}
-
 function addBackgroundJob({subtitleSource, jobKey, runJob}) {
   if (isStopped || (jobKey && waitingJobKeys.has(jobKey))) {
     return null;

@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {
   drainBackgroundQueues,
-  runBackgroundJob,
+  enqueueBackgroundJob,
   stopBackgroundWork,
   trackBackgroundJob,
 } from '../../src/lib/subtitle-background/background-queues.js';
@@ -15,24 +15,36 @@ const logger = vi.hoisted(() => ({
 vi.mock('../../src/lib/logger.js', () => ({createLogger: () => logger}));
 
 describe('background queues', () => {
-  it('answers the result of a job run on the queue of its source', async () => {
-    await expect(
-      runBackgroundJob({
-        subtitleSource: SubtitleSource.YIFY,
-        runJob: async ({signal}) => ({isAborted: signal.aborted}),
-      }),
-    ).resolves.toEqual({isAborted: false});
+  it('runs a queued job on the queue of its source with a live signal', async () => {
+    const jobSignals = [];
+
+    const isQueued = enqueueBackgroundJob({
+      subtitleSource: SubtitleSource.YIFY,
+      runJob: async ({signal}) => {
+        jobSignals.push(signal.aborted);
+      },
+    });
+    await drainBackgroundQueues();
+
+    expect(isQueued).toBe(true);
+    expect(jobSignals).toEqual([false]);
   });
 
-  it('answers null for a queued job that fails', async () => {
-    await expect(
-      runBackgroundJob({
-        subtitleSource: SubtitleSource.YIFY,
-        runJob: async () => {
-          throw new Error('The download failed.');
-        },
-      }),
-    ).resolves.toBeNull();
+  it('logs a queued job that fails without failing the queue', async () => {
+    logger.warn.mockClear();
+
+    enqueueBackgroundJob({
+      subtitleSource: SubtitleSource.YIFY,
+      runJob: async () => {
+        throw new Error('The download failed.');
+      },
+    });
+    await drainBackgroundQueues();
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      {subtitleSource: SubtitleSource.YIFY, errorName: 'Error'},
+      'Background job failed.',
+    );
   });
 
   it('waits for a tracked job when the queues drain', async () => {
@@ -55,23 +67,25 @@ describe('background queues', () => {
   });
 
   it('logs no failure for a queued job the shutdown window clears', async () => {
-    const runningJob = runBackgroundJob({
+    let hasClearedJobRun = false;
+    enqueueBackgroundJob({
       subtitleSource: SubtitleSource.YIFY,
       runJob: ({signal}) =>
         new Promise(resolve => {
           signal.addEventListener('abort', () => resolve(null), {once: true});
         }),
     });
-    const clearedJob = runBackgroundJob({
+    enqueueBackgroundJob({
       subtitleSource: SubtitleSource.YIFY,
-      runJob: async () => 'downloaded',
+      runJob: async () => {
+        hasClearedJobRun = true;
+      },
     });
     logger.warn.mockClear();
 
     await drainBackgroundQueues({signal: AbortSignal.abort()});
 
-    await expect(clearedJob).resolves.toBeNull();
-    await expect(runningJob).resolves.toBeNull();
+    expect(hasClearedJobRun).toBe(false);
     expect(logger.warn).not.toHaveBeenCalledWith(
       expect.anything(),
       'Background job failed.',
@@ -88,13 +102,13 @@ describe('background queues', () => {
       hasJobRun = true;
     };
 
-    const queuedResult = await runBackgroundJob({
+    const isQueued = enqueueBackgroundJob({
       subtitleSource: SubtitleSource.YIFY,
       runJob: markJobRun,
     });
     await trackBackgroundJob(markJobRun);
 
-    expect(queuedResult).toBeNull();
+    expect(isQueued).toBe(false);
     expect(hasJobRun).toBe(false);
   });
 });
