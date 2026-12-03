@@ -14,14 +14,14 @@ this file wins. The ranking metrics stay in `apps/eval/metrics.md`; nothing here
 
 ## 0. Rules that apply to every sync metric
 
-| Rule               | Statement                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Read-only corpus   | The harness reads Atlas (`--atlas <path>`) and the helper dataset (`--helper-dataset <path>`) by absolute path and writes nothing to either.                 |
-| Frozen first       | The criteria and every threshold below are written before the first scored run. No value is changed after looking at a result.                               |
-| Privacy            | Committed reports hold aggregates and video codes only. No release names, file names, row ids, candidate ids, URLs, hashes of private files or tokens.       |
-| Determinism        | The same corpus, code and engine give the same scores. Time per job (§3.9) is the one wall-clock value; it is reported, never compared byte for byte.        |
-| Corpus fingerprint | Every report records the SHA-256 of `eval/corpus/index.json`, of each `case.json` it read, of the helper dataset's `manifest.json` (§1.4), and of this file. |
-| Rounding           | Values are rounded once, with the ranking eval's `normalizeScore`, before any comparison or tie check.                                                       |
+| Rule               | Statement                                                                                                                                                                                                                                                                  |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read-only corpus   | The harness reads Atlas (`--atlas <path>`) and the helper dataset (`--helper-dataset <path>`) by absolute path and writes nothing to either.                                                                                                                               |
+| Frozen first       | The criteria and every threshold below are written before the first scored run. No value is changed after looking at a result.                                                                                                                                             |
+| Privacy            | Committed reports hold aggregates and video codes only. No release names, file names, row ids, candidate ids, URLs, hashes of private files or tokens. The file SHA-256 digests recorded in the header (§0 Corpus fingerprint, §10) are allowed; raw video hashes are not. |
+| Determinism        | The same corpus, code and engine give the same scores. Time per job (§3.9) is the one wall-clock value; it is reported, never compared byte for byte.                                                                                                                      |
+| Corpus fingerprint | Every report records the SHA-256 of `eval/corpus/index.json`, of each `case.json` it read, of the helper dataset's `manifest.json` (§1.4), and of this file.                                                                                                               |
+| Rounding           | Values are rounded once, with the ranking eval's `normalizeScore`, before any comparison or tie check.                                                                                                                                                                     |
 
 ## 1. Units
 
@@ -60,8 +60,8 @@ reference has text and an abort signal, and returns a timing map. The map is app
 jobs, the strict consensus tier jobs at each _m_, each download-cap run of §7 and the sensitivity run of §8) counts its
 engine failures and keeps the first failure's message, absolute paths replaced by `<path>`; the report prints both. A
 threshold run in which every job failed writes no report and stops with that message, so a broken engine is never
-scored as unchanged cues. A tier whose every job failed is reported as not scored, with its first message, and does not
-ship (§6).
+scored as unchanged cues. A tier with at least one job whose every job failed is reported as not scored, with its first
+message, and does not ship (§6.7). A tier or threshold run with zero jobs prints `no jobs` (§6.7).
 
 The verdict of a job is `checkSyncFit` on the re-timed cues against the job's reference, with the threshold set under
 test.
@@ -74,10 +74,11 @@ which leave out rows already in the reference's family. Each runs once, in mode 
 
 - An input of its own: a private, git-ignored dataset at `.agents/data/eval-private/helper-language/v1/`, which the
   CLI reads by absolute path through `--helper-dataset`, as it reads Atlas. Atlas stays read-only.
-- Its manifest is `manifest.json` at the dataset root, with one entry per file: the case code and the source, the
-  release names and the site-pack flag, the SHA-256 of the file, and its position in the selection order. The manifest
-  holds nothing derived from the truth; the eval computes every class itself. The SHA-256 of `manifest.json` is
-  recorded in the report header.
+- Its manifest is `manifest.json` at the dataset root. It holds the dataset's `languageCode` (`eng`) and one entry per
+  file: the case code and the source, the helper file id (`helperFileId`), the release names (`releaseNames`) and the
+  site-pack flag, the SHA-256 of the file, and its position in the selection order (`selectionRank`, from 1 within
+  each case). The manifest holds nothing derived from the truth; the eval computes every class itself. The SHA-256 of
+  `manifest.json` is recorded in the report header.
 - The manifest also records its selection rule, exactly as the trial's `download-english.mjs` applies it. A dataset
   built by a different rule is a new version.
 - Version 1 keeps only the trial's files that the trial marked valid: 117 English files over the 12 cases, at most 10
@@ -87,6 +88,23 @@ which leave out rows already in the reference's family. Each runs once, in mode 
   English (`eng`). A helper file's dialogue cues follow §2.1.
 - The video's candidates are its valid first-of-key candidates with a raw blob; they are the user-language candidates
   of §6.
+
+### 1.5 Ids, languages, names and content keys
+
+- Ids: a corpus candidate's id is its `case.json` candidate id (`<caseCode>/c<n>`). A helper file's id is its
+  `helperFileId`, `<caseCode>/h<two-digit selection rank>`, which the dataset reader exposes as `candidateId`. Every
+  "lowest id" in this file compares ids as plain strings in code-point order, across both id spaces, so on a tie a
+  corpus candidate sorts before a helper file.
+- Languages: a corpus candidate's language is its row's language code as the corpus stores it (the `languageCode` that
+  `read-corpus` exposes, ISO 639-2, for example `tur`). A helper file's language is the manifest's `languageCode`
+  (`eng`). A pair is cross-language when the reference's and the job candidate's codes differ, compared as stored
+  strings. Every other pair is same-language and uses the shipped set (§5), a corpus case whose own candidates are
+  English included.
+- Stream file name: the case's `local.json` → `stream.fileName` (the `videoFilename` that `read-corpus` exposes).
+- Release names: a corpus candidate's release names are those parsed from its row id (`parsedRowId.releaseNames`, as
+  v1's tier 2 uses). A helper file's release names are its manifest `releaseNames`.
+- Content key: for a corpus candidate and a helper file alike, `fileFacts.contentKey` from `buildFileFacts` of
+  `@repo/subtitle-core`, run on the raw bytes.
 
 ## 2. Per-line error
 
@@ -147,11 +165,14 @@ bake-off chose.
 - Jobs: the cross-language tier jobs: the exact release-name tier jobs and the strict consensus tier jobs at _m_ = 1
   whose reference language differs from the job candidate's. Because the chain domain of §6.2 depends on the set this
   section accepts, both tiers here take their jobs on every video where they pick a reference. A (job candidate,
-  reference) pair counts once, however many tiers give it. One run, with the engine named by `--engine`.
-- Threshold sets: v1's 27-set grid below plus the shipped set (`SUBTITLE_SYNC_FIT_THRESHOLDS` of
-  `@repo/subtitle-core/sync/check-sync-fit.js`, as it ships when this file freezes). Each grid set changes only the
-  three listed fields of SubLock's set (`SUBLOCK_SYNC_FIT_THRESHOLDS`); every other field keeps SubLock's value. The
-  grid holds 27 sets, SubLock's set among them. A set that equals a grid set in every field runs once.
+  reference) pair counts once, however many tiers give it. One run, with the engine named by `--engine`. With zero
+  such jobs, the run prints `no jobs`, no set is accepted, and the shipped set applies.
+- Threshold sets: v1's 27-set grid below. Each grid set changes only the three listed fields of SubLock's set
+  (`SUBLOCK_SYNC_FIT_THRESHOLDS`); every other field keeps SubLock's value. The grid holds 27 sets, SubLock's set among
+  them.
+- The shipped set (`SUBTITLE_SYNC_FIT_THRESHOLDS` of `@repo/subtitle-core/sync/check-sync-fit.js`, as it ships when
+  this file freezes) is a grid set: it equals the grid set with `coverage` 0.88, `meanGroupCost` 2.0 and
+  `residualP90Ms` 500 in every field. The pool is therefore the 27 grid sets.
 
 | Field           | Grid values      | SubLock value |
 | --------------- | ---------------- | ------------- |
@@ -161,7 +182,7 @@ bake-off chose.
 
 - Per set: the synced share (`synced` verdicts / jobs) and confident-wrong (§3.7, count and share of `synced`
   verdicts).
-- Accepted set: the strictest SubLock-derived set that keeps confident-wrong at most 2 % (0.02) of its `synced`
+- Accepted set: the strictest set among the 27 grid sets that keeps confident-wrong at most 2 % (0.02) of its `synced`
   verdicts while keeping the most `synced` results. Among the sets within that share, the most `synced` verdicts win;
   equal counts go to the lower confident-wrong count, then to the stricter set: the higher `coverage`, then the lower
   `meanGroupCost`, then the lower `residualP90Ms`. A set with no `synced` verdict has an undefined share and is never
@@ -201,6 +222,7 @@ bake-off chose.
   name key of the case's stream file name. Among several, the one with the most dialogue cues wins, then the lowest id.
 - A video whose stream file name is missing, has an empty key, or is meaningless by the existing name rule
   (`isMeaninglessName`) has no exact release-name reference.
+- The stream file name, the release names, the ids and the languages are those of §1.5.
 
 ### 6.4 Strict consensus tier
 
@@ -234,16 +256,19 @@ product chooses it.
   column is undefined (§3.11) and does not block the tier.
 - Consensus ships at its smallest passing _m_; with none, it does not ship.
 
-### 6.7 A tier the engine never answered
+### 6.7 A tier with no jobs, or one the engine never answered
 
-A tier whose every job failed in the engine is not scored: the report prints `not scored` with its first failure
-message, and the tier does not ship. The threshold results and the other tiers' results still stand.
+- A tier or threshold run with zero jobs prints `no jobs`; a tier with zero jobs does not ship.
+- `not scored` applies only to a tier with at least one job whose every job failed in the engine: the report prints
+  `not scored` with its first failure message, and the tier does not ship.
+- The threshold results and the other tiers' results still stand.
 
 ### 6.8 Descriptive lines
 
 These decide nothing:
 
-- each tier alone, scored on every video where it picks a reference, whatever the tiers before it give;
+- each tier alone, scored on every video where it picks a reference, whatever the tiers before it give, with consensus
+  at _m_ = 1;
 - v1's `fits-text` line: the `fits-text` jobs of §1.2, scored as v1 scores tier 1.
 
 ## 7. Download cap (`sync-helper-tiers`)
@@ -257,11 +282,13 @@ These decide nothing:
 
 These decide nothing.
 
-- Time-family sensitivity: the strict consensus tier scored again at each _m_ with a start tolerance of 100 ms and a
-  matched share of 0.8, the other fields of the product setting unchanged. That setting picks the references and
-  builds the tier jobs; the chain domain is the one §6.2 gives, and each pair is judged with the set of §6.5. The
+- Time-family sensitivity: the strict consensus tier scored again at each _m_ with `cueStartToleranceMs` 100 and
+  `matchedCueShareMin` 0.8, the other fields of `DEFAULT_TIMING_SETTINGS` unchanged. That setting picks the references
+  and builds the tier jobs; the chain domain is the one §6.2 gives, and each pair is judged with the set of §6.5. The
   report gives jobs, synced, confident-wrong and added, on all videos and on passed-audit videos.
-- Per video, the count of unsynced `helper` jobs per failed gate (`failedGates` of `checkSyncFit`).
+- Failed gates: per video, per failed gate (`failedGates` of `checkSyncFit`), the count of unsynced jobs among the
+  exact release-name tier jobs and the strict consensus tier jobs at _m_ = 1, each on its §6.2 chain domain and judged
+  as §6.5 says. Only unsynced jobs are counted.
 - The hashless key check line: "The player-request dataset holds no stream with both a torrent title and a file name,
   so the hashless key check cannot run."
 
