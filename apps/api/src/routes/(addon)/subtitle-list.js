@@ -23,7 +23,7 @@ import {
   canSearchSyncHelperLanguage,
   searchSyncHelperLanguage,
   toSyncHelperSearchQuery,
-} from '../../lib/subtitle-background/sync-helper-search.js';
+} from '../../lib/subtitle-search/sync-helper-search.js';
 import {
   readDownloadCredentials,
   readSearchCredentials,

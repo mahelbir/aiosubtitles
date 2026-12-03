@@ -1,14 +1,14 @@
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {createLogger} from '../logger.js';
-import {searchSubtitleSource} from '../subtitle-search/search-subtitle-source.js';
+import {createBackgroundSpendCheck} from '../subtitle-background/quota-spending.js';
 import {
   applyListImprovementSwitch,
   readSearchCredentials,
 } from '../subtitle-source-credentials.js';
 import {toServedSearchQuery} from '../subtitle-sources/subtitle-source-contract.js';
-import {createBackgroundSpendCheck} from './quota-spending.js';
+import {searchSubtitleSource} from './search-subtitle-source.js';
 
-const logger = createLogger('subtitle-background');
+const logger = createLogger('subtitle-search');
 
 export function toSyncHelperSearchQuery({
   cachedUserConfig,
