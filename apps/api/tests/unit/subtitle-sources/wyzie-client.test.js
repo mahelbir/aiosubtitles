@@ -584,6 +584,36 @@ describe('wyzieClient credential check and quota', () => {
       ),
     ).toHaveLength(2);
   });
+
+  it('reads /usage again for a key once a search spends from it', async () => {
+    const [fakeSite, usageBody] = await Promise.all([
+      createFakeSite(),
+      readFixture(USAGE_FIXTURE),
+    ]);
+    const requestSubtitleSource = vi.fn(async request =>
+      new URL(request.url).pathname === '/usage'
+        ? toJsonResponse(StatusCodes.OK, usageBody)
+        : fakeSite(request),
+    );
+    const {client} = createTestClient(requestSubtitleSource);
+
+    await client.readQuota(credentialA);
+    await client.searchSubtitles(movieQuery, credentialA);
+    await client.readQuota(credentialA);
+
+    expect(
+      listRequestUrls(requestSubtitleSource).filter(
+        ({pathname}) => pathname === '/usage',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('counts one search call per source it asks, and one more for Hebrew', () => {
+    expect(wyzieClient.countSearchCalls(movieQuery)).toBe(2);
+    expect(
+      wyzieClient.countSearchCalls({...movieQuery, languageCodes: ['heb']}),
+    ).toBe(3);
+  });
 });
 
 describe('wyzieClient expired file links', () => {
@@ -689,7 +719,10 @@ describe('wyzieClient expired file links', () => {
 
   it('keeps the key plan in its own store by default', async () => {
     const requestSubtitleSource = await createFakeSite();
-    const client = createWyzieClient({requestSubtitleSource});
+    const client = createWyzieClient({
+      requestSubtitleSource,
+      quotaStore: createStoreSpy(),
+    });
     await client.searchSubtitles(movieQuery, credentialA);
     await client.searchSubtitles(movieQuery, credentialA);
     expect(

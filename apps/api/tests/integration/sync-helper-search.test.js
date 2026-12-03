@@ -9,13 +9,18 @@ import {
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {SubtitleFileOrigin} from '../../src/db/models/subtitle-file.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
+import {UserConfig} from '../../src/db/models/user-config.js';
 import {computeUrlCode} from '../../src/lib/stremio-row/url-code.js';
-import {drainBackgroundQueues} from '../../src/lib/subtitle-background/background-queues.js';
+import {
+  drainBackgroundQueues,
+  runBackgroundJob,
+} from '../../src/lib/subtitle-background/background-queues.js';
 import {SUBTITLE_SYNC_HELPER_DOWNLOAD_MAX} from '../../src/lib/subtitle-background/sync-helper-search.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SubtitleSourceBudgetScope} from '../../src/lib/subtitle-sources/subtitle-source-contract.js';
 import {persistSearchHits} from '../../src/lib/subtitle-store/persist-search-hits.js';
 import {storeSubtitleFile} from '../../src/lib/subtitle-store/store-subtitle-file.js';
+import {redis} from '../../src/redis/index.js';
 import {
   createStubVideoCatalog,
   requestAddonPath,
@@ -98,6 +103,7 @@ const wyzieClient = createFixtureSubtitleSourceClient({
   canSearchWithoutCredential: vi.fn(() => false),
   canDownloadWithoutCredential: vi.fn(() => false),
   readQuota: vi.fn(),
+  countSearchCalls: vi.fn(),
 });
 
 const communityClient = createFixtureSubtitleSourceClient({
@@ -134,6 +140,7 @@ beforeEach(() => {
       .mockImplementation(async () => toDownload(nextTrackSrt()));
   }
   wyzieClient.readQuota.mockReset();
+  wyzieClient.countSearchCalls.mockReset().mockReturnValue(1);
 });
 
 afterEach(async () => {
@@ -374,6 +381,75 @@ describe('the sync helper language search', () => {
       expect.objectContaining({languageCodes: [HELPER_LANGUAGE]}),
       expect.objectContaining({apiKey: 'wyzie-key'}),
     );
+  });
+
+  it('counts every search call of a source against its background quota share', async () => {
+    const credentials = [
+      {
+        subtitleSource: SubtitleSource.WYZIE,
+        credentialKind: CredentialKind.API_KEY,
+        credentialSecret: {apiKey: 'wyzie-key'},
+      },
+    ];
+    const [singleCallConfig, threeCallConfig] = await Promise.all([
+      createHelperUserConfig({credentials}),
+      createHelperUserConfig({credentials}),
+    ]);
+    wyzieClient.readQuota.mockResolvedValue({
+      credentialStatus: CredentialStatus.VALID,
+      quotaRemainingCount: 502,
+      quotaAllowedCount: 1000,
+      quotaResetAt: null,
+    });
+
+    await getSubtitleList({userConfig: singleCallConfig});
+    const singleCallSources = listHelperSearchSources();
+    wyzieClient.searchSubtitles.mockClear();
+    wyzieClient.countSearchCalls.mockReturnValue(3);
+    await getSubtitleList({userConfig: threeCallConfig});
+
+    expect(singleCallSources).toContain(SubtitleSource.WYZIE);
+    expect(wyzieClient.countSearchCalls).toHaveBeenCalledWith(
+      expect.objectContaining({languageCodes: [HELPER_LANGUAGE]}),
+    );
+    expect(listHelperSearchSources()).not.toContain(SubtitleSource.WYZIE);
+  });
+
+  it('starts no second search for the same play within the search cache window, even once the search cache is gone', async () => {
+    const userConfig = await createHelperUserConfig();
+
+    await getSubtitleList({userConfig});
+    const firstSources = listHelperSearchSources();
+    for (const client of fixtureClients) {
+      client.searchSubtitles.mockClear();
+    }
+    await redis.del(await redis.keys('subtitle-search-cache:v1:*'));
+    await getSubtitleList({userConfig});
+
+    expect(firstSources).not.toEqual([]);
+    expect(listHelperSearchSources()).toEqual([]);
+  });
+
+  it('does not search once sync turns off before its job runs', async () => {
+    const userConfig = await createHelperUserConfig();
+    const {promise: gate, resolve: openGate} = Promise.withResolvers();
+    for (const {subtitleSource} of helperSearchedClients) {
+      void runBackgroundJob({subtitleSource, runJob: () => gate});
+    }
+
+    const response = await requestAddonPath(
+      toListPath({userConfig, videoFilename: STREAM_FILENAME}),
+    );
+    await UserConfig.update(
+      {isSubtitleSyncEnabled: false},
+      {where: {id: userConfig.id}, individualHooks: true},
+    );
+    openGate();
+    await yieldToEventLoop();
+    await drainBackgroundQueues();
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    expect(listHelperSearchSources()).toEqual([]);
   });
 
   it('never searches a credential-scoped source', async () => {

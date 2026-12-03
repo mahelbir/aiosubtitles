@@ -157,11 +157,14 @@ export function createWyzieClient({
           searchCodename({searchQuery, credential, codename, signal}),
         ),
       );
+      await dropQuota(credential);
       return uniqBy(
         readSettledHitLists(settledResults, {isPartialKept: true}).flat(),
         ({siteFileId}) => siteFileId,
       );
     },
+    countSearchCalls: searchQuery =>
+      wyzieMapping.listSearchCodenames(searchQuery, null).length,
     canDownloadInBackground: wyzieMapping.canDownloadInBackground,
     async downloadSubtitle(subtitleRef, credential, {signal} = {}) {
       const downloadUrl = wyzieMapping.findDownloadUrl(

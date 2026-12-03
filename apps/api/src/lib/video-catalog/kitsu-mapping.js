@@ -1,6 +1,7 @@
 import {identity, isNil, noop} from 'es-toolkit';
 import {RedisCache} from '../../redis/cache.js';
 import {redis} from '../../redis/index.js';
+import {claimRedisMarker} from '../../redis/marker.js';
 import {
   SourceRateLimitError,
   SourceUnavailableError,
@@ -91,19 +92,11 @@ export function pickKitsuVideo(kitsuMapping, kitsuEpisode) {
     : null;
 }
 
-async function claimKitsuMappingRefresh(kitsuId) {
-  try {
-    const isClaimed = await redis.set(
-      toKitsuMappingRefreshKey(kitsuId),
-      '1',
-      'EX',
-      KITSU_MAPPING_REFRESH_TTL,
-      'NX',
-    );
-    return Boolean(isClaimed);
-  } catch {
-    return false;
-  }
+function claimKitsuMappingRefresh(kitsuId) {
+  return claimRedisMarker(
+    toKitsuMappingRefreshKey(kitsuId),
+    KITSU_MAPPING_REFRESH_TTL,
+  );
 }
 
 async function releaseKitsuMappingRefresh(kitsuId) {

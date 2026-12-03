@@ -1,5 +1,7 @@
 import {groupBy, uniq} from 'es-toolkit';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
+import {config} from '../../config/index.js';
+import {claimRedisMarker} from '../../redis/marker.js';
 import {createLogger} from '../logger.js';
 import {searchSubtitleSource} from '../subtitle-search/search-subtitle-source.js';
 import {
@@ -28,6 +30,8 @@ import {createBackgroundSpendCheck} from './quota-spending.js';
 
 export const SUBTITLE_SYNC_HELPER_DOWNLOAD_MAX = 10;
 
+const SYNC_HELPER_SEARCH_MARKER_PREFIX = 'sync-helper-search:v1:';
+
 const logger = createLogger('subtitle-background');
 const runningPlayKeys = new Set();
 
@@ -38,17 +42,11 @@ export function scheduleSyncHelperSearch({
   syncReference,
   subtitleSourceRegistry,
 }) {
-  const {
-    isSubtitleSyncEnabled,
-    subtitleSyncHelperLanguage,
-    languageCodes,
-    subtitleSourceSwitchStates,
-  } = cachedUserConfig;
+  const {subtitleSyncHelperLanguage, subtitleSourceSwitchStates} =
+    cachedUserConfig;
   if (
-    !isSubtitleSyncEnabled ||
     syncReference !== null ||
-    !subtitleSyncHelperLanguage ||
-    languageCodes.includes(subtitleSyncHelperLanguage) ||
+    !isSyncHelperSearchWanted(cachedUserConfig) ||
     (!videoContext.videoHash && !videoContext.streamNameKey)
   ) {
     return;
@@ -65,8 +63,16 @@ export function scheduleSyncHelperSearch({
     return;
   }
   runningPlayKeys.add(playKey);
-  void trackBackgroundJob(({signal}) =>
-    runSyncHelperSearch({
+  void trackBackgroundJob(async ({signal}) => {
+    if (
+      !(await claimRedisMarker(
+        `${SYNC_HELPER_SEARCH_MARKER_PREFIX}${playKey}`,
+        config.subtitleSearchCacheTtl,
+      ))
+    ) {
+      return;
+    }
+    await runSyncHelperSearch({
       cachedUserConfig,
       videoContext,
       searchQuery: {
@@ -76,8 +82,8 @@ export function scheduleSyncHelperSearch({
       searchClients,
       subtitleSourceRegistry,
       signal,
-    }),
-  )
+    });
+  })
     .catch(error => {
       logger.warn({errorName: error?.name}, 'Sync helper search failed.');
     })
@@ -86,7 +92,7 @@ export function scheduleSyncHelperSearch({
     });
 }
 
-export async function downloadExactNameCandidates({
+async function downloadExactNameCandidates({
   candidates,
   videoContext,
   cachedUserConfig,
@@ -200,7 +206,11 @@ async function searchHelperLanguage({
     cachedUserConfig,
     client,
   });
-  if (!jobUserConfig || signal.aborted) {
+  if (
+    !jobUserConfig ||
+    !isSyncHelperSearchWanted(jobUserConfig) ||
+    signal.aborted
+  ) {
     return;
   }
   const {credentials, hasConfiguredCredential} = readSearchCredentials({
@@ -221,7 +231,12 @@ async function searchHelperLanguage({
     credentials: switchedCredentials,
     signal,
   });
-  if (canSpendCredential && !(await canSpendCredential())) {
+  if (
+    canSpendCredential &&
+    !(await canSpendCredential({
+      callCount: client.countSearchCalls?.(searchQuery) ?? 1,
+    }))
+  ) {
     return;
   }
   await searchSubtitleSource({
@@ -245,7 +260,11 @@ async function downloadSourceTargets({
     cachedUserConfig,
     client,
   });
-  if (!jobUserConfig || signal.aborted) {
+  if (
+    !jobUserConfig ||
+    !isSyncHelperSearchWanted(jobUserConfig) ||
+    signal.aborted
+  ) {
     return [];
   }
   return downloadFreeCandidates({
@@ -280,6 +299,18 @@ function isExactNameDownloadTarget({
     !isCandidateStored(candidate) &&
     hasExactNameMatch(candidate, videoContext) &&
     isBackgroundDownloadAllowed({client, cachedUserConfig, candidate})
+  );
+}
+
+function isSyncHelperSearchWanted({
+  isSubtitleSyncEnabled,
+  subtitleSyncHelperLanguage,
+  languageCodes,
+}) {
+  return (
+    isSubtitleSyncEnabled &&
+    Boolean(subtitleSyncHelperLanguage) &&
+    !languageCodes.includes(subtitleSyncHelperLanguage)
   );
 }
 
