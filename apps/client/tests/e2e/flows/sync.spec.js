@@ -22,10 +22,10 @@ const SYNC_SWITCH_LABEL = 'Sync subtitles to the video';
 const SYNC_LIMIT_LABEL = 'Synced subtitles per language';
 const LANGUAGE_LIMIT_LABEL = 'Subtitles per language';
 const SYNC_HELP =
-  'Synced subtitles count toward the subtitles per language. Background downloads for sync spend a source’s quota only while its Improve the list switch is on.';
+  'Synced subtitles count toward the subtitles per language. Background downloads for sync spend a source’s quota only while its “Improve the list” switch is on.';
 const HELPER_LANGUAGE_LABEL = 'Sync helper language';
 const HELPER_LANGUAGE_HELP =
-  'Searched only to find a sync reference, never listed. Its downloads spend a source’s quota only while its “Improve the list” switch is on.';
+  'Searched only to find a sync reference, never listed. Its searches and downloads spend a source’s quota only while its “Improve the list” switch is on.';
 const HELPER_LANGUAGE_OFF_TEXT = 'Off';
 const ENGLISH = SubtitleLanguage.label(SubtitleLanguage.ENG);
 const TURKISH = SubtitleLanguage.label(SubtitleLanguage.TUR);

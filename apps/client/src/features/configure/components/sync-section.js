@@ -46,7 +46,7 @@ function AutomaticSyncCard() {
           >
             <NumberInput
               label="Synced subtitles per language"
-              help="Synced subtitles count toward the subtitles per language. Background downloads for sync spend a source’s quota only while its Improve the list switch is on."
+              help="Synced subtitles count toward the subtitles per language. Background downloads for sync spend a source’s quota only while its “Improve the list” switch is on."
               min={SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN}
               max={clamp(
                 subtitleLanguageLimit ?? SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX,
@@ -61,7 +61,7 @@ function AutomaticSyncCard() {
             className="col-span-12 @md/field-group:col-span-6 @md/field-group:col-start-1"
             label="Sync helper language"
             placeholder="Off"
-            help="Searched only to find a sync reference, never listed. Its downloads spend a source’s quota only while its “Improve the list” switch is on."
+            help="Searched only to find a sync reference, never listed. Its searches and downloads spend a source’s quota only while its “Improve the list” switch is on."
             disabled={!isSubtitleSyncEnabled}
           />
         </FormGrid>

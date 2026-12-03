@@ -38,7 +38,7 @@ function toShownNames(skippedNames) {
 export function toSkippedEntriesText({
   subtitleSources,
   languageCodes,
-  subtitleSyncHelperLanguage,
+  subtitleSyncHelperLanguage = null,
   credentialCount,
 }) {
   const skippedNames = [
