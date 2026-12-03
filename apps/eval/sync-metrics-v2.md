@@ -56,15 +56,15 @@ this file wins. The ranking metrics stay in `apps/eval/metrics.md`; nothing here
 A job is one (job candidate, reference) pair: the engine gets the candidate cues, the reference cues, whether the
 reference has text and an abort signal, and returns a timing map. The map is applied to the candidate cues with
 `applyTimingMap`. An engine error, or no answer within 60 000 ms, leaves the cues unchanged and gives the verdict
-`unsynced`, the way the sync job settles a slot. Each job list (a bake-off run, the threshold run of §5, the exact
-release-name tier jobs, the strict consensus tier jobs at each _m_, and each download-cap run of §7) counts its engine
-failures and keeps the first failure's message, absolute paths replaced by `<path>`; the report prints both. A bake-off
-run or a threshold run in which every job failed writes no report and stops with that message, so a broken engine is
-never scored as unchanged cues. A tier whose every job failed is reported as not scored, with its first message, and
-does not ship (§6).
+`unsynced`, the way the sync job settles a slot. Each job list (the threshold run of §5, the exact release-name tier
+jobs, the strict consensus tier jobs at each _m_, each download-cap run of §7 and the sensitivity run of §8) counts its
+engine failures and keeps the first failure's message, absolute paths replaced by `<path>`; the report prints both. A
+threshold run in which every job failed writes no report and stops with that message, so a broken engine is never
+scored as unchanged cues. A tier whose every job failed is reported as not scored, with its first message, and does not
+ship (§6).
 
 The verdict of a job is `checkSyncFit` on the re-timed cues against the job's reference, with the threshold set under
-test. The bake-off uses `SUBLOCK_SYNC_FIT_THRESHOLDS` (SubLock's set).
+test.
 
 A helper tier's jobs are the video's job candidates of any class that lie outside its reference's time family
 (`compareCueTimings` with the product setting, §6.1) and are not the reference. This mirrors the product's sync slots,
@@ -137,34 +137,17 @@ no smaller part of a window is checked on its own.
 A share whose denominator is zero is undefined: null, shown as `—`, left out of every comparison, and the report says
 on how many jobs it is defined.
 
-## 4. Engine bake-off (`sync-bakeoff`)
+## 4. Engine
 
-- Jobs: every job candidate of class `constant`, `drift` or `steps`, in both reference modes; and every `fits` job
-  candidate, in both reference modes, for §3.8 only. `wrong` and `recap` candidates do not enter the bake-off.
-- Runs: 3 runs per engine. Every run calls the engine again for every job.
-- Primary score of an engine: the mean over the 3 runs of the pooled ±350 ms share (§3.1) over the `constant`,
-  `drift` and `steps` jobs of both modes. Run spread: the largest minus the smallest of the 3 run values.
-- Secondary, reported and used only by the tie rule: §3.2–3.9, from the same jobs, each the mean of the 3 runs (time
-  per job over all runs).
-- Breakdowns, descriptive: per reference mode, per class, and per video with its audit status and truth kind.
-- Passed-audit sensitivity line: the primary score over videos whose `truthAudit.status` is `passed`. No decision is
-  made on it.
-
-### 4.1 Winner
-
-- The winner is the engine with the highest primary score.
-- Two engines tie when their primary gap is below max(2 points (0.02), the larger of their two run spreads).
-- A tie is broken, in order, by the lower over-1 s share (§3.5), then the lower confident-wrong count (§3.7), then the
-  lower median time per job (§3.9). An engine that ties the leader and wins the tie break leads.
-- The comparison runs over the engines whose bake-off summaries exist for the same report date and carry the same
-  corpus fingerprint and code fingerprint as the current run. Every other summary of that date is skipped and listed
-  in the report.
+v2 runs no engine bake-off; the engine under test is named by `--engine`, and the shipped engine is the one v1's
+bake-off chose.
 
 ## 5. Cross-language fit thresholds (`sync-helper-tiers`)
 
-- Jobs: the cross-language tier jobs of the chain (§6.2): the exact release-name tier jobs and the strict consensus
-  tier jobs at _m_ = 1 whose reference language differs from the job candidate's. A (job candidate, reference) pair
-  counts once, however many tiers give it. One run, with the engine named by `--engine`.
+- Jobs: the cross-language tier jobs: the exact release-name tier jobs and the strict consensus tier jobs at _m_ = 1
+  whose reference language differs from the job candidate's. Because the chain domain of §6.2 depends on the set this
+  section accepts, both tiers here take their jobs on every video where they pick a reference. A (job candidate,
+  reference) pair counts once, however many tiers give it. One run, with the engine named by `--engine`.
 - Threshold sets: v1's 27-set grid below plus the shipped set (`SUBTITLE_SYNC_FIT_THRESHOLDS` of
   `@repo/subtitle-core/sync/check-sync-fit.js`, as it ships when this file freezes). Each grid set changes only the
   three listed fields of SubLock's set (`SUBLOCK_SYNC_FIT_THRESHOLDS`); every other field keeps SubLock's value. The
@@ -205,8 +188,12 @@ on how many jobs it is defined.
 
 - Tier 1 in the chain is the hash tier. No corpus row carries a hash match, so the hash tier fires on no corpus video,
   and in this corpus the chain starts at exact release name.
-- The chain: exact release name, then strict consensus, each on the videos the tiers before it left without a
-  reference.
+- The chain: exact release name, then strict consensus. A tier is scored on the videos that no earlier shipping tier
+  gave a reference. Exact release name is decided first, on every video.
+- If exact release name ships, strict consensus is scored on the videos without an exact release-name reference.
+- If exact release name does not ship, strict consensus is scored on every video, since the product chain is then the
+  hash tier, then strict consensus.
+- These videos are a tier's chain domain.
 
 ### 6.3 Exact release-name tier
 
@@ -235,8 +222,8 @@ product chooses it.
 - A tier's jobs are those of §1.3, one run, with text.
 - Tier jobs are judged with the set each pair would get: a cross-language pair gets the accepted set of §5 when one is
   accepted; every other pair gets the shipped set.
-- An added result: a tier job that is `synced` and not wrong (§3.10). A tier runs only on the videos the tiers before
-  it left without a reference, so each such job is a result over the tiers before it.
+- An added result: a tier job that is `synced` and not wrong (§3.10). A tier is scored only on its chain domain
+  (§6.2), so each such job is a result over the shipping tiers before it.
 
 ### 6.6 Ship rule per tier, on the chain
 
@@ -262,6 +249,7 @@ These decide nothing:
 ## 7. Download cap (`sync-helper-tiers`)
 
 - The chain is scored again when only the first N helper files of a case, in manifest order, exist, for N = 3, 5 and 10. Each run judges its tier jobs with the set chosen at N = 10 (§5).
+- Each run sets its chain domains by §6.2 from its own exact release-name decision.
 - A run's ship decisions are, per tier, whether it ships, and for consensus the _m_ it ships at.
 - The cap is the smallest N whose ship decisions equal those at N = 10.
 
@@ -269,8 +257,10 @@ These decide nothing:
 
 These decide nothing.
 
-- Time-family sensitivity: the strict consensus picks at each _m_ again with a start tolerance of 100 ms and a matched
-  share of 0.8, the other fields of the product setting unchanged; the report gives the videos whose pick changes.
+- Time-family sensitivity: the strict consensus tier scored again at each _m_ with a start tolerance of 100 ms and a
+  matched share of 0.8, the other fields of the product setting unchanged. That setting picks the references and
+  builds the tier jobs; the chain domain is the one §6.2 gives, and each pair is judged with the set of §6.5. The
+  report gives jobs, synced, confident-wrong and added, on all videos and on passed-audit videos.
 - Per video, the count of unsynced `helper` jobs per failed gate (`failedGates` of `checkSyncFit`).
 - The hashless key check line: "The player-request dataset holds no stream with both a torrent title and a file name,
   so the hashless key check cannot run."
@@ -282,6 +272,8 @@ These decide nothing.
   named with their status in the per-video table.
 - From the trial, not from a scored run: 12 cases; 8 have a fitting English file. V19's English files belong to another
   cut. V15's and V21's truths are suspect, and V15's is a PGS timeline. The one hash match sits on V25's twin.
+- The trial downloaded 118 English files; helper dataset v1 holds 117, because only the files the trial marked valid
+  are kept.
 
 ## 10. Report format
 
