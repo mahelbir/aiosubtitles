@@ -1,0 +1,27 @@
+{
+  "datasetVersion": 1,
+  "languageCode": "eng",
+  "selectionRule": "At most 10 files per case, never from OpenSubtitles: exact-name hits first; then, in rounds, hits of the same source family from another release group; then, in rounds, any hit. In every round the source with the fewest picks and a release name not yet picked comes first, and site packs come last.",
+  "files": [
+    {
+      "caseCode": "V90",
+      "helperFileId": "V90/h02",
+      "relativePath": "V90/02.srt",
+      "subtitleSource": "wyzie",
+      "releaseNames": ["Fixture.Show.S01E01.720p.HDTV-OTHER"],
+      "isSitePack": true,
+      "sha256": "f6dc10b9507308f6bc8b86a848860ba38988cb027e4b2f665787f97556534cc3",
+      "selectionRank": 2
+    },
+    {
+      "caseCode": "V90",
+      "helperFileId": "V90/h01",
+      "relativePath": "V90/01.srt",
+      "subtitleSource": "subdl",
+      "releaseNames": ["Fixture.Show.S01E01.1080p.WEB-HELPER"],
+      "isSitePack": false,
+      "sha256": "18e54afe87575189e4854759a1bfc747cd99f6d0c5e72a7dcdd0f5a319a1ae06",
+      "selectionRank": 1
+    }
+  ]
+}

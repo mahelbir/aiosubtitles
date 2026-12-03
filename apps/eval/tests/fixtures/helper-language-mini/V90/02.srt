@@ -1,0 +1,15 @@
+1
+00:00:12,000 --> 00:00:13,500
+The ship leaves at dawn.
+
+2
+00:00:17,200 --> 00:00:18,700
+Check the sails before the storm.
+
+3
+00:00:22,900 --> 00:00:24,400
+The captain wants us on deck.
+
+4
+00:00:28,100 --> 00:00:29,600
+Hold the rope, the wind is rising.
