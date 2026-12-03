@@ -888,6 +888,44 @@ describe('the exact release-name reference of a hashless play', () => {
     expect(listOriginalUrlCodes(subtitles)).not.toContain(reference.urlCode);
   });
 
+  it('skips the name reference time family when the hash match is not corroborated', async () => {
+    const userConfig = await createListUserConfig();
+    const [hashMatch, reference, familyMember, eligible] = await storeSubtitles(
+      MOVIE_ID,
+      [
+        {
+          hit: makeHit({
+            releaseNames: ['The.Matrix.1999.1080p.BluRay.x264-CCC'],
+            hashMatchVideoHashes: [VIDEO_HASH],
+          }),
+        },
+        {hit: makeHit(), fileText: toTrackSrt(REFERENCE_CUES)},
+        {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+        {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+      ],
+    );
+    await Promise.all([
+      compareWithReference([familyMember], reference, true),
+      compareWithReference([eligible, hashMatch], reference, false),
+      compareWithReference([familyMember, eligible], hashMatch, false),
+    ]);
+
+    const subtitles = await getSubtitleList({
+      userConfig,
+      videoFilename: STREAM_FILENAME,
+    });
+
+    expect(
+      listSyncRows(subtitles).map(({urlCode, referenceUrlCode}) => ({
+        urlCode,
+        referenceUrlCode,
+      })),
+    ).toEqual([
+      {urlCode: hashMatch.urlCode, referenceUrlCode: reference.urlCode},
+      {urlCode: eligible.urlCode, referenceUrlCode: reference.urlCode},
+    ]);
+  });
+
   it('answers the plain list for a hashless play without an exact-name match', async () => {
     await storeSubtitles(MOVIE_ID, [
       {hit: makeHit({releaseNames: [OTHER_RELEASE]})},

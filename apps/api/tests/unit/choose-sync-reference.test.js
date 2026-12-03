@@ -17,6 +17,7 @@ const makeFileCandidate = (subtitleId, overrides = {}) =>
     subtitleId,
     fileSubtitleId: subtitleId,
     urlCode: `${subtitleId}-code`,
+    isCandidateLinked: true,
     fileFacts: {
       contentKey: `${subtitleId}-content`,
       isFileValid: true,
@@ -262,6 +263,12 @@ describe('chooseSyncReference by exact release name', () => {
           },
         }),
       ]),
+    ).toBeNull();
+  });
+
+  it('never picks a credential-scoped hit the video does not link', () => {
+    expect(
+      chooseByName([makeNameMatch('scoped', {isCandidateLinked: false})]),
     ).toBeNull();
   });
 

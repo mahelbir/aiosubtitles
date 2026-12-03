@@ -1,4 +1,4 @@
-import {uniq} from 'es-toolkit';
+import {uniq, uniqBy} from 'es-toolkit';
 import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {
@@ -404,10 +404,11 @@ export async function compareWithReferences({
 }
 
 async function readReferenceSubtitles(videoContext) {
-  const hashReferences = await readHashReferenceSubtitles(videoContext);
-  return hashReferences.length > 0
-    ? hashReferences
-    : readExactNameReferenceSubtitles(videoContext);
+  const [hashReferences, exactNameReferences] = await Promise.all([
+    readHashReferenceSubtitles(videoContext),
+    readExactNameReferenceSubtitles(videoContext),
+  ]);
+  return uniqBy([...hashReferences, ...exactNameReferences], ({id}) => id);
 }
 
 async function readHashReferenceSubtitles(videoContext) {

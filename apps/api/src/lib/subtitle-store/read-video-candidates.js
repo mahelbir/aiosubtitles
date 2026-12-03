@@ -62,16 +62,24 @@ export async function readVideoCandidates({
     readHashMatches(subtitles),
     hasVideoInformation(videoContext) ? [] : listVideoVariants(videoId),
   ]);
-  const candidates = subtitles.flatMap(subtitle =>
-    subtitle.isSitePack
-      ? toPackCandidates({
-          packSubtitle: subtitle,
-          innerSubtitles,
-          packBindings,
-          videoContext,
-        })
-      : [toCandidate(subtitle)],
+  const linkedSubtitleIds = new Set(
+    candidateRows.map(({subtitleId}) => subtitleId),
   );
+  const candidates = subtitles
+    .flatMap(subtitle =>
+      subtitle.isSitePack
+        ? toPackCandidates({
+            packSubtitle: subtitle,
+            innerSubtitles,
+            packBindings,
+            videoContext,
+          })
+        : [toCandidate(subtitle)],
+    )
+    .map(candidate => ({
+      ...candidate,
+      isCandidateLinked: linkedSubtitleIds.has(candidate.subtitleId),
+    }));
   const linkedCandidates = linkAliasesAndHashes({
     candidates,
     subtitleAliases,
@@ -361,13 +369,12 @@ function toReferenceComparison(requestComparisons) {
 }
 
 function listRequestReferenceIds(candidates, videoContext) {
-  const hashReferenceIds = listReferenceIds(candidates, videoContext);
-  if (hashReferenceIds.length > 0) {
-    return hashReferenceIds;
-  }
-  return listExactNameReferences({candidates, videoContext}).map(
-    ({subtitleId}) => subtitleId,
-  );
+  return uniq([
+    ...listReferenceIds(candidates, videoContext),
+    ...listExactNameReferences({candidates, videoContext}).map(
+      ({subtitleId}) => subtitleId,
+    ),
+  ]);
 }
 
 function listReferenceIds(candidates, video) {
@@ -412,6 +419,7 @@ export function listExactNameReferences({candidates, videoContext}) {
   return uniqBy(
     candidates.filter(
       candidate =>
+        candidate.isCandidateLinked &&
         isSyncReferenceFile(candidate) &&
         hasExactNameMatch(candidate, videoContext),
     ),
