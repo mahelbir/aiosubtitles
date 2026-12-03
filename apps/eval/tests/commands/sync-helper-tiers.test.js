@@ -1,71 +1,22 @@
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {sha256} from 'melperjs/node';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {renderSrtText} from '@repo/subtitle-core/file-format/render-subtitle.js';
 import {EvalUsageError, parseEvalArgs} from '../../src/cli-args.js';
 import {runSyncHelperTiersCommand} from '../../src/commands/sync-helper-tiers.js';
 import {FIXTURE_PRIVATE_VALUES} from '../support/atlas-fixture.js';
 import {
+  HELPER_FIXTURE_FILE_IDS as HELPER_FILE_IDS,
+  HELPER_FIXTURE_RELEASE_NAME as HELPER_RELEASE_NAME,
+  readReportSection,
+  writeHelperDataset,
+} from '../support/helper-dataset-fixture.js';
+import {
   copySyncAtlasFixture,
   SYNC_FIXTURE_PRIVATE_FRAGMENTS,
 } from '../support/sync-atlas-fixture.js';
-import {buildTruthPairs} from '../sync/helpers/sync-cues.js';
 
 const REPORT_DATE = '2026-12-03';
-const HELPER_FILE_IDS = ['V90/h01', 'V90/h02'];
-const EXACT_RELEASE_NAME = 'Fixture.Show.S01E01.1080p.WEB-FAKE';
-const HELPER_RELEASE_NAME = 'Fixture.Show.S01E01.720p.HDTV-HELPER';
-const ENGLISH_WORDS = ['ship', 'harbour', 'storm', 'captain', 'sail', 'deck'];
-
-const toEnglishCues = (truthPairs, wordOffset) =>
-  truthPairs.map(([startMs, endMs], index) => ({
-    startMs,
-    endMs,
-    text: `${ENGLISH_WORDS[(index + wordOffset) % ENGLISH_WORDS.length]} ${index}`,
-  }));
-
-const HELPER_FILE_SPECS = [
-  {
-    helperFileId: 'V90/h01',
-    relativePath: 'V90/01.srt',
-    releaseNames: [EXACT_RELEASE_NAME],
-    srtText: renderSrtText(toEnglishCues(buildTruthPairs(81), 0)),
-    selectionRank: 1,
-  },
-  {
-    helperFileId: 'V90/h02',
-    relativePath: 'V90/02.srt',
-    releaseNames: [HELPER_RELEASE_NAME],
-    srtText: renderSrtText(toEnglishCues(buildTruthPairs(80), 3)),
-    selectionRank: 2,
-  },
-];
-
-const writeHelperDataset = async helperDatasetRoot => {
-  await mkdir(join(helperDatasetRoot, 'V90'), {recursive: true});
-  await Promise.all(
-    HELPER_FILE_SPECS.map(({relativePath, srtText}) =>
-      writeFile(join(helperDatasetRoot, relativePath), srtText, 'utf8'),
-    ),
-  );
-  await writeFile(
-    join(helperDatasetRoot, 'manifest.json'),
-    JSON.stringify({
-      datasetVersion: 1,
-      languageCode: 'eng',
-      selectionRule: 'fixture',
-      files: HELPER_FILE_SPECS.map(({srtText, ...helperFileSpec}) => ({
-        caseCode: 'V90',
-        subtitleSource: 'subdl',
-        isSitePack: false,
-        sha256: sha256(Buffer.from(srtText, 'utf8')),
-        ...helperFileSpec,
-      })),
-    }),
-  );
-};
 
 let atlasRoot;
 let workRoot;
@@ -147,8 +98,27 @@ describe('runSyncHelperTiersCommand', () => {
     expect(reportText).toMatch(/^Strict consensus: does not ship\.$/m);
   });
 
-  it('scores consensus alone on every video where it picks a reference', () => {
-    expect(reportText).toMatch(/^\| consensus \(m 1\) \| 1 \|.*\| yes \|$/m);
+  it('scores consensus alone on every video where it picks a reference, with no ship cell', () => {
+    const aloneSection = readReportSection(
+      reportText,
+      'Each tier alone (sync metrics v2 §6.8)',
+    );
+    expect(aloneSection).not.toContain('Ships');
+    expect(aloneSection).toMatch(
+      /^\| consensus \(m 1\) \| 1 \| 1 \| 0 \| 0\.000 \| 1 \| 1 \| 1 \| 0 \| 0\.000 \| 1 \|$/m,
+    );
+  });
+
+  it('scores the sensitivity run on the empty consensus chain domain', () => {
+    const sensitivitySection = readReportSection(
+      reportText,
+      'Time-family sensitivity (sync metrics v2 §8)',
+    );
+    for (const corroboratorMin of [1, 2, 3]) {
+      expect(sensitivitySection).toContain(
+        `| consensus (m ${corroboratorMin}) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |`,
+      );
+    }
   });
 
   it('picks the smallest cap whose decisions match ten files', () => {

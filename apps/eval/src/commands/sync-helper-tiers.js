@@ -21,24 +21,21 @@ import {
   readHelperLanguageDataset,
 } from '../sync/helper-language-dataset.js';
 import {
+  isCrossLanguagePair,
   listHelperTierJobSpecs,
   pickConsensusReference,
   pickExactNameReference,
-  pickPairThresholds,
 } from '../sync/helper-references.js';
 import {
   decideHelperTierShip,
   formatHelperTierShips,
+  judgeHelperJobs,
   listConsensusDomainVideos,
   pickDownloadCap,
   pickShippedCorroboratorMin,
 } from '../sync/helper-tier-decisions.js';
 import {listJobCandidates, readSyncVideos} from '../sync/read-sync-videos.js';
-import {
-  checkSyncJobFit,
-  judgeSyncJob,
-  runSyncJob,
-} from '../sync/run-sync-job.js';
+import {judgeSyncJob, runSyncJob} from '../sync/run-sync-job.js';
 import {
   countVerdicts,
   pickAcceptedThresholdSet,
@@ -67,6 +64,7 @@ const JOB_CLASSES = ExpectedClass.values;
 const CONSENSUS_CORROBORATOR_MINS = Object.freeze([1, 2, 3]);
 const POOL_CORROBORATOR_MIN = 1;
 const HELPER_FILE_CAPS = Object.freeze([3, 5, 10]);
+const HELPER_FILE_CAP_FULL = Math.max(...HELPER_FILE_CAPS);
 const SYNC_FIT_GATES = SubtitleSyncFitGate.values;
 
 const SENSITIVITY_TIMING_SETTINGS = Object.freeze({
@@ -90,7 +88,7 @@ const PASSED_AUDIT_COLUMN_HEADER = [
   'Passed-audit confident-wrong',
 ];
 
-const CHAIN_HEADER = [
+const ALONE_HEADER = [
   'Tier',
   ...COLUMN_HEADER,
   'Confident-wrong share',
@@ -98,8 +96,9 @@ const CHAIN_HEADER = [
   ...PASSED_AUDIT_COLUMN_HEADER,
   'Passed-audit confident-wrong share',
   'Passed-audit added',
-  'Ships',
 ];
+
+const CHAIN_HEADER = [...ALONE_HEADER, 'Ships'];
 
 const SENSITIVITY_HEADER = [
   'Tier',
@@ -122,9 +121,6 @@ const toHelperPairKey = ({jobCandidate, reference}) =>
   `${jobCandidate.candidateId}|${reference.referenceCandidateId}`;
 
 const toTimingSettingsKey = timingSettings => JSON.stringify(timingSettings);
-
-const isCrossLanguagePair = ({jobCandidate, reference}) =>
-  reference.referenceLanguageCode !== jobCandidate.languageCode;
 
 const toConsensusTierName = corroboratorMin =>
   `${SyncReferenceMode.CONSENSUS} (m ${corroboratorMin})`;
@@ -203,23 +199,6 @@ const runTierJobs = ({tierContext, videos, pickReference, timingSettings}) =>
     }),
   );
 
-const judgeHelperJobs = (syncJobs, crossLanguageThresholds) =>
-  syncJobs.map(syncJob => {
-    const syncFit = checkSyncJobFit({
-      syncJob,
-      thresholds: pickPairThresholds({
-        reference: syncJob.reference,
-        jobCandidate: syncJob.jobCandidate,
-        crossLanguageThresholds,
-      }),
-    });
-    return {
-      ...syncJob,
-      isSynced: syncFit?.isSynced ?? false,
-      failedGates: syncFit?.failedGates ?? [],
-    };
-  });
-
 const scoreHelperTier = judgedJobs => ({
   judgedJobs,
   decision: decideHelperTierShip({
@@ -250,7 +229,7 @@ const pickConsensusAt = ({
 const scoreHelperChain = async ({
   tierContext,
   crossLanguageThresholds,
-  helperFileCap = Infinity,
+  helperFileCap = HELPER_FILE_CAP_FULL,
   consensusTimingSettings = DEFAULT_TIMING_SETTINGS,
 }) => {
   const {videos} = tierContext;
@@ -325,7 +304,8 @@ const runAloneTiers = async tierContext => {
     runTierJobs({
       tierContext,
       videos,
-      pickReference: video => pickExactName(tierContext, video, Infinity),
+      pickReference: video =>
+        pickExactName(tierContext, video, HELPER_FILE_CAP_FULL),
       timingSettings: DEFAULT_TIMING_SETTINGS,
     }),
     runTierJobs({
@@ -335,7 +315,7 @@ const runAloneTiers = async tierContext => {
         pickConsensusAt({
           tierContext,
           video,
-          helperFileCap: Infinity,
+          helperFileCap: HELPER_FILE_CAP_FULL,
           corroboratorMin: POOL_CORROBORATOR_MIN,
           timingSettings: DEFAULT_TIMING_SETTINGS,
         }),
@@ -378,17 +358,24 @@ const formatColumnCells = helperColumn => [
   helperColumn.confidentWrongCount,
 ];
 
-const formatChainRow = (tierName, {decision}) =>
+const formatTierCells = (tierName, {decision}) => [
+  tierName,
+  ...formatColumnCells(decision.allColumn),
+  formatScore(readConfidentWrongShare(decision.allColumn)),
+  decision.allColumn.addedCount,
+  ...formatColumnCells(decision.passedAuditColumn),
+  formatScore(readConfidentWrongShare(decision.passedAuditColumn)),
+  decision.passedAuditColumn.addedCount,
+];
+
+const formatChainRow = (tierName, helperTier) =>
   formatTableRow([
-    tierName,
-    ...formatColumnCells(decision.allColumn),
-    formatScore(readConfidentWrongShare(decision.allColumn)),
-    decision.allColumn.addedCount,
-    ...formatColumnCells(decision.passedAuditColumn),
-    formatScore(readConfidentWrongShare(decision.passedAuditColumn)),
-    decision.passedAuditColumn.addedCount,
-    formatHelperTierShips(decision),
+    ...formatTierCells(tierName, helperTier),
+    formatHelperTierShips(helperTier.decision),
   ]);
+
+const formatAloneRow = (tierName, helperTier) =>
+  formatTableRow(formatTierCells(tierName, helperTier));
 
 const listNamedTiers = helperChain => [
   {tierName: SyncReferenceMode.EXACT_NAME, ...helperChain.exactNameTier},
@@ -420,10 +407,10 @@ const buildAloneSection = ({aloneTiers, fitsTextJobs}) => [
   '',
   'These rows decide nothing.',
   '',
-  formatTableRow(CHAIN_HEADER),
-  formatTableRule(CHAIN_HEADER.length),
-  formatChainRow(SyncReferenceMode.EXACT_NAME, aloneTiers.exactNameTier),
-  formatChainRow(
+  formatTableRow(ALONE_HEADER),
+  formatTableRule(ALONE_HEADER.length),
+  formatAloneRow(SyncReferenceMode.EXACT_NAME, aloneTiers.exactNameTier),
+  formatAloneRow(
     toConsensusTierName(POOL_CORROBORATOR_MIN),
     aloneTiers.consensusTier,
   ),
@@ -455,31 +442,25 @@ const buildThresholdSection = ({thresholdJobs, setResults, acceptedSet}) => {
   });
 };
 
-const buildCapSection = capChains => {
-  const downloadCap = pickDownloadCap(capChains);
-  const fullDecisions = capChains.find(
-    ({helperFileCap}) => helperFileCap === Math.max(...HELPER_FILE_CAPS),
-  ).shipDecisions;
-  return [
-    '## Download cap (sync metrics v2 §7)',
-    '',
-    formatTableRow(CAP_HEADER),
-    formatTableRule(CAP_HEADER.length),
-    ...capChains.map(({helperFileCap, shipDecisions}) =>
-      formatTableRow([
-        helperFileCap,
-        shipDecisions.isExactNameShipped ? 'yes' : 'no',
-        shipDecisions.consensusCorroboratorMin === null
-          ? MISSING_CELL
-          : `m ${shipDecisions.consensusCorroboratorMin}`,
-        isEqual(shipDecisions, fullDecisions) ? 'yes' : 'no',
-      ]),
-    ),
-    '',
-    `Download cap: ${downloadCap} helper files.`,
-    '',
-  ];
-};
+const buildCapSection = ({capChains, downloadCap, fullCapRun}) => [
+  '## Download cap (sync metrics v2 §7)',
+  '',
+  formatTableRow(CAP_HEADER),
+  formatTableRule(CAP_HEADER.length),
+  ...capChains.map(({helperFileCap, shipDecisions}) =>
+    formatTableRow([
+      helperFileCap,
+      shipDecisions.isExactNameShipped ? 'yes' : 'no',
+      shipDecisions.consensusCorroboratorMin === null
+        ? MISSING_CELL
+        : `m ${shipDecisions.consensusCorroboratorMin}`,
+      isEqual(shipDecisions, fullCapRun.shipDecisions) ? 'yes' : 'no',
+    ]),
+  ),
+  '',
+  `Download cap: ${downloadCap} helper files.`,
+  '',
+];
 
 const buildSensitivitySection = sensitivityChain => [
   '## Time-family sensitivity (sync metrics v2 §8)',
@@ -522,7 +503,7 @@ const buildDiagnosticsSection = helperChain => {
   return [
     '## Failed gates (sync metrics v2 §8)',
     '',
-    'Unsynced jobs per video and per failed gate, on each tier’s chain domain; they decide nothing.',
+    "Unsynced jobs per video and per failed gate, on each tier's chain domain; they decide nothing.",
     '',
     formatTableRow(GATE_HEADER),
     formatTableRule(GATE_HEADER.length),
@@ -636,25 +617,24 @@ export const runSyncHelperTiersCommand = async ({
   );
   const {setResults, acceptedSet} = scoreThresholdRun(thresholdJobs);
   const crossLanguageThresholds = acceptedSet?.thresholds ?? null;
-  const [helperChain, capChains, sensitivityChain, fitsTextJobs] =
-    await Promise.all([
-      scoreHelperChain({tierContext, crossLanguageThresholds}),
-      Promise.all(
-        HELPER_FILE_CAPS.map(helperFileCap =>
-          scoreHelperChain({
-            tierContext,
-            crossLanguageThresholds,
-            helperFileCap,
-          }),
-        ),
+  const [capChains, sensitivityChain, fitsTextJobs] = await Promise.all([
+    Promise.all(
+      HELPER_FILE_CAPS.map(helperFileCap =>
+        scoreHelperChain({
+          tierContext,
+          crossLanguageThresholds,
+          helperFileCap,
+        }),
       ),
-      scoreHelperChain({
-        tierContext,
-        crossLanguageThresholds,
-        consensusTimingSettings: SENSITIVITY_TIMING_SETTINGS,
-      }),
-      runFitsTextJobs(tierContext),
-    ]);
+    ),
+    scoreHelperChain({
+      tierContext,
+      crossLanguageThresholds,
+      consensusTimingSettings: SENSITIVITY_TIMING_SETTINGS,
+    }),
+    runFitsTextJobs(tierContext),
+  ]);
+  const {downloadCap, fullCapRun: helperChain} = pickDownloadCap(capChains);
   const aloneTiers = {
     exactNameTier: scoreHelperTier(
       judgeHelperJobs(aloneJobs.exactNameJobs, crossLanguageThresholds),
@@ -678,7 +658,11 @@ export const runSyncHelperTiersCommand = async ({
     ...buildChainSection(helperChain),
     ...buildAloneSection({aloneTiers, fitsTextJobs}),
     ...buildThresholdSection({thresholdJobs, setResults, acceptedSet}),
-    ...buildCapSection(capChains),
+    ...buildCapSection({
+      capChains,
+      downloadCap,
+      fullCapRun: helperChain,
+    }),
     ...buildSensitivitySection(sensitivityChain),
     ...buildDiagnosticsSection(helperChain),
     ...buildEngineFailureSection({

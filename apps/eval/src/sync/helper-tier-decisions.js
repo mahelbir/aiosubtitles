@@ -1,5 +1,7 @@
 import {isEqual, maxBy, minBy} from 'es-toolkit';
 import {countMatching} from '../metrics/metric-math.js';
+import {pickPairThresholds} from './helper-references.js';
+import {checkSyncJobFit} from './run-sync-job.js';
 import {
   countVerdicts,
   isGoodSyncResult,
@@ -53,14 +55,34 @@ export const pickShippedCorroboratorMin = consensusTiers =>
   )?.corroboratorMin ?? null;
 
 export const pickDownloadCap = capRuns => {
-  const fullRun = maxBy(capRuns, ({helperFileCap}) => helperFileCap);
-  return minBy(
-    capRuns.filter(({shipDecisions}) =>
-      isEqual(shipDecisions, fullRun.shipDecisions),
-    ),
-    ({helperFileCap}) => helperFileCap,
-  ).helperFileCap;
+  const fullCapRun = maxBy(capRuns, ({helperFileCap}) => helperFileCap);
+  return {
+    downloadCap: minBy(
+      capRuns.filter(({shipDecisions}) =>
+        isEqual(shipDecisions, fullCapRun.shipDecisions),
+      ),
+      ({helperFileCap}) => helperFileCap,
+    ).helperFileCap,
+    fullCapRun,
+  };
 };
+
+export const judgeHelperJobs = (syncJobs, crossLanguageThresholds) =>
+  syncJobs.map(syncJob => {
+    const syncFit = checkSyncJobFit({
+      syncJob,
+      thresholds: pickPairThresholds({
+        reference: syncJob.reference,
+        jobCandidate: syncJob.jobCandidate,
+        crossLanguageThresholds,
+      }),
+    });
+    return {
+      ...syncJob,
+      isSynced: syncFit?.isSynced ?? false,
+      failedGates: syncFit?.failedGates ?? [],
+    };
+  });
 
 export const listConsensusDomainVideos = ({
   videos,

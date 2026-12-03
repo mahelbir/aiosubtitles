@@ -1,11 +1,14 @@
 import {describe, expect, it} from 'vitest';
+import {SUBTITLE_SYNC_FIT_THRESHOLDS} from '@repo/subtitle-core/sync/check-sync-fit.js';
 import {
   decideHelperTierShip,
   formatHelperTierShips,
+  judgeHelperJobs,
   listConsensusDomainVideos,
   pickDownloadCap,
   pickShippedCorroboratorMin,
 } from '../../src/sync/helper-tier-decisions.js';
+import {buildTruthPairs, toSpokenCues} from './helpers/sync-cues.js';
 
 const toJudgedJob = ({
   isSynced = true,
@@ -145,6 +148,7 @@ describe('pickDownloadCap', () => {
       isExactNameShipped: true,
       consensusCorroboratorMin: 2,
     };
+    const fullCapRun = {helperFileCap: 10, shipDecisions: fullDecisions};
     expect(
       pickDownloadCap([
         {
@@ -152,18 +156,60 @@ describe('pickDownloadCap', () => {
           shipDecisions: {...fullDecisions, consensusCorroboratorMin: null},
         },
         {helperFileCap: 5, shipDecisions: {...fullDecisions}},
-        {helperFileCap: 10, shipDecisions: fullDecisions},
+        fullCapRun,
       ]),
-    ).toBe(5);
+    ).toEqual({downloadCap: 5, fullCapRun});
     expect(
       pickDownloadCap([
         {
           helperFileCap: 3,
           shipDecisions: {...fullDecisions, isExactNameShipped: false},
         },
-        {helperFileCap: 10, shipDecisions: fullDecisions},
-      ]),
+        fullCapRun,
+      ]).downloadCap,
     ).toBe(10);
+  });
+});
+
+describe('judgeHelperJobs', () => {
+  const spokenCues = toSpokenCues(buildTruthPairs(80));
+  const toSyncJob = (referenceLanguageCode, candidateLanguageCode) => ({
+    hasEngineFailed: false,
+    retimedCues: spokenCues,
+    reference: {
+      referenceCues: spokenCues,
+      hasReferenceText: true,
+      referenceLanguageCode,
+    },
+    jobCandidate: {languageCode: candidateLanguageCode},
+  });
+  const unreachableThresholds = {
+    ...SUBTITLE_SYNC_FIT_THRESHOLDS,
+    coverage: 1.01,
+  };
+
+  it('judges a cross-language pair with the accepted set and a same-language pair with the shipped set', () => {
+    const [crossLanguageJob, sameLanguageJob] = judgeHelperJobs(
+      [toSyncJob('eng', 'tur'), toSyncJob('tur', 'tur')],
+      unreachableThresholds,
+    );
+    expect(crossLanguageJob).toMatchObject({
+      isSynced: false,
+      failedGates: ['coverage'],
+    });
+    expect(sameLanguageJob).toMatchObject({isSynced: true, failedGates: []});
+    expect(judgeHelperJobs([toSyncJob('eng', 'tur')], null)[0].isSynced).toBe(
+      true,
+    );
+  });
+
+  it('leaves an engine failure unsynced with no failed gate', () => {
+    expect(
+      judgeHelperJobs(
+        [{...toSyncJob('tur', 'tur'), hasEngineFailed: true}],
+        null,
+      ),
+    ).toMatchObject([{isSynced: false, failedGates: []}]);
   });
 });
 

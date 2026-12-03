@@ -112,12 +112,15 @@ export const listHelperTierJobSpecs = (
     )
     .map(jobCandidate => ({video, jobCandidate, reference}));
 
+export const isCrossLanguagePair = ({reference, jobCandidate}) =>
+  reference.referenceLanguageCode !== jobCandidate.languageCode;
+
 export const pickPairThresholds = ({
   reference,
   jobCandidate,
   crossLanguageThresholds = null,
 }) =>
   crossLanguageThresholds !== null &&
-  reference.referenceLanguageCode !== jobCandidate.languageCode
+  isCrossLanguagePair({reference, jobCandidate})
     ? crossLanguageThresholds
     : SUBTITLE_SYNC_FIT_THRESHOLDS;

@@ -1,11 +1,11 @@
 import {groupBy} from 'es-toolkit';
+import {divideOrNull} from '../metrics/metric-math.js';
 import {
   formatScore,
   formatTableRow,
   formatTableRule,
   MISSING_CELL,
 } from '../report/format-cells.js';
-import {divideOrNull} from '../metrics/metric-math.js';
 import {summarizeSyncJobs} from './sync-aggregates.js';
 import {readConfidentWrongShare} from './sync-decisions.js';
 
