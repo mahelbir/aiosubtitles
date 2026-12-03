@@ -270,7 +270,7 @@ function readOpensubtitlesAccounts(cachedUserConfig) {
   });
 }
 
-export async function readAvailableJobUserConfig({cachedUserConfig, client}) {
+async function readAvailableJobUserConfig({cachedUserConfig, client}) {
   const [isAvailable, jobUserConfig] = await Promise.all([
     client?.isAvailable() ?? false,
     userConfigCache.get(cachedUserConfig.userConfigId),
@@ -301,7 +301,7 @@ function toJobKey({subtitleSource, cachedUserConfig, videoContext}) {
   );
 }
 
-export function toPlayKey({cachedUserConfig, videoContext}) {
+function toPlayKey({cachedUserConfig, videoContext}) {
   return [
     cachedUserConfig.userConfigId,
     videoContext.videoId,

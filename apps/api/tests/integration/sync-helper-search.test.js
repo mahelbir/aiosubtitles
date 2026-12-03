@@ -1,4 +1,7 @@
-import {setImmediate as yieldToEventLoop} from 'node:timers/promises';
+import {
+  setTimeout as delay,
+  setImmediate as yieldToEventLoop,
+} from 'node:timers/promises';
 import {strToU8} from 'fflate';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {StatusCodes} from 'http-status-codes';
@@ -7,19 +10,14 @@ import {
   CredentialStatus,
 } from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
-import {SubtitleFileOrigin} from '../../src/db/models/subtitle-file.js';
+import {config} from '../../src/config/index.js';
+import {SubtitleVideoCandidate} from '../../src/db/models/subtitle-video-candidate.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
-import {UserConfig} from '../../src/db/models/user-config.js';
 import {computeUrlCode} from '../../src/lib/stremio-row/url-code.js';
-import {
-  drainBackgroundQueues,
-  runBackgroundJob,
-} from '../../src/lib/subtitle-background/background-queues.js';
-import {SUBTITLE_SYNC_HELPER_DOWNLOAD_MAX} from '../../src/lib/subtitle-background/sync-helper-search.js';
+import {drainBackgroundQueues} from '../../src/lib/subtitle-background/background-queues.js';
+import {drainPendingSearches} from '../../src/lib/subtitle-search/search-subtitle-source.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SubtitleSourceBudgetScope} from '../../src/lib/subtitle-sources/subtitle-source-contract.js';
-import {persistSearchHits} from '../../src/lib/subtitle-store/persist-search-hits.js';
-import {storeSubtitleFile} from '../../src/lib/subtitle-store/store-subtitle-file.js';
 import {redis} from '../../src/redis/index.js';
 import {
   createStubVideoCatalog,
@@ -44,31 +42,8 @@ const MOVIE_RELEASE = 'The.Matrix.1999.1080p.BluRay.x264-AAA';
 const OTHER_RELEASE = 'The.Matrix.1999.720p.WEB-DL.x264-BBB';
 const STREAM_FILENAME = `${MOVIE_RELEASE}.mkv`;
 const HELPER_LANGUAGE = 'eng';
-const SYNC_URL_PATTERN =
-  /\/subtitle-sync-files\/[^/]+\/([\da-f]{64})\/([\da-f]{64})\.(?:srt|ass)$/;
-const ENGLISH_LINES = [
-  'I have to get home early tonight',
-  'My mother must have made dinner already',
-  'We should not be late for the meeting tomorrow',
-  'Please do not forget to close the door',
-  'The weather looks quite cold today',
-  'The children are playing in the garden',
-  'I left the book on top of the table',
-  'I have never seen this road before',
-  'The phone battery is almost empty',
-  'Would you like to have a coffee with me',
-  'The city lights can be seen from far away',
-  'Do not say you are cold, put on your coat',
-];
 
 const REFERENCE_CUES = buildDialogueTrack();
-
-const ENGLISH_REFERENCE_SRT = toTrackSrt(
-  REFERENCE_CUES.map((cue, cueIndex) => ({
-    ...cue,
-    text: `${ENGLISH_LINES[cueIndex % ENGLISH_LINES.length]} ${cueIndex + 1}.`,
-  })),
-);
 
 const thesubtitledbClient = createFixtureSubtitleSourceClient({
   subtitleSource: SubtitleSource.THESUBTITLEDB,
@@ -144,7 +119,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await drainBackgroundQueues();
+  await drainListWork();
   vi.restoreAllMocks();
 });
 
@@ -191,13 +166,32 @@ async function getSubtitleList({
     toListPath({userConfig, videoHash, videoFilename}),
   );
   expect(response.statusCode).toBe(StatusCodes.OK);
-  await yieldToEventLoop();
-  await drainBackgroundQueues();
   return response.json().subtitles;
+}
+
+async function drainListWork() {
+  await yieldToEventLoop();
+  await Promise.all([drainPendingSearches(), drainBackgroundQueues()]);
 }
 
 function makeHit(overrides = {}) {
   return makeSubtitleSourceHit({releaseNames: [MOVIE_RELEASE], ...overrides});
+}
+
+async function readLinkedUrlCodes() {
+  const linkedSubtitleIds = (
+    await SubtitleVideoCandidate.findAll({
+      attributes: ['subtitleId'],
+      where: {videoId: MOVIE_ID},
+      raw: true,
+    })
+  ).map(({subtitleId}) => subtitleId);
+  const linkedSubtitles = await Subtitle.findAll({
+    attributes: ['urlCode'],
+    where: {id: linkedSubtitleIds},
+    raw: true,
+  });
+  return linkedSubtitles.map(({urlCode}) => urlCode);
 }
 
 function listHelperSearchSources() {
@@ -224,30 +218,12 @@ function answerSearchesByLanguage(client, hitsByLanguage) {
   );
 }
 
-function readSyncRow({url}) {
-  const [, urlCode, referenceUrlCode] = url.match(SYNC_URL_PATTERN) ?? [];
-  return urlCode ? {urlCode, referenceUrlCode} : null;
-}
-
-async function storeReferenceSubtitle(hit, fileText) {
-  await persistSearchHits({videoId: MOVIE_ID, searchHits: [hit]});
-  const subtitle = await Subtitle.findOne({
-    attributes: ['id', 'urlCode'],
-    where: {urlCode: computeUrlCode({...hit, archiveEntryPath: ''})},
-  });
-  await storeSubtitleFile({
-    subtitleId: subtitle.id,
-    fileBytes: strToU8(fileText),
-    fileNameHint: 'subtitle.srt',
-    fileOrigin: SubtitleFileOrigin.DIRECT,
-    expectedLanguageCode: hit.languageCode,
-    fallbackFrameRate: null,
-  });
-  return subtitle;
+function toHitUrlCode(hit) {
+  return computeUrlCode({...hit, archiveEntryPath: ''});
 }
 
 describe('the sync helper language search', () => {
-  it('searches every eligible source once for the helper language alone, never OpenSubtitles', async () => {
+  it('searches every eligible source once for the helper language alone inside the first list, never OpenSubtitles', async () => {
     const userConfig = await createHelperUserConfig();
 
     await getSubtitleList({userConfig});
@@ -301,20 +277,23 @@ describe('the sync helper language search', () => {
     expect(listHelperSearchSources()).toEqual([]);
   });
 
-  it('does not search when the list already has a reference', async () => {
+  it('stores and links its hits in the first list, and never lists them', async () => {
     const userConfig = await createHelperUserConfig();
-    await storeReferenceSubtitle(
-      makeHit({languageCode: HELPER_LANGUAGE}),
-      ENGLISH_REFERENCE_SRT,
-    );
+    const helperHit = makeHit({languageCode: HELPER_LANGUAGE});
+    const userHit = makeHit({releaseNames: [OTHER_RELEASE]});
     answerSearchesByLanguage(thesubtitledbClient, {
-      tur: [makeHit({releaseNames: [OTHER_RELEASE]})],
+      tur: [userHit],
+      [HELPER_LANGUAGE]: [helperHit],
     });
 
     const subtitles = await getSubtitleList({userConfig});
 
-    expect(subtitles.map(readSyncRow).filter(Boolean)).toHaveLength(1);
-    expect(listHelperSearchSources()).toEqual([]);
+    expect(await readLinkedUrlCodes()).toEqual(
+      expect.arrayContaining([toHitUrlCode(helperHit), toHitUrlCode(userHit)]),
+    );
+    expect(JSON.stringify(subtitles)).toContain(toHitUrlCode(userHit));
+    expect(JSON.stringify(subtitles)).not.toContain(toHitUrlCode(helperHit));
+    expect(subtitles.map(({lang}) => lang)).not.toContain(HELPER_LANGUAGE);
   });
 
   it('skips a source whose user key waits on its switch, and searches it with the switch on', async () => {
@@ -406,6 +385,7 @@ describe('the sync helper language search', () => {
     const singleCallSources = listHelperSearchSources();
     wyzieClient.searchSubtitles.mockClear();
     wyzieClient.countSearchCalls.mockReturnValue(3);
+    await redis.del(await redis.keys('subtitle-search-cache:v1:*'));
     await getSubtitleList({userConfig: threeCallConfig});
 
     expect(singleCallSources).toContain(SubtitleSource.WYZIE);
@@ -415,41 +395,65 @@ describe('the sync helper language search', () => {
     expect(listHelperSearchSources()).not.toContain(SubtitleSource.WYZIE);
   });
 
-  it('starts no second search for the same play within the search cache window, even once the search cache is gone', async () => {
+  it('waits for the helper search no longer than the search deadline, and stores a late hit for the next list', async () => {
+    const userConfig = await createHelperUserConfig();
+    const lateHelperHit = makeHit({
+      subtitleSource: SubtitleSource.YIFY,
+      languageCode: HELPER_LANGUAGE,
+    });
+    yifyClient.searchSubtitles.mockImplementation(async searchQuery => {
+      if (searchQuery.languageCodes.join() !== HELPER_LANGUAGE) {
+        return [];
+      }
+      await delay(config.subtitleSearchDeadline + 500);
+      return [lateHelperHit];
+    });
+    const startedAt = Date.now();
+
+    await getSubtitleList({userConfig});
+    const listDurationMs = Date.now() - startedAt;
+    const replyLinkedUrlCodes = await readLinkedUrlCodes();
+    await drainPendingSearches();
+
+    expect(listDurationMs).toBeLessThan(config.subtitleSearchDeadline + 500);
+    expect(replyLinkedUrlCodes).not.toContain(toHitUrlCode(lateHelperHit));
+    expect(await readLinkedUrlCodes()).toContain(toHitUrlCode(lateHelperHit));
+  });
+
+  it('schedules no background helper search, cooldown marker or exact-name download', async () => {
+    const userConfig = await createHelperUserConfig();
+    const helperHit = makeHit({languageCode: HELPER_LANGUAGE});
+    answerSearchesByLanguage(thesubtitledbClient, {
+      [HELPER_LANGUAGE]: [helperHit],
+    });
+
+    await getSubtitleList({userConfig});
+    const replyHelperSources = listHelperSearchSources();
+    await drainListWork();
+
+    expect(listHelperSearchSources()).toEqual(replyHelperSources);
+    expect(await redis.keys('sync-helper-search:*')).toEqual([]);
+    expect(listDownloadedSiteFileIds(thesubtitledbClient)).not.toContain(
+      helperHit.siteFileId,
+    );
+  });
+
+  it('searches the helper language again once the search cache is gone', async () => {
     const userConfig = await createHelperUserConfig();
 
     await getSubtitleList({userConfig});
-    const firstSources = listHelperSearchSources();
+    await drainListWork();
     for (const client of fixtureClients) {
       client.searchSubtitles.mockClear();
     }
     await redis.del(await redis.keys('subtitle-search-cache:v1:*'));
     await getSubtitleList({userConfig});
 
-    expect(firstSources).not.toEqual([]);
-    expect(listHelperSearchSources()).toEqual([]);
-  });
-
-  it('does not search once sync turns off before its job runs', async () => {
-    const userConfig = await createHelperUserConfig();
-    const {promise: gate, resolve: openGate} = Promise.withResolvers();
-    for (const {subtitleSource} of helperSearchedClients) {
-      void runBackgroundJob({subtitleSource, runJob: () => gate});
-    }
-
-    const response = await requestAddonPath(
-      toListPath({userConfig, videoFilename: STREAM_FILENAME}),
+    expect(listHelperSearchSources().toSorted()).toEqual(
+      helperSearchedClients
+        .map(({subtitleSource}) => subtitleSource)
+        .toSorted(),
     );
-    await UserConfig.update(
-      {isSubtitleSyncEnabled: false},
-      {where: {id: userConfig.id}, individualHooks: true},
-    );
-    openGate();
-    await yieldToEventLoop();
-    await drainBackgroundQueues();
-
-    expect(response.statusCode).toBe(StatusCodes.OK);
-    expect(listHelperSearchSources()).toEqual([]);
   });
 
   it('never searches a credential-scoped source', async () => {
@@ -469,98 +473,5 @@ describe('the sync helper language search', () => {
     expect(listHelperSearchSources()).not.toContain(
       SubtitleSource.STREMIO_COMMUNITY_SUBTITLES,
     );
-  });
-});
-
-describe('the exact-name downloads of the sync helper search', () => {
-  it('downloads only the hits whose release name matches the play, in any language', async () => {
-    const userConfig = await createHelperUserConfig();
-    const matchingHelperHit = makeHit({languageCode: HELPER_LANGUAGE});
-    const otherHelperHit = makeHit({
-      languageCode: HELPER_LANGUAGE,
-      releaseNames: [OTHER_RELEASE],
-    });
-    const matchingFrenchHit = makeHit({languageCode: 'fre'});
-    await persistSearchHits({
-      videoId: MOVIE_ID,
-      searchHits: [matchingFrenchHit],
-    });
-    answerSearchesByLanguage(thesubtitledbClient, {
-      [HELPER_LANGUAGE]: [matchingHelperHit, otherHelperHit],
-    });
-
-    await getSubtitleList({userConfig});
-
-    expect(listDownloadedSiteFileIds(thesubtitledbClient).toSorted()).toEqual(
-      [matchingHelperHit.siteFileId, matchingFrenchHit.siteFileId].toSorted(),
-    );
-  });
-
-  it(`downloads at most ${SUBTITLE_SYNC_HELPER_DOWNLOAD_MAX} exact-name matches for a play`, async () => {
-    const userConfig = await createHelperUserConfig();
-    answerSearchesByLanguage(yifyClient, {
-      [HELPER_LANGUAGE]: Array.from(
-        {length: SUBTITLE_SYNC_HELPER_DOWNLOAD_MAX + 2},
-        () =>
-          makeHit({
-            subtitleSource: SubtitleSource.YIFY,
-            languageCode: HELPER_LANGUAGE,
-          }),
-      ),
-    });
-
-    await getSubtitleList({userConfig});
-
-    expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(
-      SUBTITLE_SYNC_HELPER_DOWNLOAD_MAX,
-    );
-  });
-
-  it('times the next list against the downloaded match and never lists a helper-language row', async () => {
-    const userConfig = await createHelperUserConfig();
-    const referenceHit = makeHit({languageCode: HELPER_LANGUAGE});
-    const otherHelperHit = makeHit({
-      languageCode: HELPER_LANGUAGE,
-      releaseNames: [OTHER_RELEASE],
-    });
-    const userHits = [
-      makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 900}),
-      makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 800}),
-    ];
-    const familyHit = makeHit({
-      releaseNames: [OTHER_RELEASE],
-      siteDownloadCount: 1000,
-    });
-    answerSearchesByLanguage(thesubtitledbClient, {
-      tur: [familyHit, ...userHits],
-      [HELPER_LANGUAGE]: [referenceHit, otherHelperHit],
-    });
-    const fileTextBySiteFileId = new Map([
-      [referenceHit.siteFileId, ENGLISH_REFERENCE_SRT],
-      [familyHit.siteFileId, toTrackSrt(REFERENCE_CUES)],
-    ]);
-    thesubtitledbClient.downloadSubtitle.mockImplementation(async subtitleRef =>
-      toDownload(
-        fileTextBySiteFileId.get(subtitleRef.siteFileId) ?? nextTrackSrt(),
-      ),
-    );
-    const referenceUrlCode = computeUrlCode({
-      ...referenceHit,
-      archiveEntryPath: '',
-    });
-
-    const firstSubtitles = await getSubtitleList({userConfig});
-    const nextSubtitles = await getSubtitleList({userConfig});
-
-    expect(firstSubtitles.map(readSyncRow).filter(Boolean)).toEqual([]);
-    expect(nextSubtitles.map(readSyncRow).filter(Boolean)).toEqual(
-      userHits.map(hit => ({
-        urlCode: computeUrlCode({...hit, archiveEntryPath: ''}),
-        referenceUrlCode,
-      })),
-    );
-    expect(
-      [...firstSubtitles, ...nextSubtitles].map(({lang}) => lang),
-    ).not.toContain(HELPER_LANGUAGE);
   });
 });

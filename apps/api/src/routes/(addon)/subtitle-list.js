@@ -13,7 +13,11 @@ import {
 import {startShutdownDeadline} from '../../lib/shutdown-deadline.js';
 import {canClientDownloadInBackground} from '../../lib/subtitle-background/background-downloads.js';
 import {scheduleListBackgroundWork} from '../../lib/subtitle-background/background-jobs.js';
-import {scheduleSyncHelperSearch} from '../../lib/subtitle-background/sync-helper-search.js';
+import {
+  canSearchSyncHelperLanguage,
+  searchSyncHelperLanguage,
+  toSyncHelperSearchQuery,
+} from '../../lib/subtitle-background/sync-helper-search.js';
 import {
   readDownloadCredentials,
   readSearchCredentials,
@@ -169,31 +173,46 @@ export default async function (fastify, opts) {
         const scopedUrlCodes = [];
         const availableClients =
           await subtitleSourceRegistry.listAvailableSubtitleSourceClients();
+        const searchClients = availableClients.filter(
+          ({subtitleSource}) =>
+            cachedUserConfig.subtitleSourceSwitchStates[subtitleSource] !==
+            false,
+        );
+        const syncHelperSearchQuery = toSyncHelperSearchQuery({
+          cachedUserConfig,
+          videoContext,
+          searchQuery,
+        });
         await requestDeadline.raceDeadline(
-          Promise.all(
-            availableClients
-              .filter(
-                ({subtitleSource}) =>
-                  cachedUserConfig.subtitleSourceSwitchStates[
-                    subtitleSource
-                  ] !== false,
+          Promise.all([
+            ...searchClients.map(async client => {
+              const searchHits = await searchSubtitleSource({
+                client,
+                searchQuery: {...searchQuery, languageCodes},
+                ...readSearchCredentials({cachedUserConfig, client}),
+                signal: searchSignal,
+              });
+              if (client.isSearchCredentialScoped) {
+                scopedUrlCodes.push(
+                  ...searchHits.map(
+                    searchHit => toSubtitleRowValues(searchHit).urlCode,
+                  ),
+                );
+              }
+            }),
+            ...searchClients
+              .filter(client =>
+                canSearchSyncHelperLanguage({client, syncHelperSearchQuery}),
               )
-              .map(async client => {
-                const searchHits = await searchSubtitleSource({
+              .map(client =>
+                searchSyncHelperLanguage({
                   client,
-                  searchQuery: {...searchQuery, languageCodes},
-                  ...readSearchCredentials({cachedUserConfig, client}),
+                  cachedUserConfig,
+                  syncHelperSearchQuery,
                   signal: searchSignal,
-                });
-                if (client.isSearchCredentialScoped) {
-                  scopedUrlCodes.push(
-                    ...searchHits.map(
-                      searchHit => toSubtitleRowValues(searchHit).urlCode,
-                    ),
-                  );
-                }
-              }),
-          ),
+                }),
+              ),
+          ]),
           null,
         );
         const videoCandidates = await readVideoCandidates({
@@ -278,19 +297,6 @@ export default async function (fastify, opts) {
               }),
           });
         }
-        scheduleAfterReply({
-          request,
-          reply,
-          failureMessage: 'The sync helper search could not be scheduled.',
-          scheduleWork: () =>
-            scheduleSyncHelperSearch({
-              cachedUserConfig,
-              videoContext,
-              searchQuery,
-              syncReference,
-              subtitleSourceRegistry,
-            }),
-        });
         if (hiddenSubtitleCount > 0) {
           subtitles.push(
             buildNoticeRow({
