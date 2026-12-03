@@ -1,11 +1,9 @@
 import {Enum} from 'enum-plus';
 import {
+  CaptionsIcon,
   DownloadIcon,
-  LanguagesIcon,
   LayersIcon,
   Settings2Icon,
-  SlidersHorizontalIcon,
-  TimerIcon,
 } from 'lucide-react';
 
 export const ConfigureSection = Enum({
@@ -19,27 +17,19 @@ export const ConfigureSection = Enum({
       'credentials',
     ],
   },
-  LANGUAGES: {
-    value: 'languages',
-    label: 'Languages',
-    icon: LanguagesIcon,
-    fieldNames: ['languageCodes', 'subtitleLanguageLimit'],
-  },
-  SYNC: {
-    value: 'sync',
-    label: 'Sync',
-    icon: TimerIcon,
+  SUBTITLES: {
+    value: 'subtitles',
+    label: 'Subtitles',
+    icon: CaptionsIcon,
     fieldNames: [
+      'languageCodes',
+      'subtitleLanguageLimit',
       'isSubtitleSyncEnabled',
       'subtitleSyncLanguageLimit',
       'subtitleSyncHelperLanguage',
+      'subtitleNotePlacements',
+      'shouldKeepAssStyling',
     ],
-  },
-  OPTIONS: {
-    value: 'options',
-    label: 'Options',
-    icon: SlidersHorizontalIcon,
-    fieldNames: ['subtitleNotePlacements', 'shouldKeepAssStyling'],
   },
   INSTALL: {
     value: 'install',

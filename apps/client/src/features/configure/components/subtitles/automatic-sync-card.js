@@ -6,7 +6,6 @@ import {
   SUBTITLE_SYNC_LANGUAGE_LIMIT_MAX,
   SUBTITLE_SYNC_LANGUAGE_LIMIT_MIN,
 } from '@repo/shared/constants/user-config.js';
-import {PageSection} from '@/components/common/page-section';
 import {FormField} from '@/components/form/form-field';
 import {FormGrid} from '@/components/form/form-grid';
 import {NumberInput} from '@/components/form/number-input';
@@ -15,7 +14,9 @@ import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {useFormContext} from '@/lib/form-context';
 import {LanguagePicker} from './language-picker';
 
-function AutomaticSyncCard() {
+const HALF_FIELD_CLASS = 'col-span-12 @md/field-group:col-span-6';
+
+export function AutomaticSyncCard() {
   const form = useFormContext();
   const isSubtitleSyncEnabled = useSelector(
     form.store,
@@ -42,7 +43,7 @@ function AutomaticSyncCard() {
         <FormGrid>
           <FormField
             name="subtitleSyncLanguageLimit"
-            className="col-span-12 @md/field-group:col-span-6"
+            className={HALF_FIELD_CLASS}
           >
             <NumberInput
               label="Synced subtitles per language"
@@ -58,7 +59,7 @@ function AutomaticSyncCard() {
           </FormField>
           <LanguagePicker
             name="subtitleSyncHelperLanguage"
-            className="col-span-12 @md/field-group:col-span-6 @md/field-group:col-start-1"
+            className={HALF_FIELD_CLASS}
             label="Sync helper language"
             placeholder="Off"
             help="Searched only to find a sync reference, never listed. Its searches and downloads spend a source’s quota only while its “Improve the list” switch is on."
@@ -67,16 +68,5 @@ function AutomaticSyncCard() {
         </FormGrid>
       </CardContent>
     </Card>
-  );
-}
-
-export function SyncSection() {
-  return (
-    <PageSection
-      title="Sync"
-      description="Choose how subtitles are timed to the video."
-    >
-      <AutomaticSyncCard />
-    </PageSection>
   );
 }

@@ -58,7 +58,7 @@ test.describe('languages', () => {
     request,
     userConfigs,
   }) => {
-    await openConfigure(page, {tab: 'languages'});
+    await openConfigure(page, {tab: 'subtitles'});
     await addLanguage(page, TURKISH);
     await addLanguage(page, ENGLISH);
 
@@ -72,7 +72,7 @@ test.describe('languages', () => {
     const userConfigId = await createFromNewForm(page, userConfigs);
 
     await page.reload();
-    await openSection(page, 'Languages');
+    await openSection(page, 'Subtitles');
 
     await expect(getLanguagePickers(page)).toHaveText(
       getLanguageOrder(ENGLISH, TURKISH),
@@ -99,7 +99,7 @@ test.describe('languages', () => {
       ),
     });
 
-    await openSignedIn(page, userConfig, {tab: 'languages'});
+    await openSignedIn(page, userConfig, {tab: 'subtitles'});
 
     await expect(getLanguagePickers(page)).toHaveCount(
       USER_CONFIG_LANGUAGE_CODES_MAX,
@@ -110,7 +110,7 @@ test.describe('languages', () => {
   test('shows the range message for 31 subtitles per language', async ({
     page,
   }) => {
-    await openConfigure(page, {tab: 'languages'});
+    await openConfigure(page, {tab: 'subtitles'});
     const limit = getField(getMain(page), LIMIT_LABEL);
     await expect(limit).toHaveValue(String(SUBTITLE_LANGUAGE_LIMIT_DEFAULT));
 
@@ -127,7 +127,7 @@ test.describe('languages', () => {
   test('does not offer a chosen language in the next picker', async ({
     page,
   }) => {
-    await openConfigure(page, {tab: 'languages'});
+    await openConfigure(page, {tab: 'subtitles'});
     await addLanguage(page, TURKISH);
 
     await openNextLanguagePicker(page, 'Turk');
@@ -137,7 +137,7 @@ test.describe('languages', () => {
   });
 
   test('shows the native name beside each language option', async ({page}) => {
-    await openConfigure(page, {tab: 'languages'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await openNextLanguagePicker(page, TURKISH);
 
@@ -149,7 +149,7 @@ test.describe('languages', () => {
   test('a new configuration opens with one empty picker it cannot remove', async ({
     page,
   }) => {
-    await openConfigure(page, {tab: 'languages'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await expect(getLanguagePickers(page)).toHaveCount(1);
     await expect(getEmptyLanguagePickers(page)).toHaveCount(1);
@@ -159,7 +159,7 @@ test.describe('languages', () => {
   });
 
   test('finds a language by its two- or three-letter code', async ({page}) => {
-    await openConfigure(page, {tab: 'languages'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await openNextLanguagePicker(page, 'tr');
     await expect(getLanguageOption(page, TURKISH)).toBeVisible();
@@ -170,7 +170,7 @@ test.describe('languages', () => {
   });
 
   test('shows a native name equal to its label once', async ({page}) => {
-    await openConfigure(page, {tab: 'languages'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await openNextLanguagePicker(page, ENGLISH);
 

@@ -123,8 +123,8 @@ test.describe('configure', () => {
       userConfigs,
     }) => {
       await openConfigure(page);
-      await openSection(page, 'Languages');
-      await expectSearchParams(page).toEqual({tab: 'languages'});
+      await openSection(page, 'Subtitles');
+      await expectSearchParams(page).toEqual({tab: 'subtitles'});
       await addLanguage(page, TURKISH);
       await expect(getUnsavedNotice(page)).toBeVisible();
 
@@ -155,7 +155,7 @@ test.describe('configure', () => {
       );
     });
 
-    test('a save without a language opens Languages with its error and asks for no password', async ({
+    test('a save without a language opens Subtitles with its error and asks for no password', async ({
       page,
     }) => {
       await openConfigure(page);
@@ -165,7 +165,7 @@ test.describe('configure', () => {
 
       await getVisibleSaveButton(page).click();
 
-      await expectSearchParams(page).toEqual({tab: 'languages'});
+      await expectSearchParams(page).toEqual({tab: 'subtitles'});
       await expect(
         getMain(page).getByText('Choose a language from the list'),
       ).toBeVisible();
@@ -191,7 +191,7 @@ test.describe('configure', () => {
       await expectSearchParams(page).toMatchObject({
         userConfigId: userConfig.userConfigId,
       });
-      await openSection(page, 'Languages');
+      await openSection(page, 'Subtitles');
       await expect(getLanguage(page, TURKISH)).toBeVisible();
     });
   });
@@ -236,7 +236,7 @@ test.describe('configure', () => {
       await submitPassword(page, PASSWORD);
 
       await expect(idField).toHaveCount(0);
-      await openSection(page, 'Languages');
+      await openSection(page, 'Subtitles');
       await expect(getLanguage(page, TURKISH)).toBeVisible();
       expect(await readSessionToken(page, userConfigId)).toEqual(
         expect.any(String),
@@ -270,7 +270,7 @@ test.describe('configure', () => {
         languageCodes: STORED_LANGUAGE_CODES,
       });
 
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
 
       await expect(getLanguage(page, TURKISH)).toBeVisible();
       await expect(getPasswordField(page)).toHaveCount(0);
@@ -299,7 +299,7 @@ test.describe('configure', () => {
         password: PASSWORD,
         languageCodes: STORED_LANGUAGE_CODES,
       });
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
       await addLanguage(page, ENGLISH);
       await refuseNextSave(page, userConfig.userConfigId);
 
@@ -316,7 +316,7 @@ test.describe('configure', () => {
         password: PASSWORD,
         languageCodes: STORED_LANGUAGE_CODES,
       });
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
       await addLanguage(page, ENGLISH);
       await refuseNextSave(page, userConfig.userConfigId);
       const saves = recordRequests(
@@ -349,7 +349,7 @@ test.describe('configure', () => {
         password: PASSWORD,
         languageCodes: STORED_LANGUAGE_CODES,
       });
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
       await addLanguage(page, ENGLISH);
       await refuseNextSave(page, userConfig.userConfigId);
       const saves = recordRequests(
@@ -407,7 +407,7 @@ test.describe('configure', () => {
         password: PASSWORD,
         languageCodes: STORED_LANGUAGE_CODES,
       });
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
       await addLanguage(page, ENGLISH);
       await userConfigs.changePassword({
         ...userConfig,
@@ -435,7 +435,7 @@ test.describe('configure', () => {
         newPassword: NEW_PASSWORD,
       });
 
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
 
       await expect(getPasswordField(page)).toBeVisible();
       await expect(getMain(page).getByText(SESSION_REFUSAL)).toBeVisible();
@@ -465,7 +465,7 @@ test.describe('configure', () => {
           password: PASSWORD,
           languageCodes: STORED_LANGUAGE_CODES,
         });
-        await openSignedIn(page, userConfig, {tab: 'languages'});
+        await openSignedIn(page, userConfig, {tab: 'subtitles'});
         await addLanguage(page, ENGLISH);
         const saveButton = getVisibleSaveButton(page);
         await expect(saveButton).toBeVisible();
@@ -511,7 +511,7 @@ test.describe('configure', () => {
       expect(storedCredentials).toMatchObject([
         {credentialStatus: CredentialStatus.VALID},
       ]);
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
       await addLanguage(page, ENGLISH);
 
       const patch = await saveAndSettle(page, userConfig);

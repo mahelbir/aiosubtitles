@@ -222,7 +222,7 @@ test.describe('manage', () => {
       );
 
       await expect(getToasts(page)).toHaveText([IMPORTED_TOAST_PATTERN]);
-      await openSection(page, 'Languages');
+      await openSection(page, 'Subtitles');
       await expect(getLanguage(page, ENGLISH)).toBeVisible();
     });
 
@@ -328,7 +328,7 @@ test.describe('manage', () => {
         password: PASSWORD,
         languageCodes: STORED_LANGUAGE_CODES,
       });
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
       await addLanguage(page, ENGLISH);
       await openSection(page, 'Manage');
 
@@ -471,7 +471,7 @@ test.describe('manage', () => {
         password: PASSWORD,
         languageCodes: STORED_LANGUAGE_CODES,
       });
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
       await addLanguage(page, ENGLISH);
       await openSection(page, 'Manage');
 
@@ -481,7 +481,7 @@ test.describe('manage', () => {
       await alert.getByRole('button', {name: 'Cancel', exact: true}).click();
 
       await expect(getToasts(page)).toHaveCount(0);
-      await openSection(page, 'Languages');
+      await openSection(page, 'Subtitles');
       await expect(getLanguage(page, ENGLISH)).toBeVisible();
     });
 
@@ -493,7 +493,7 @@ test.describe('manage', () => {
         password: PASSWORD,
         languageCodes: STORED_LANGUAGE_CODES,
       });
-      await openSignedIn(page, userConfig, {tab: 'languages'});
+      await openSignedIn(page, userConfig, {tab: 'subtitles'});
       await addLanguage(page, ENGLISH);
       await openSection(page, 'Manage');
 
@@ -502,7 +502,7 @@ test.describe('manage', () => {
       await alert.getByRole('button', {name: 'Import', exact: true}).click();
 
       await expect(getToasts(page)).toHaveText([IMPORTED_TOAST_PATTERN]);
-      await openSection(page, 'Languages');
+      await openSection(page, 'Subtitles');
       await expect(getLanguage(page, ENGLISH)).toHaveCount(0);
     });
 
@@ -661,7 +661,7 @@ test.describe('manage', () => {
       expect(await readSessionToken(page, userConfigId)).toEqual(
         expect.any(String),
       );
-      await openSection(page, 'Languages');
+      await openSection(page, 'Subtitles');
       await addLanguage(page, ENGLISH);
       await saveAndSettle(page, userConfig);
       await expect(getPasswordDialog(page)).toHaveCount(0);

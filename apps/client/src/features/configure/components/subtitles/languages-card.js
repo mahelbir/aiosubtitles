@@ -9,11 +9,11 @@ import {
   USER_CONFIG_LANGUAGE_CODES_MAX,
   USER_CONFIG_LANGUAGE_CODES_MIN,
 } from '@repo/shared/constants/user-config.js';
-import {PageSection} from '@/components/common/page-section';
 import {ArrayInput, ArrayItemActions} from '@/components/form/array-input';
 import {FormField} from '@/components/form/form-field';
 import {FormGrid} from '@/components/form/form-grid';
 import {NumberInput} from '@/components/form/number-input';
+import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {useFormContext} from '@/lib/form-context';
 import {LanguagePicker} from './language-picker';
 
@@ -36,7 +36,7 @@ function LanguageListPicker({name, index}) {
   );
 }
 
-export function LanguagesSection() {
+export function LanguagesCard() {
   const form = useFormContext();
   const lowerSyncLanguageLimit = value => {
     if (
@@ -49,38 +49,43 @@ export function LanguagesSection() {
   };
 
   return (
-    <PageSection
-      title="Languages"
-      description="Subtitles come in this order. Add at least one language."
-    >
-      <FormGrid>
-        <FormField name="languageCodes" mode="array">
-          <ArrayInput
-            min={USER_CONFIG_LANGUAGE_CODES_MIN}
-            max={USER_CONFIG_LANGUAGE_CODES_MAX}
-            addLabel="Add language"
-            createItem={() => null}
+    <Card>
+      <CardHeader>
+        <CardTitle>Languages</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">
+          Subtitles come in this order. Add at least one language.
+        </p>
+        <FormGrid>
+          <FormField name="languageCodes" mode="array">
+            <ArrayInput
+              min={USER_CONFIG_LANGUAGE_CODES_MIN}
+              max={USER_CONFIG_LANGUAGE_CODES_MAX}
+              addLabel="Add language"
+              createItem={() => null}
+            >
+              {({name, index}) => (
+                <div className="flex items-end gap-2">
+                  <LanguageListPicker name={name} index={index} />
+                  <ArrayItemActions />
+                </div>
+              )}
+            </ArrayInput>
+          </FormField>
+          <FormField
+            name="subtitleLanguageLimit"
+            className="col-span-12 @md/field-group:col-span-6"
           >
-            {({name, index}) => (
-              <div className="flex items-end gap-2">
-                <LanguageListPicker name={name} index={index} />
-                <ArrayItemActions />
-              </div>
-            )}
-          </ArrayInput>
-        </FormField>
-        <FormField
-          name="subtitleLanguageLimit"
-          className="col-span-12 @md/field-group:col-span-6"
-        >
-          <NumberInput
-            label="Subtitles per language"
-            min={SUBTITLE_LANGUAGE_LIMIT_MIN}
-            max={SUBTITLE_LANGUAGE_LIMIT_MAX}
-            onValueCommitted={lowerSyncLanguageLimit}
-          />
-        </FormField>
-      </FormGrid>
-    </PageSection>
+            <NumberInput
+              label="Subtitles per language"
+              min={SUBTITLE_LANGUAGE_LIMIT_MIN}
+              max={SUBTITLE_LANGUAGE_LIMIT_MAX}
+              onValueCommitted={lowerSyncLanguageLimit}
+            />
+          </FormField>
+        </FormGrid>
+      </CardContent>
+    </Card>
   );
 }

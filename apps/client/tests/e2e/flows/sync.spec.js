@@ -4,7 +4,6 @@ import {getField, getMain} from '../lib/locators.js';
 import {
   callApi,
   expect,
-  expectSectionOrder,
   getLabelPattern,
   getLanguageOption,
   getUnsavedNotice,
@@ -68,7 +67,7 @@ test.describe('sync', () => {
   test('a new configuration turns sync on with three synced subtitles', async ({
     page,
   }) => {
-    await openConfigure(page, {tab: 'sync'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await expect(
       getMain(page).getByText('Automatic sync', {exact: true}),
@@ -80,19 +79,9 @@ test.describe('sync', () => {
     await expect(getSyncLimit(page)).toBeEnabled();
   });
 
-  test('the Sync section sits between Languages and Options and explains what sync spends', async ({
-    page,
-  }) => {
-    await openConfigure(page, {tab: 'sync'});
+  test('the sync card explains what sync spends', async ({page}) => {
+    await openConfigure(page, {tab: 'subtitles'});
 
-    await expectSectionOrder(page, [
-      'Sources',
-      'Languages',
-      'Sync',
-      'Options',
-      'Install',
-      'Manage',
-    ]);
     await expect(
       getMain(page).getByText(SYNC_HELP, {exact: true}),
     ).toBeVisible();
@@ -106,12 +95,11 @@ test.describe('sync', () => {
       password: PASSWORD,
       languageCodes: [SubtitleLanguage.TUR],
     });
-    await openSignedIn(page, userConfig, {tab: 'languages'});
+    await openSignedIn(page, userConfig, {tab: 'subtitles'});
 
     const languageLimit = getField(getMain(page), LANGUAGE_LIMIT_LABEL);
     await languageLimit.fill('2');
     await languageLimit.press('Tab');
-    await openSection(page, 'Sync');
 
     await expect(getSyncLimit(page)).toHaveValue('2');
     const patch = await saveAndSettle(page, userConfig);
@@ -122,7 +110,7 @@ test.describe('sync', () => {
     });
   });
 
-  test('lowering the subtitles per language and clicking straight to Sync takes the synced limit down', async ({
+  test('lowering the subtitles per language and clicking straight into the synced limit takes it down', async ({
     page,
     userConfigs,
   }) => {
@@ -130,10 +118,10 @@ test.describe('sync', () => {
       password: PASSWORD,
       languageCodes: [SubtitleLanguage.TUR],
     });
-    await openSignedIn(page, userConfig, {tab: 'languages'});
+    await openSignedIn(page, userConfig, {tab: 'subtitles'});
 
     await getField(getMain(page), LANGUAGE_LIMIT_LABEL).fill('2');
-    await openSection(page, 'Sync');
+    await getSyncLimit(page).click();
 
     await expect(getSyncLimit(page)).toHaveValue('2');
     const patch = await saveAndSettle(page, userConfig);
@@ -146,13 +134,12 @@ test.describe('sync', () => {
   test('typing a higher subtitles per language key by key leaves the synced limit alone', async ({
     page,
   }) => {
-    await openConfigure(page, {tab: 'languages'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     const languageLimit = getField(getMain(page), LANGUAGE_LIMIT_LABEL);
     await languageLimit.clear();
     await languageLimit.pressSequentially('12');
     await languageLimit.press('Tab');
-    await openSection(page, 'Sync');
 
     await expect(getSyncLimit(page)).toHaveValue(
       String(SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT),
@@ -160,7 +147,7 @@ test.describe('sync', () => {
   });
 
   test('turning sync off keeps the number but disables it', async ({page}) => {
-    await openConfigure(page, {tab: 'sync'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await getSyncSwitch(page).click();
 
@@ -171,7 +158,7 @@ test.describe('sync', () => {
   test('the sync helper language starts on English and explains what it spends', async ({
     page,
   }) => {
-    await openConfigure(page, {tab: 'sync'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await expect(getHelperLanguagePicker(page)).toHaveText(ENGLISH);
     await expect(getHelperLanguagePicker(page)).toBeEnabled();
@@ -181,7 +168,7 @@ test.describe('sync', () => {
   });
 
   test('clearing the sync helper language turns it off', async ({page}) => {
-    await openConfigure(page, {tab: 'sync'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await clearHelperLanguage(page);
 
@@ -191,7 +178,7 @@ test.describe('sync', () => {
   test('turning sync off keeps the sync helper language but disables it', async ({
     page,
   }) => {
-    await openConfigure(page, {tab: 'sync'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await getSyncSwitch(page).click();
 
@@ -208,7 +195,7 @@ test.describe('sync', () => {
       password: PASSWORD,
       languageCodes: [SubtitleLanguage.TUR],
     });
-    await openSignedIn(page, userConfig, {tab: 'sync'});
+    await openSignedIn(page, userConfig, {tab: 'subtitles'});
 
     await chooseHelperLanguage(page, TURKISH);
     const languagePatch = await saveAndSettle(page, userConfig);
@@ -217,7 +204,7 @@ test.describe('sync', () => {
     });
 
     await page.reload();
-    await openSection(page, 'Sync');
+    await openSection(page, 'Subtitles');
     await expect(getHelperLanguagePicker(page)).toHaveText(
       getLabelPattern(TURKISH),
     );
@@ -229,7 +216,7 @@ test.describe('sync', () => {
     });
 
     await page.reload();
-    await openSection(page, 'Sync');
+    await openSection(page, 'Subtitles');
 
     await expect(getHelperLanguagePicker(page)).toHaveText(
       HELPER_LANGUAGE_OFF_TEXT,
@@ -253,7 +240,7 @@ test.describe('sync', () => {
       password: PASSWORD,
       languageCodes: [SubtitleLanguage.TUR],
     });
-    await openSignedIn(page, userConfig, {tab: 'sync'});
+    await openSignedIn(page, userConfig, {tab: 'subtitles'});
 
     await getSyncLimit(page).fill('2');
 
@@ -265,7 +252,7 @@ test.describe('sync', () => {
     });
 
     await page.reload();
-    await openSection(page, 'Sync');
+    await openSection(page, 'Subtitles');
     await expect(getSyncLimit(page)).toHaveValue('2');
 
     await getSyncSwitch(page).click();
@@ -278,7 +265,7 @@ test.describe('sync', () => {
     );
 
     await page.reload();
-    await openSection(page, 'Sync');
+    await openSection(page, 'Subtitles');
 
     await expect(getSyncSwitch(page)).not.toBeChecked();
     await expect(getSyncLimit(page)).toHaveValue('2');

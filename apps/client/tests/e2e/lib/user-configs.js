@@ -316,7 +316,9 @@ export function getAddLanguageButton(page) {
 }
 
 export function getLanguagePickers(page) {
-  return getForm(page, 'Subtitle settings').getByRole('combobox');
+  return getForm(page, 'Subtitle settings').getByRole('combobox', {
+    name: /^Language \d+$/,
+  });
 }
 
 export function getEmptyLanguagePickers(page) {

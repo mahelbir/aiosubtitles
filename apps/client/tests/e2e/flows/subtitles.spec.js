@@ -12,6 +12,7 @@ import {getMain} from '../lib/locators.js';
 import {
   callApi,
   expect,
+  expectSectionOrder,
   getUnsavedNotice,
   getUserConfigPath,
   openConfigure,
@@ -47,11 +48,34 @@ async function choosePlacement(page, noteLabel, placementLabel) {
   await expect(getPlacementSelect(page, noteLabel)).toHaveText(placementLabel);
 }
 
-test.describe('options', () => {
+test.describe('subtitles', () => {
+  test('the Subtitles section sits between Sources and Install and holds its cards in order', async ({
+    page,
+  }) => {
+    await openConfigure(page, {tab: 'subtitles'});
+
+    await expectSectionOrder(page, [
+      'Sources',
+      'Subtitles',
+      'Install',
+      'Manage',
+    ]);
+    await expect(
+      getMain(page).getByText(
+        /^(Languages|Automatic sync|Subtitle types|File format)$/,
+      ),
+    ).toHaveText([
+      'Languages',
+      'Automatic sync',
+      'Subtitle types',
+      'File format',
+    ]);
+  });
+
   test('a new configuration shows every note last and converts ASS', async ({
     page,
   }) => {
-    await openConfigure(page, {tab: 'options'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     for (const noteLabel of SubtitleNote.labels) {
       await expect(getPlacementSelect(page, noteLabel)).toHaveText(SHOW_LAST);
@@ -60,7 +84,7 @@ test.describe('options', () => {
   });
 
   test('a placement select offers no clear', async ({page}) => {
-    await openConfigure(page, {tab: 'options'});
+    await openConfigure(page, {tab: 'subtitles'});
 
     await getPlacementSelect(page, FORCED).click();
 
@@ -69,7 +93,7 @@ test.describe('options', () => {
     );
   });
 
-  test('saved options stay after a reload', async ({
+  test('saved subtitle types and file format stay after a reload', async ({
     page,
     request,
     userConfigs,
@@ -78,7 +102,7 @@ test.describe('options', () => {
       password: PASSWORD,
       languageCodes: [SubtitleLanguage.TUR],
     });
-    await openSignedIn(page, userConfig, {tab: 'options'});
+    await openSignedIn(page, userConfig, {tab: 'subtitles'});
 
     await choosePlacement(page, FORCED, HIDE);
     await choosePlacement(page, HEARING_IMPAIRED, SHOW_FIRST);
@@ -96,7 +120,7 @@ test.describe('options', () => {
     });
 
     await page.reload();
-    await openSection(page, 'Options');
+    await openSection(page, 'Subtitles');
 
     await expect(getPlacementSelect(page, FORCED)).toHaveText(HIDE);
     await expect(getPlacementSelect(page, HEARING_IMPAIRED)).toHaveText(

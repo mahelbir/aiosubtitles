@@ -44,13 +44,11 @@ import {StoredCredentialsContext} from '../hooks/use-stored-credentials';
 import {useUserConfigSessionToken} from '../hooks/use-user-config-session';
 import {toCredentialFormValues} from '../lib/credential-form-values';
 import {InstallSection, NewInstallSection} from './install/install-section';
-import {LanguagesSection} from './languages-section';
 import {ManageSection, NewManageSection} from './manage/manage-section';
-import {OptionsSection} from './options-section';
 import {PasswordDialog} from './password-dialog';
 import {SetPasswordDialog} from './set-password-dialog';
 import {SourcesSection} from './sources/sources-section';
-import {SyncSection} from './sync-section';
+import {SubtitlesSection} from './subtitles/subtitles-section';
 
 const NEW_USER_CONFIG_VALUES = {
   languageCodes: [null],
@@ -140,9 +138,7 @@ function ConfigureFormLayout({
       >
         <UnsavedChangesGuard />
         {activeSection === ConfigureSection.SOURCES && <SourcesSection />}
-        {activeSection === ConfigureSection.LANGUAGES && <LanguagesSection />}
-        {activeSection === ConfigureSection.SYNC && <SyncSection />}
-        {activeSection === ConfigureSection.OPTIONS && <OptionsSection />}
+        {activeSection === ConfigureSection.SUBTITLES && <SubtitlesSection />}
       </Form>
       {activeSection === ConfigureSection.INSTALL && installSection}
       <formContext.Provider value={form}>
