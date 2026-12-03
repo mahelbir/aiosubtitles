@@ -282,7 +282,7 @@ describe('a Stremio player request', () => {
     );
     const subtitles = readSubtitleRows(response);
     expectStremioRows(subtitles);
-    expect(findListedRows(subtitles)).toHaveLength(3);
+    expect(findListedRows(subtitles)).toHaveLength(5);
     expect(searchQueries()).toEqual([
       expect.objectContaining({
         videoId: EPISODE_ID,
@@ -447,7 +447,7 @@ describe('a Nuvio native player request pair', () => {
 
     expectStremioRows(subtitles);
     const listedRows = findListedRows(subtitles);
-    expect(listedRows).toHaveLength(3);
+    expect(listedRows).toHaveLength(5);
     expect(
       Math.max(...listedRows.map(({id}) => Buffer.byteLength(id))),
     ).toBeGreaterThan(ID_BYTES_MAX - 16);

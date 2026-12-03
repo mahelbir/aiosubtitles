@@ -68,16 +68,20 @@ export function applyListImprovementSwitch({
   subtitleSource,
   credentials,
 }) {
-  const canUseUserCredential =
+  return isListImprovementAllowed({cachedUserConfig, subtitleSource})
+    ? credentials
+    : credentials.filter(credential => credential === null);
+}
+
+export function isListImprovementAllowed({cachedUserConfig, subtitleSource}) {
+  return (
     !hasListImprovementSwitch(subtitleSource) ||
     isListImprovementOn({
       listImprovementSwitchStates:
         cachedUserConfig?.listImprovementSwitchStates,
       subtitleSource,
-    });
-  return canUseUserCredential
-    ? credentials
-    : credentials.filter(credential => credential === null);
+    })
+  );
 }
 
 function readSourceCredentials({

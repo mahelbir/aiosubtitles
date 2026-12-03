@@ -3,10 +3,15 @@ import {
   hasVerifiedHashMatch,
   isSyncReferenceFile,
   listExactNameReferences,
+  listUnstoredExactNameReferences,
 } from '../subtitle-store/read-video-candidates.js';
 import {hasSiteParts} from '../subtitle-store/site-parts.js';
 
-export function resolveSyncReference({candidates, videoContext}) {
+export function resolveSyncReference({
+  candidates,
+  videoContext,
+  isReferenceDownloadAllowed,
+}) {
   const hashReference = chooseHashReference({candidates, videoContext});
   if (hashReference !== null) {
     return {syncReference: toSyncReference(hashReference), candidates};
@@ -14,6 +19,7 @@ export function resolveSyncReference({candidates, videoContext}) {
   const exactNameReference = chooseExactNameReference({
     candidates,
     videoContext,
+    isReferenceDownloadAllowed,
   });
   if (exactNameReference === null) {
     return {syncReference: null, candidates};
@@ -74,11 +80,25 @@ function chooseHashReference({candidates, videoContext}) {
   return bestEntry?.reference ?? null;
 }
 
-function chooseExactNameReference({candidates, videoContext}) {
-  const [reference] = orderBy(
+function chooseExactNameReference({
+  candidates,
+  videoContext,
+  isReferenceDownloadAllowed,
+}) {
+  const [storedReference] = orderBy(
     listExactNameReferences({candidates, videoContext}),
     [({fileFacts}) => fileFacts.cueCount, 'urlCode'],
     ['desc', 'asc'],
   );
-  return reference ?? null;
+  if (storedReference) {
+    return storedReference;
+  }
+  const [unstoredReference] = orderBy(
+    listUnstoredExactNameReferences({candidates, videoContext}).filter(
+      candidate => isReferenceDownloadAllowed(candidate),
+    ),
+    ['urlCode'],
+    ['asc'],
+  );
+  return unstoredReference ?? null;
 }

@@ -407,11 +407,18 @@ export function hasVerifiedHashMatch(candidate, video) {
 
 export function isSyncReferenceFile(candidate) {
   return (
-    !candidate.isSitePack &&
-    !hasSiteParts(candidate) &&
+    isSingleSubtitleFile(candidate) &&
     candidate.fileSubtitleId === candidate.subtitleId &&
     candidate.fileFacts?.isFileValid === true
   );
+}
+
+function isUnstoredSyncReferenceFile(candidate) {
+  return isSingleSubtitleFile(candidate) && candidate.fileFacts === null;
+}
+
+function isSingleSubtitleFile(candidate) {
+  return !candidate.isSitePack && !hasSiteParts(candidate);
 }
 
 export function hasExactNameMatch({releaseNames}, {streamNameKey}) {
@@ -427,11 +434,24 @@ export function isExactNameReference(candidate, videoContext) {
 }
 
 export function listExactNameReferences({candidates, videoContext}) {
+  return listLinkedReferences(candidates, candidate =>
+    isExactNameReference(candidate, videoContext),
+  );
+}
+
+export function listUnstoredExactNameReferences({candidates, videoContext}) {
+  return listLinkedReferences(
+    candidates,
+    candidate =>
+      isUnstoredSyncReferenceFile(candidate) &&
+      hasExactNameMatch(candidate, videoContext),
+  );
+}
+
+function listLinkedReferences(candidates, isReference) {
   return uniqBy(
     candidates.filter(
-      candidate =>
-        candidate.isCandidateLinked &&
-        isExactNameReference(candidate, videoContext),
+      candidate => candidate.isCandidateLinked && isReference(candidate),
     ),
     ({subtitleId}) => subtitleId,
   );

@@ -792,7 +792,9 @@ describe('the subtitle list route', () => {
   });
 
   it('records a hash variant and uses it for a later size-only request', async () => {
-    const {userConfig} = await createListUserConfig();
+    const {userConfig} = await createListUserConfig({
+      isSubtitleSyncEnabled: false,
+    });
     vi.spyOn(thesubtitledbClient, 'downloadSubtitle').mockRejectedValue(
       new SourceUnavailableError({
         subtitleSource: SubtitleSource.THESUBTITLEDB,
@@ -1121,7 +1123,9 @@ describe('the subtitle list route', () => {
   });
 
   it('keeps the same ids and urls with and without extras', async () => {
-    const {userConfig} = await createListUserConfig();
+    const {userConfig} = await createListUserConfig({
+      isSubtitleSyncEnabled: false,
+    });
     await storeHits(MOVIE_ID, [
       makeHit({
         releaseNames: ['The.Matrix.1999.720p.WEB-DL-BBB'],
@@ -2183,6 +2187,7 @@ describe('the OpenSubtitles account notice', () => {
 describe('the subtitle list privacy', () => {
   it('never stores the user config id with a video', async () => {
     const {userConfig} = await createListUserConfig({
+      isSubtitleSyncEnabled: false,
       credentials: [
         makeApiKeyCredential(SubtitleSource.ALTYAZIDB, 'altyazidb-key'),
       ],

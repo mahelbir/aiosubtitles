@@ -6,6 +6,7 @@ import {
 } from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {extractCandidateSignals} from '@repo/subtitle-core/scoring/extract-signals.js';
 import {config} from '../../config/index.js';
+import {isListImprovementAllowed} from '../subtitle-source-credentials.js';
 import {downloadSubtitleFile} from '../subtitle-store/download-subtitle-file.js';
 import {scoreVideoCandidate} from '../subtitle-store/score-video-candidate.js';
 
@@ -49,6 +50,21 @@ export function isBackgroundDownloadAllowed({
     });
   return (
     canDownloadQuotaCostly && canClientDownloadInBackground({client, candidate})
+  );
+}
+
+export function isBackgroundSyncDownloadAllowed({
+  client,
+  cachedUserConfig,
+  candidate,
+}) {
+  return (
+    Boolean(client) &&
+    isListImprovementAllowed({
+      cachedUserConfig,
+      subtitleSource: client.subtitleSource,
+    }) &&
+    isBackgroundDownloadAllowed({client, cachedUserConfig, candidate})
   );
 }
 

@@ -11,7 +11,10 @@ import {
   searchSubtitleSource,
 } from '../../lib/subtitle-search/search-subtitle-source.js';
 import {startShutdownDeadline} from '../../lib/shutdown-deadline.js';
-import {canClientDownloadInBackground} from '../../lib/subtitle-background/background-downloads.js';
+import {
+  canClientDownloadInBackground,
+  isBackgroundSyncDownloadAllowed,
+} from '../../lib/subtitle-background/background-downloads.js';
 import {scheduleListBackgroundWork} from '../../lib/subtitle-background/background-jobs.js';
 import {
   canSearchSyncHelperLanguage,
@@ -225,7 +228,18 @@ export default async function (fastify, opts) {
         );
         const {syncReference, candidates: referenceCandidates} =
           cachedUserConfig.isSubtitleSyncEnabled
-            ? resolveSyncReference({candidates: videoCandidates, videoContext})
+            ? resolveSyncReference({
+                candidates: videoCandidates,
+                videoContext,
+                isReferenceDownloadAllowed: candidate =>
+                  isBackgroundSyncDownloadAllowed({
+                    client: subtitleSourceRegistry.getSubtitleSourceClient(
+                      candidate.subtitleSource,
+                    ),
+                    cachedUserConfig,
+                    candidate,
+                  }),
+              })
             : {syncReference: null, candidates: videoCandidates};
         const candidates = await collectVideoCandidates({
           cachedUserConfig,

@@ -1029,3 +1029,80 @@ describe('the exact release-name reference of a hashless play', () => {
     expect(listSyncRows(subtitles)).toEqual([]);
   });
 });
+
+describe('the unstored exact release-name reference of a first play', () => {
+  const STREAM_FILENAME = `${MOVIE_RELEASE}.mkv`;
+  const OTHER_RELEASE = 'The.Matrix.1999.720p.WEB-DL.x264-BBB';
+
+  function searchFirstPlay() {
+    const referenceHit = makeHit();
+    const otherHits = [
+      makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 900}),
+      makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 800}),
+    ];
+    thesubtitledbClient.searchSubtitles.mockResolvedValue([
+      referenceHit,
+      ...otherHits,
+    ]);
+    const toHitUrlCode = hit => computeUrlCode({...hit, archiveEntryPath: ''});
+    return {
+      referenceSiteFileId: referenceHit.siteFileId,
+      referenceUrlCode: toHitUrlCode(referenceHit),
+      otherUrlCodes: otherHits.map(toHitUrlCode),
+    };
+  }
+
+  async function getFirstPlayList(userConfig) {
+    const subtitles = await getSubtitleList({
+      userConfig,
+      videoHash: null,
+      videoFilename: STREAM_FILENAME,
+    });
+    await drainBackgroundQueues();
+    return subtitles;
+  }
+
+  it('times the slots of the first list against the exact-name match its search returns', async () => {
+    const userConfig = await createListUserConfig();
+    const {referenceUrlCode, otherUrlCodes} = searchFirstPlay();
+
+    const subtitles = await getFirstPlayList(userConfig);
+
+    expect(await Subtitle.count({where: {urlCode: referenceUrlCode}})).toBe(1);
+    expect(listSyncRows(subtitles)).toEqual(
+      otherUrlCodes.map(urlCode => ({
+        videoId: MOVIE_ID,
+        urlCode,
+        referenceUrlCode,
+      })),
+    );
+  });
+
+  it('chooses no unstored exact-name match whose download the background refuses', async () => {
+    const userConfig = await createListUserConfig({
+      listImprovementSwitchStates: {[SubtitleSource.THESUBTITLEDB]: false},
+    });
+    searchFirstPlay();
+
+    const subtitles = await getFirstPlayList(userConfig);
+
+    expect(subtitles).toHaveLength(3);
+    expect(listSyncRows(subtitles)).toEqual([]);
+  });
+
+  it('chooses no unstored exact-name match its source cannot download in the background', async () => {
+    const userConfig = await createListUserConfig();
+    const {referenceSiteFileId} = searchFirstPlay();
+    thesubtitledbClient.canDownloadInBackground = vi.fn(
+      ({siteFileId}) => siteFileId !== referenceSiteFileId,
+    );
+    onTestFinished(() => {
+      delete thesubtitledbClient.canDownloadInBackground;
+    });
+
+    const subtitles = await getFirstPlayList(userConfig);
+
+    expect(subtitles).toHaveLength(3);
+    expect(listSyncRows(subtitles)).toEqual([]);
+  });
+});

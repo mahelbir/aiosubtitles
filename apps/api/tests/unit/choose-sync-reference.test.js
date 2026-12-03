@@ -41,8 +41,13 @@ const makeCorroborator = (subtitleId, referenceSubtitleIds, overrides = {}) =>
     ...overrides,
   });
 
-const readSyncReference = ({candidates, videoContext}) =>
-  resolveSyncReference({candidates, videoContext}).syncReference;
+const readSyncReference = ({
+  candidates,
+  videoContext,
+  isReferenceDownloadAllowed = () => true,
+}) =>
+  resolveSyncReference({candidates, videoContext, isReferenceDownloadAllowed})
+    .syncReference;
 
 const choose = candidates =>
   readSyncReference({candidates, videoContext: VIDEO_CONTEXT});
@@ -173,6 +178,13 @@ describe('resolveSyncReference by exact release name', () => {
       ...overrides,
     });
 
+  const makeUnstoredNameMatch = (subtitleId, overrides = {}) =>
+    makeNameMatch(subtitleId, {
+      fileSubtitleId: null,
+      fileFacts: null,
+      ...overrides,
+    });
+
   const chooseByName = (candidates, videoFilename = STREAM_FILENAME) =>
     readSyncReference({
       candidates,
@@ -251,12 +263,15 @@ describe('resolveSyncReference by exact release name', () => {
     expect(chooseByName(candidates, null)).toBeNull();
   });
 
-  it('never picks a site pack, a candidate with site parts or an unstored candidate', () => {
+  it('never picks a site pack, a candidate with site parts or a stored file that is not a valid own file', () => {
     expect(
       chooseByName([
         makeNameMatch('pack', {isSitePack: true}),
         makeNameMatch('merged', {sitePartFileIds: ['7002', '7003']}),
-        makeNameMatch('unstored', {fileSubtitleId: null, fileFacts: null}),
+        makeUnstoredNameMatch('unstored-pack', {isSitePack: true}),
+        makeUnstoredNameMatch('unstored-merged', {
+          sitePartFileIds: ['7002', '7003'],
+        }),
         makeNameMatch('inner', {fileSubtitleId: 'pack-inner'}),
         makeNameMatch('invalid', {
           fileFacts: {
@@ -293,6 +308,96 @@ describe('resolveSyncReference by exact release name', () => {
       ]),
     ).toEqual({subtitleId: 'long-a', urlCode: 'long-a-code'});
   });
+
+  it('picks an unstored linked exact match when no stored one exists', () => {
+    expect(
+      chooseByName([
+        makeUnstoredNameMatch('unstored'),
+        makeFileCandidate('other', {releaseNames: ['Unrelated.Release-OTHER']}),
+      ]),
+    ).toEqual({subtitleId: 'unstored', urlCode: 'unstored-code'});
+  });
+
+  it('picks a stored exact match before an unstored one', () => {
+    expect(
+      chooseByName([
+        makeUnstoredNameMatch('a-unstored'),
+        makeNameMatch('named'),
+      ]),
+    ).toEqual({subtitleId: 'named', urlCode: 'named-code'});
+  });
+
+  it('orders stored matches by cue count and url code, then unstored ones by url code', () => {
+    const withCueCount = (subtitleId, cueCount) =>
+      makeNameMatch(subtitleId, {
+        fileFacts: {
+          contentKey: `${subtitleId}-content`,
+          isFileValid: true,
+          cueCount,
+        },
+      });
+    const listOrder = candidates => {
+      const chosenIds = [];
+      let remainingCandidates = candidates;
+      for (;;) {
+        const syncReference = chooseByName(remainingCandidates);
+        if (syncReference === null) {
+          return chosenIds;
+        }
+        chosenIds.push(syncReference.subtitleId);
+        remainingCandidates = remainingCandidates.filter(
+          ({subtitleId}) => subtitleId !== syncReference.subtitleId,
+        );
+      }
+    };
+
+    expect(
+      listOrder([
+        makeUnstoredNameMatch('unstored-b'),
+        withCueCount('short', 100),
+        makeUnstoredNameMatch('unstored-a'),
+        withCueCount('long-b', 300),
+        withCueCount('long-a', 300),
+      ]),
+    ).toEqual(['long-a', 'long-b', 'short', 'unstored-a', 'unstored-b']);
+  });
+
+  it('never picks an unstored match whose download the background refuses', () => {
+    const refusedCandidates = [];
+
+    expect(
+      readSyncReference({
+        candidates: [makeUnstoredNameMatch('refused')],
+        videoContext: toNameContext(STREAM_FILENAME),
+        isReferenceDownloadAllowed: candidate => {
+          refusedCandidates.push(candidate.subtitleId);
+          return false;
+        },
+      }),
+    ).toBeNull();
+    expect(refusedCandidates).toEqual(['refused']);
+  });
+
+  it('never picks an unstored match the video does not link', () => {
+    expect(
+      chooseByName([
+        makeUnstoredNameMatch('scoped', {isCandidateLinked: false}),
+      ]),
+    ).toBeNull();
+  });
+
+  it('picks the corroborated hash match before an unstored exact match', () => {
+    expect(
+      readSyncReference({
+        candidates: [
+          makeUnstoredNameMatch('a-unstored'),
+          makeHashMatch('reference'),
+          makeCorroborator('copy', ['reference']),
+        ],
+        videoContext: toNameContext(STREAM_FILENAME, {videoHash: VIDEO_HASH}),
+      }),
+    ).toEqual({subtitleId: 'reference', urlCode: 'reference-code'});
+  });
 });
 
 describe('resolveSyncReference comparisons', () => {
@@ -316,6 +421,13 @@ describe('resolveSyncReference comparisons', () => {
       nameTierReferenceComparison: NAME_FAMILY_COMPARISON,
     });
 
+  const resolveByName = candidates =>
+    resolveSyncReference({
+      candidates,
+      videoContext: NAME_CONTEXT,
+      isReferenceDownloadAllowed: () => true,
+    });
+
   it('keeps the hash comparisons when tier 1 wins', () => {
     const candidates = [
       makeHashMatch('reference'),
@@ -324,23 +436,18 @@ describe('resolveSyncReference comparisons', () => {
       makeNameFamilyMember(),
     ];
 
-    expect(
-      resolveSyncReference({candidates, videoContext: NAME_CONTEXT}),
-    ).toEqual({
+    expect(resolveByName(candidates)).toEqual({
       syncReference: {subtitleId: 'reference', urlCode: 'reference-code'},
       candidates,
     });
   });
 
   it('reads the exact-name comparisons when the name tier wins', () => {
-    const {syncReference, candidates} = resolveSyncReference({
-      candidates: [
-        makeHashMatch('reference'),
-        makeNamed(),
-        makeNameFamilyMember(),
-      ],
-      videoContext: NAME_CONTEXT,
-    });
+    const {syncReference, candidates} = resolveByName([
+      makeHashMatch('reference'),
+      makeNamed(),
+      makeNameFamilyMember(),
+    ]);
 
     expect(syncReference).toEqual({subtitleId: 'named', urlCode: 'named-code'});
     expect(candidates.at(-1).referenceComparison).toEqual(
@@ -348,11 +455,32 @@ describe('resolveSyncReference comparisons', () => {
     );
   });
 
+  it('puts no candidate in the family of an unstored name reference', () => {
+    const {syncReference, candidates} = resolveByName([
+      makeFileCandidate('named', {
+        releaseNames: ['The.Matrix.1999.1080p.BluRay.x264-AAA'],
+        fileSubtitleId: null,
+        fileFacts: null,
+        nameTierReferenceComparison: null,
+      }),
+      makeFileCandidate('stored', {
+        referenceComparison: NAME_FAMILY_COMPARISON,
+        nameTierReferenceComparison: null,
+      }),
+    ]);
+
+    expect(syncReference).toEqual({subtitleId: 'named', urlCode: 'named-code'});
+    expect(
+      candidates.map(({referenceComparison}) => referenceComparison),
+    ).toEqual([null, null]);
+  });
+
   it('keeps the candidates without any reference', () => {
     const candidates = [makeNameFamilyMember()];
 
-    expect(
-      resolveSyncReference({candidates, videoContext: NAME_CONTEXT}),
-    ).toEqual({syncReference: null, candidates});
+    expect(resolveByName(candidates)).toEqual({
+      syncReference: null,
+      candidates,
+    });
   });
 });
