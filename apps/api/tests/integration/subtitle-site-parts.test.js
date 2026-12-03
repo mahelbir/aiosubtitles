@@ -266,7 +266,12 @@ describe('the sync job of a CD1 + CD2 candidate', () => {
     });
     const pair = await createSyncPair();
 
-    await syncPair({...pair, userConfig, isViewerWaiting: false});
+    await syncPair({
+      ...pair,
+      userConfig,
+      isViewerWaiting: false,
+      isHashReference: true,
+    });
     await drainBackgroundQueues();
 
     expect(listDownloadedFileIds()).toEqual(downloadedFileIds);
@@ -396,17 +401,40 @@ describe('the sync job of a CD1 + CD2 candidate', () => {
     expect(await SubtitleSyncMap.count()).toBe(0);
   });
 
-  it('downloads both parts for a list-started job once the list improvement switch is on', async () => {
+  it('downloads both parts for a list-started job of a hash reference once the list improvement switch is on', async () => {
     const userConfig = await readAccountUserConfig({
       listImprovementSwitchStates: {[SubtitleSource.OPENSUBTITLES]: true},
     });
     const pair = await createSyncPair();
 
-    await syncPair({...pair, userConfig, isViewerWaiting: false});
+    await syncPair({
+      ...pair,
+      userConfig,
+      isViewerWaiting: false,
+      isHashReference: true,
+    });
     await drainBackgroundQueues();
 
     expect(listDownloadedFileIds()).toEqual(SITE_PART_FILE_IDS);
     expect(await SubtitleSyncMap.count()).toBe(1);
+  });
+
+  it('downloads no part for a list-started job of a name reference', async () => {
+    const userConfig = await readAccountUserConfig({
+      listImprovementSwitchStates: {[SubtitleSource.OPENSUBTITLES]: true},
+    });
+    const pair = await createSyncPair();
+
+    await syncPair({
+      ...pair,
+      userConfig,
+      isViewerWaiting: false,
+      isHashReference: false,
+    });
+    await drainBackgroundQueues();
+
+    expect(listDownloadedFileIds()).toEqual([]);
+    expect(await SubtitleSyncMap.count()).toBe(0);
   });
 });
 

@@ -16,6 +16,7 @@ import {SubtitleHashMatch} from '../../db/models/subtitle-hash-match.js';
 import {SubtitleReferenceComparison} from '../../db/models/subtitle-reference-comparison.js';
 import {SubtitleVideoCandidate} from '../../db/models/subtitle-video-candidate.js';
 import {Subtitle} from '../../db/models/subtitle.js';
+import {createLogger} from '../logger.js';
 import {
   applyListImprovementSwitch,
   readDownloadCredentials,
@@ -37,7 +38,7 @@ import {
   limitPerLanguage,
   orderByNameScore,
 } from './background-downloads.js';
-import {enqueueBackgroundJob} from './background-queues.js';
+import {enqueueBackgroundJob, trackBackgroundJob} from './background-queues.js';
 import {
   createBackgroundSpendCheck,
   listVideoReferences,
@@ -52,6 +53,8 @@ const COMPARISON_UPDATED_FIELDS = [
   'comparisonMethodVersion',
   'comparedAt',
 ];
+
+const logger = createLogger('subtitle-background');
 
 export function scheduleListBackgroundWork({
   cachedUserConfig,
@@ -309,6 +312,22 @@ function toPlayKey({cachedUserConfig, videoContext}) {
     videoContext.catalogEpisode,
     videoContext.videoHash ?? videoContext.streamNameKey,
   ].join('\n');
+}
+
+export function scheduleReferenceComparison({
+  syncJobs,
+  videoContext,
+  candidateSubtitleIds,
+}) {
+  void trackBackgroundJob(async () => {
+    await Promise.all(syncJobs);
+    await compareWithReferences({videoContext, candidateSubtitleIds});
+  }).catch(error => {
+    logger.warn(
+      {errorName: error?.name},
+      'Reference comparison after sync failed.',
+    );
+  });
 }
 
 export async function compareWithReferences({

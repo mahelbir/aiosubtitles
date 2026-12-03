@@ -1,3 +1,4 @@
+import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {timingMapSchema} from '@repo/shared/schemas/timing-map.js';
 import {sequelize} from '../../db/index.js';
 import {SubtitleFile} from '../../db/models/subtitle-file.js';
@@ -11,7 +12,6 @@ import {
 import {
   enqueueSubtitleSyncJob,
   raiseSubtitleSyncPriority,
-  runBackgroundJob,
   trackBackgroundJob,
 } from '../subtitle-background/background-queues.js';
 import {createBackgroundSpendCheck} from '../subtitle-background/quota-spending.js';
@@ -63,6 +63,7 @@ export function scheduleSubtitleSync({
   referenceSubtitleId,
   userConfig,
   isViewerWaiting,
+  isHashReference = false,
   videoContext,
   subtitleSourceRegistry,
 }) {
@@ -79,6 +80,7 @@ export function scheduleSubtitleSync({
   }
   const syncJob = {
     isViewerWaiting,
+    isHashReference,
     hasWaitingViewer: isViewerWaiting,
     viewerJoin: Promise.withResolvers(),
   };
@@ -263,21 +265,11 @@ async function downloadSyncFile({
   ) {
     return false;
   }
-  const listDownload = runBackgroundJob({
-    subtitleSource,
-    runJob: async ({signal: queueSignal}) =>
-      syncJob.hasWaitingViewer
-        ? null
-        : downloadSubtitleFile({
-            ...fileDownload,
-            isBackground: true,
-            canSpendCredential: await createSyncSpendCheck({
-              client,
-              userConfig,
-              signal: queueSignal,
-            }),
-            signal: toDownloadSignal(queueSignal),
-          }),
+  const listDownload = downloadListSyncFile({
+    fileDownload,
+    client,
+    syncJob,
+    signal,
   });
   let isListDownloadSettled = false;
   const viewerDownload = syncJob.viewerJoin.promise.then(
@@ -297,6 +289,33 @@ async function downloadSyncFile({
     }),
     viewerDownload,
   ]);
+}
+
+async function downloadListSyncFile({fileDownload, client, syncJob, signal}) {
+  try {
+    const canSpendCredential = await createSyncSpendCheck({
+      client,
+      userConfig: fileDownload.cachedUserConfig,
+      syncJob,
+      signal,
+    });
+    return syncJob.hasWaitingViewer
+      ? null
+      : await downloadSubtitleFile({
+          ...fileDownload,
+          isBackground: true,
+          canSpendCredential,
+          signal: toDownloadSignal(signal),
+        });
+  } catch (error) {
+    if (!signal.aborted) {
+      logger.warn(
+        {subtitleSource: client.subtitleSource, errorName: error?.name},
+        'Subtitle sync download failed.',
+      );
+    }
+    return null;
+  }
 }
 
 async function downloadJoinedViewerSyncFile({fileDownload, syncJob, signal}) {
@@ -320,7 +339,13 @@ function toDownloadSignal(signal) {
   return AbortSignal.any([signal, createFileDownloadSignal()].filter(Boolean));
 }
 
-async function createSyncSpendCheck({client, userConfig, signal}) {
+async function createSyncSpendCheck({client, userConfig, syncJob, signal}) {
+  if (
+    client.subtitleSource === SubtitleSource.OPENSUBTITLES &&
+    !syncJob.isHashReference
+  ) {
+    return refuseCredentialSpend;
+  }
   return createBackgroundSpendCheck({
     client,
     cachedUserConfig: userConfig,
@@ -335,6 +360,10 @@ async function createSyncSpendCheck({client, userConfig, signal}) {
     }),
     signal,
   });
+}
+
+async function refuseCredentialSpend() {
+  return false;
 }
 
 async function alignPair({candidateCues, referenceCues, signal}) {

@@ -439,17 +439,19 @@ describe('resolveSyncReference comparisons', () => {
     expect(resolveByName(candidates)).toEqual({
       syncReference: {subtitleId: 'reference', urlCode: 'reference-code'},
       candidates,
+      isHashReference: true,
     });
   });
 
   it('reads the exact-name comparisons when the name tier wins', () => {
-    const {syncReference, candidates} = resolveByName([
+    const {syncReference, candidates, isHashReference} = resolveByName([
       makeHashMatch('reference'),
       makeNamed(),
       makeNameFamilyMember(),
     ]);
 
     expect(syncReference).toEqual({subtitleId: 'named', urlCode: 'named-code'});
+    expect(isHashReference).toBe(false);
     expect(candidates.at(-1).referenceComparison).toEqual(
       NAME_FAMILY_COMPARISON,
     );
@@ -481,6 +483,7 @@ describe('resolveSyncReference comparisons', () => {
     expect(resolveByName(candidates)).toEqual({
       syncReference: null,
       candidates,
+      isHashReference: false,
     });
   });
 });

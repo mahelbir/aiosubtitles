@@ -1,7 +1,9 @@
-import {delay} from 'es-toolkit';
 import {strToU8, zipSync} from 'fflate';
 import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
-import {CredentialKind} from '@repo/shared/constants/credential.js';
+import {
+  CredentialKind,
+  CredentialStatus,
+} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {config} from '../../src/config/index.js';
 import {SubtitleFile} from '../../src/db/models/subtitle-file.js';
@@ -75,7 +77,15 @@ const altyazidbClient = createFixtureSubtitleSourceClient({
   downloadSubtitle: vi.fn(),
 });
 
-const fixtureClients = [yifyClient, altyazidbClient];
+const wyzieClient = createFixtureSubtitleSourceClient({
+  subtitleSource: SubtitleSource.WYZIE,
+  credentialKinds: [CredentialKind.API_KEY],
+  canDownloadWithoutCredential: vi.fn(() => false),
+  downloadSubtitle: vi.fn(),
+  readQuota: vi.fn(),
+});
+
+const fixtureClients = [yifyClient, altyazidbClient, wyzieClient];
 
 const subtitleSourceRegistry = createSubtitleSourceRegistry(fixtureClients);
 
@@ -92,6 +102,7 @@ beforeEach(() => {
       extractedEntryPath: null,
     });
   }
+  wyzieClient.readQuota.mockReset();
 });
 
 async function createStoredSubtitle(fileText) {
@@ -346,8 +357,9 @@ describe('scheduleSubtitleSync', () => {
     expect(await SubtitleSyncMap.count()).toBe(1);
   });
 
-  it('downloads for a list-started job only through the serial queue of the source', async () => {
+  it('downloads for a list-started job without waiting behind the serial queue of the source', async () => {
     const {gate, openGate} = createGate();
+    onTestFinished(openGate);
     const [userConfig, candidateSubtitle, referenceSubtitle] =
       await Promise.all([
         readCachedUserConfig(),
@@ -359,19 +371,57 @@ describe('scheduleSubtitleSync', () => {
       runJob: () => gate,
     });
 
-    const listSync = schedule({
+    await schedule({
       candidateSubtitle,
       referenceSubtitle,
       userConfig,
       isViewerWaiting: false,
     });
-    await delay(300);
-    const gatedDownloadCount = yifyClient.downloadSubtitle.mock.calls.length;
-    openGate();
-    await listSync;
 
-    expect(gatedDownloadCount).toBe(0);
     expect(yifyClient.downloadSubtitle).toHaveBeenCalledTimes(1);
+    expect(await SubtitleSyncMap.count()).toBe(1);
+  });
+
+  it('refuses a list-started download past the background quota share of the user key', async () => {
+    const [userConfig, candidateSubtitle, referenceSubtitle] =
+      await Promise.all([
+        readCachedUserConfig({
+          credentials: [
+            {
+              subtitleSource: SubtitleSource.WYZIE,
+              credentialKind: CredentialKind.API_KEY,
+              credentialSecret: {apiKey: 'wyzie-key'},
+            },
+          ],
+        }),
+        createStoredSubtitle(CANDIDATE_SRT),
+        createSubtitle({subtitleSource: SubtitleSource.WYZIE}),
+      ]);
+    const pair = {
+      candidateSubtitle,
+      referenceSubtitle,
+      userConfig,
+      isViewerWaiting: false,
+    };
+    wyzieClient.readQuota.mockResolvedValue({
+      credentialStatus: CredentialStatus.VALID,
+      quotaRemainingCount: 100,
+      quotaAllowedCount: 1000,
+      quotaResetAt: null,
+    });
+
+    await schedule(pair);
+    const spentCallCount = wyzieClient.downloadSubtitle.mock.calls.length;
+    wyzieClient.readQuota.mockResolvedValue({
+      credentialStatus: CredentialStatus.VALID,
+      quotaRemainingCount: 1000,
+      quotaAllowedCount: 1000,
+      quotaResetAt: null,
+    });
+    await schedule(pair);
+
+    expect(spentCallCount).toBe(0);
+    expect(wyzieClient.downloadSubtitle).toHaveBeenCalledTimes(1);
     expect(await SubtitleSyncMap.count()).toBe(1);
   });
 

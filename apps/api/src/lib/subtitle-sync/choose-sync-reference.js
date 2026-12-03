@@ -14,7 +14,11 @@ export function resolveSyncReference({
 }) {
   const hashReference = chooseHashReference({candidates, videoContext});
   if (hashReference !== null) {
-    return {syncReference: toSyncReference(hashReference), candidates};
+    return {
+      syncReference: toSyncReference(hashReference),
+      candidates,
+      isHashReference: true,
+    };
   }
   const exactNameReference = chooseExactNameReference({
     candidates,
@@ -22,7 +26,7 @@ export function resolveSyncReference({
     isReferenceDownloadAllowed,
   });
   if (exactNameReference === null) {
-    return {syncReference: null, candidates};
+    return {syncReference: null, candidates, isHashReference: false};
   }
   return {
     syncReference: toSyncReference(exactNameReference),
@@ -30,6 +34,7 @@ export function resolveSyncReference({
       ...candidate,
       referenceComparison: candidate.nameTierReferenceComparison,
     })),
+    isHashReference: false,
   };
 }
 

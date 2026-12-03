@@ -1,4 +1,5 @@
 import {orderBy} from 'es-toolkit';
+import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {isListImprovementOn} from '@repo/shared/lib/list-improvement-switch.js';
 import {
   ScoringSignal,
@@ -8,6 +9,7 @@ import {extractCandidateSignals} from '@repo/subtitle-core/scoring/extract-signa
 import {config} from '../../config/index.js';
 import {isListImprovementAllowed} from '../subtitle-source-credentials.js';
 import {downloadSubtitleFile} from '../subtitle-store/download-subtitle-file.js';
+import {hasFreeDownloadPath} from '../subtitle-store/read-video-candidates.js';
 import {scoreVideoCandidate} from '../subtitle-store/score-video-candidate.js';
 
 export function orderByNameScore({candidates, videoContext}) {
@@ -60,6 +62,8 @@ export function isBackgroundSyncDownloadAllowed({
 }) {
   return (
     Boolean(client) &&
+    (client.subtitleSource !== SubtitleSource.OPENSUBTITLES ||
+      hasFreeDownloadPath(candidate)) &&
     isListImprovementAllowed({
       cachedUserConfig,
       subtitleSource: client.subtitleSource,

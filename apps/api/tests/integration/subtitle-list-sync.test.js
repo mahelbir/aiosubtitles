@@ -13,17 +13,20 @@ import {CredentialKind} from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {SubtitleFileExtension} from '@repo/subtitle-core/constants/subtitle-core-enums.js';
 import {COMPARISON_METHOD_VERSION} from '@repo/subtitle-core/timing/compare-cue-timings.js';
+import {config} from '../../src/config/index.js';
 import {SubtitleFileOrigin} from '../../src/db/models/subtitle-file.js';
 import {SubtitleReferenceComparison} from '../../src/db/models/subtitle-reference-comparison.js';
 import {SubtitleSyncMap} from '../../src/db/models/subtitle-sync-map.js';
 import {Subtitle} from '../../src/db/models/subtitle.js';
 import {computeUrlCode} from '../../src/lib/stremio-row/url-code.js';
 import {drainBackgroundQueues} from '../../src/lib/subtitle-background/background-queues.js';
+import {SubtitleAliasSource} from '../../src/lib/subtitle-sources/subtitle-alias-source.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
 import {SourceUnavailableError} from '../../src/lib/subtitle-sources/subtitle-source-errors.js';
 import {persistSearchHits} from '../../src/lib/subtitle-store/persist-search-hits.js';
 import {storeSubtitleFile} from '../../src/lib/subtitle-store/store-subtitle-file.js';
 import {SubtitleSyncVerdict} from '../../src/lib/subtitle-sync/subtitle-sync-enums.js';
+import {redis} from '../../src/redis/index.js';
 import {
   createStubVideoCatalog,
   requestAddonPath,
@@ -47,6 +50,13 @@ const VIDEO_HASH = '8e245d9679d31e12';
 const MOVIE_RELEASE = 'The.Matrix.1999.1080p.BluRay.x264-AAA';
 const EPISODE_RELEASE = 'Show.S01E03.1080p.WEB-AAA';
 const STATE_WORD_PATTERN = /^(Synced|Syncing|Unsynced) · /;
+const SYNC_LOCK_PREFIX = 'subtitle-sync-lock:';
+const LIST_DEADLINE_TOLERANCE_MS = 750;
+const OPENSUBTITLES_ACCOUNT = {
+  subtitleSource: SubtitleSource.OPENSUBTITLES,
+  credentialKind: CredentialKind.ACCOUNT,
+  credentialSecret: {username: 'list-user', password: 'list-pass'},
+};
 const SYNC_URL_PATTERN =
   /\/subtitle-sync-files\/([^/]+)\/([\da-f]{64})\/([\da-f]{64})\.(srt|ass)$/;
 const FILE_URL_PATTERN = /\/subtitle-files\/[^/]+\/([\da-f]{64})\.(?:srt|ass)$/;
@@ -253,6 +263,24 @@ function readStateWord({label}) {
   return label.match(STATE_WORD_PATTERN)?.[1] ?? null;
 }
 
+function toDownload(fileText) {
+  return {
+    fileBytes: strToU8(fileText),
+    fileNameHint: 'subtitle.srt',
+    extractedEntryPath: null,
+  };
+}
+
+async function measureSubtitleList(listOptions) {
+  const startedAt = performance.now();
+  const subtitles = await getSubtitleList(listOptions);
+  return {subtitles, elapsedMs: performance.now() - startedAt};
+}
+
+function listSyncStateWords(subtitles) {
+  return subtitles.filter(readSyncRow).map(readStateWord);
+}
+
 async function waitForSyncMaps(syncMapCount) {
   await vi.waitFor(
     async () => {
@@ -299,8 +327,8 @@ describe('the sync slots of the subtitle list', () => {
       listOriginalUrlCodes(plainSubtitles).slice(0, 12),
     );
     for (const slotRow of subtitles.slice(0, 3)) {
-      expect(readStateWord(slotRow)).toBe('Syncing');
-      expect(slotRow.id).toMatch(/^Syncing · TheSubtitleDB · /);
+      expect(readStateWord(slotRow)).toBe('Synced');
+      expect(slotRow.id).toMatch(/^Synced · TheSubtitleDB · /);
       expect(slotRow.label).not.toMatch(/Exact|Close/);
     }
   });
@@ -309,7 +337,7 @@ describe('the sync slots of the subtitle list', () => {
     const userConfig = await createListUserConfig();
     const {reference, eligibles} = await storeSyncVideo({eligibleCount: 3});
 
-    const syncingSubtitles = await getSubtitleList({userConfig});
+    const syncedSubtitles = await getSubtitleList({userConfig});
     await waitForSyncMaps(3);
     await SubtitleSyncMap.update(
       {syncVerdict: SubtitleSyncVerdict.UNSYNCED, timingMap: null},
@@ -319,15 +347,18 @@ describe('the sync slots of the subtitle list', () => {
     await SubtitleSyncMap.destroy({
       where: {candidateSubtitleId: eligibles[2].id},
     });
+    const lockKey = `${SYNC_LOCK_PREFIX}v1:${eligibles[2].id}:${reference.id}`;
+    await redis.set(lockKey, 'other-process', 'PX', 60000);
+    onTestFinished(() => redis.del(lockKey));
     const resyncingSubtitles = await getSubtitleList({userConfig});
 
     const urlsOf = subtitles => subtitles.map(({url}) => url);
-    expect(urlsOf(settledSubtitles)).toEqual(urlsOf(syncingSubtitles));
-    expect(urlsOf(resyncingSubtitles)).toEqual(urlsOf(syncingSubtitles));
-    expect(syncingSubtitles.slice(0, 3).map(readStateWord)).toEqual([
-      'Syncing',
-      'Syncing',
-      'Syncing',
+    expect(urlsOf(settledSubtitles)).toEqual(urlsOf(syncedSubtitles));
+    expect(urlsOf(resyncingSubtitles)).toEqual(urlsOf(syncedSubtitles));
+    expect(syncedSubtitles.slice(0, 3).map(readStateWord)).toEqual([
+      'Synced',
+      'Synced',
+      'Synced',
     ]);
     expect(settledSubtitles.slice(0, 3).map(readStateWord)).toEqual([
       'Synced',
@@ -347,7 +378,7 @@ describe('the sync slots of the subtitle list', () => {
     );
   });
 
-  it('schedules every slot without a current map after the reply', async () => {
+  it('starts a job for every slot without a current map', async () => {
     const userConfig = await createListUserConfig();
     const {reference, eligibles} = await storeSyncVideo({eligibleCount: 3});
     await createSubtitleSyncMap(eligibles[0], reference);
@@ -368,6 +399,58 @@ describe('the sync slots of the subtitle list', () => {
         })),
       ),
     );
+  });
+
+  it('answers a play whose slots all have maps at once, starting no sync job', async () => {
+    const userConfig = await createListUserConfig();
+    const {reference, eligibles} = await storeSyncVideo({
+      eligibleCount: 3,
+      machineTranslatedCount: 0,
+    });
+    await Promise.all(
+      eligibles.map(eligible => createSubtitleSyncMap(eligible, reference)),
+    );
+    const redisSet = vi.spyOn(redis, 'set');
+
+    const {subtitles, elapsedMs} = await measureSubtitleList({userConfig});
+
+    expect(listSyncStateWords(subtitles)).toEqual([
+      'Synced',
+      'Synced',
+      'Synced',
+    ]);
+    expect(
+      redisSet.mock.calls.filter(([redisKey]) =>
+        String(redisKey).startsWith(SYNC_LOCK_PREFIX),
+      ),
+    ).toEqual([]);
+    expect(elapsedMs).toBeLessThan(config.subtitleListDeadline / 4);
+  });
+
+  it('syncs only the slots of the answer, and lists them synced', async () => {
+    const userConfig = await createListUserConfig({
+      subtitleSyncLanguageLimit: 2,
+    });
+    const {eligibles} = await storeSyncVideo({
+      eligibleCount: 4,
+      machineTranslatedCount: 0,
+    });
+
+    const subtitles = await getSubtitleList({userConfig});
+    await drainBackgroundQueues();
+
+    const slotEligibles = eligibles.slice(0, 2);
+    expect(listSyncRows(subtitles).map(({urlCode}) => urlCode)).toEqual(
+      slotEligibles.map(({urlCode}) => urlCode),
+    );
+    expect(listSyncStateWords(subtitles)).toEqual(['Synced', 'Synced']);
+    const syncMaps = await SubtitleSyncMap.findAll({
+      attributes: ['candidateSubtitleId'],
+      raw: true,
+    });
+    expect(
+      syncMaps.map(({candidateSubtitleId}) => candidateSubtitleId).toSorted(),
+    ).toEqual(slotEligibles.map(({id}) => id).toSorted());
   });
 
   it('keeps answering the list when the sync it schedules fails, and schedules it again on the next request', async () => {
@@ -602,22 +685,23 @@ describe('the sync slots of the subtitle list', () => {
     );
   });
 
-  it('shows every slot as Syncing and schedules each when its state cannot be read', async () => {
+  it('shows every slot as Syncing and starts a job for each when its state cannot be read', async () => {
     const userConfig = await createListUserConfig();
     const {reference, eligibles} = await storeSyncVideo({
       eligibleCount: 2,
       machineTranslatedCount: 0,
     });
     await createSubtitleSyncMap(eligibles[0], reference);
-    const withScope = SubtitleSyncMap.withScope.bind(SubtitleSyncMap);
-    vi.spyOn(SubtitleSyncMap, 'withScope')
-      .mockImplementationOnce(() => {
+    const syncMapScope = vi
+      .spyOn(SubtitleSyncMap, 'withScope')
+      .mockImplementation(() => {
         throw new Error('Sync maps are unreachable.');
-      })
-      .mockImplementation(withScope);
+      });
+    const redisSet = vi.spyOn(redis, 'set');
 
     const subtitles = await getSubtitleList({userConfig});
-    await waitForSyncMaps(2);
+    await drainBackgroundQueues();
+    syncMapScope.mockRestore();
 
     expect(subtitles.slice(0, 2).map(readStateWord)).toEqual([
       'Syncing',
@@ -625,6 +709,16 @@ describe('the sync slots of the subtitle list', () => {
     ]);
     expect(listSyncRows(subtitles).map(({urlCode}) => urlCode)).toEqual(
       eligibles.map(({urlCode}) => urlCode),
+    );
+    expect(
+      redisSet.mock.calls
+        .map(([redisKey]) => String(redisKey))
+        .filter(redisKey => redisKey.startsWith(SYNC_LOCK_PREFIX))
+        .toSorted(),
+    ).toEqual(
+      eligibles
+        .map(({id}) => `${SYNC_LOCK_PREFIX}v1:${id}:${reference.id}`)
+        .toSorted(),
     );
   });
 
@@ -1083,6 +1177,208 @@ describe('the unstored exact release-name reference of a first play', () => {
         urlCode,
         referenceUrlCode,
       })),
+    );
+  });
+
+  function answerDownloads({referenceSiteFileId, downloadReference}) {
+    thesubtitledbClient.downloadSubtitle.mockImplementation(
+      async subtitleRef =>
+        subtitleRef.siteFileId === referenceSiteFileId
+          ? downloadReference()
+          : toDownload(nextTrackSrt()),
+    );
+  }
+
+  function getFirstPlayListTimed(userConfig) {
+    return measureSubtitleList({
+      userConfig,
+      videoHash: null,
+      videoFilename: STREAM_FILENAME,
+    });
+  }
+
+  it('answers the first list with the slots it syncs inside the list deadline', async () => {
+    const userConfig = await createListUserConfig();
+    const {referenceSiteFileId, referenceUrlCode, otherUrlCodes} =
+      searchFirstPlay();
+    answerDownloads({
+      referenceSiteFileId,
+      downloadReference: () => toDownload(toTrackSrt(REFERENCE_CUES)),
+    });
+
+    const {subtitles, elapsedMs} = await getFirstPlayListTimed(userConfig);
+
+    expect(listSyncRows(subtitles)).toEqual(
+      otherUrlCodes.map(urlCode => ({
+        videoId: MOVIE_ID,
+        urlCode,
+        referenceUrlCode,
+      })),
+    );
+    expect(listSyncStateWords(subtitles)).toEqual(['Synced', 'Synced']);
+    expect(elapsedMs).toBeLessThan(config.subtitleListDeadline);
+  });
+
+  it('answers at the list deadline while the reference download hangs, then serves the map its job writes', async () => {
+    const userConfig = await createListUserConfig();
+    const {referenceSiteFileId} = searchFirstPlay();
+    const referenceGate = Promise.withResolvers();
+    onTestFinished(() => referenceGate.resolve());
+    answerDownloads({
+      referenceSiteFileId,
+      downloadReference: async () => {
+        await referenceGate.promise;
+        return toDownload(toTrackSrt(REFERENCE_CUES));
+      },
+    });
+
+    const {subtitles, elapsedMs} = await getFirstPlayListTimed(userConfig);
+    referenceGate.resolve();
+    await waitForSyncMaps(2);
+    const syncFileResponse = await requestAddonPath(
+      subtitles.find(readSyncRow).url.slice(getTestAppBaseUrl().length),
+    );
+
+    expect(listSyncStateWords(subtitles)).toEqual(['Syncing', 'Syncing']);
+    expect(elapsedMs).toBeGreaterThanOrEqual(config.subtitleListDeadline - 50);
+    expect(elapsedMs).toBeLessThan(
+      config.subtitleListDeadline + LIST_DEADLINE_TOLERANCE_MS,
+    );
+    expect(syncFileResponse.statusCode).toBe(StatusCodes.OK);
+    expect(syncFileResponse.headers['cache-control']).toBe('no-cache');
+  });
+
+  it('compares the stored candidates with the reference its job stores, so a later list labels the family Exact', async () => {
+    const userConfig = await createListUserConfig();
+    const referenceHit = makeHit();
+    const familyHit = makeHit({releaseNames: [OTHER_RELEASE]});
+    const otherHit = makeHit({
+      releaseNames: [OTHER_RELEASE],
+      siteDownloadCount: 800,
+    });
+    const [familyMember] = await storeSubtitles(MOVIE_ID, [
+      {
+        hit: familyHit,
+        fileText: toTrackSrt(
+          REFERENCE_CUES.map(cue => ({...cue, text: `${cue.text}!`})),
+        ),
+      },
+    ]);
+    thesubtitledbClient.searchSubtitles.mockResolvedValue([
+      referenceHit,
+      familyHit,
+      otherHit,
+    ]);
+    answerDownloads({
+      referenceSiteFileId: referenceHit.siteFileId,
+      downloadReference: () => toDownload(toTrackSrt(REFERENCE_CUES)),
+    });
+
+    const firstSubtitles = await getFirstPlayList(userConfig);
+    const laterSubtitles = await getFirstPlayList(userConfig);
+
+    expect(listSyncRows(firstSubtitles).map(({urlCode}) => urlCode)).toContain(
+      familyMember.urlCode,
+    );
+    expect(listSyncRows(laterSubtitles).map(({urlCode}) => urlCode)).toEqual([
+      computeUrlCode({...otherHit, archiveEntryPath: ''}),
+    ]);
+    const familyRow = laterSubtitles.find(({url}) =>
+      url.endsWith(`/subtitle-files/${MOVIE_ID}/${familyMember.urlCode}.srt`),
+    );
+    expect(familyRow.label).toMatch(/^Exact · /);
+  });
+
+  it.each([
+    ['chooses no', 'without a free path', [], 0],
+    [
+      'chooses an',
+      'with an OpenSubtitles.com alias',
+      [
+        {
+          aliasSource: SubtitleAliasSource.OPENSUBTITLES_V3,
+          aliasSiteFileId: '123456',
+        },
+      ],
+      2,
+    ],
+  ])(
+    '%s unstored OpenSubtitles exact-name match %s, and spends no OpenSubtitles quota',
+    async (_choice, _freePath, subtitleAliases, syncRowCount) => {
+      const userConfig = await createListUserConfig({
+        credentials: [OPENSUBTITLES_ACCOUNT],
+        listImprovementSwitchStates: {[SubtitleSource.OPENSUBTITLES]: true},
+      });
+      const referenceHit = makeHit({
+        subtitleSource: SubtitleSource.OPENSUBTITLES,
+        isQuotaCostly: true,
+        subtitleAliases,
+      });
+      thesubtitledbClient.searchSubtitles.mockResolvedValue([
+        makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 900}),
+        makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 800}),
+      ]);
+      opensubtitlesClient.searchSubtitles.mockResolvedValue([referenceHit]);
+
+      const subtitles = await getFirstPlayList(userConfig);
+
+      expect(listSyncRows(subtitles)).toHaveLength(syncRowCount);
+      expect(
+        new Set(
+          listSyncRows(subtitles).map(({referenceUrlCode}) => referenceUrlCode),
+        ),
+      ).toEqual(
+        new Set(
+          syncRowCount === 0
+            ? []
+            : [computeUrlCode({...referenceHit, archiveEntryPath: ''})],
+        ),
+      );
+      expect(opensubtitlesClient.downloadSubtitle).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['never spends OpenSubtitles quota for a name reference', false],
+    ['spends OpenSubtitles quota for a hash reference', true],
+  ])('the slot job of a list %s', async (_caseName, isHashPlay) => {
+    const userConfig = await createListUserConfig({
+      credentials: [OPENSUBTITLES_ACCOUNT],
+      listImprovementSwitchStates: {[SubtitleSource.OPENSUBTITLES]: true},
+    });
+    const opensubtitlesHit = makeHit({
+      subtitleSource: SubtitleSource.OPENSUBTITLES,
+      releaseNames: [OTHER_RELEASE],
+      isQuotaCostly: true,
+    });
+    if (isHashPlay) {
+      await storeSyncVideo({
+        eligibleCount: 0,
+        machineTranslatedCount: 0,
+        extraSpecs: [{hit: opensubtitlesHit, isStored: false}],
+      });
+    } else {
+      const referenceHit = makeHit();
+      thesubtitledbClient.searchSubtitles.mockResolvedValue([referenceHit]);
+      opensubtitlesClient.searchSubtitles.mockResolvedValue([opensubtitlesHit]);
+      answerDownloads({
+        referenceSiteFileId: referenceHit.siteFileId,
+        downloadReference: () => toDownload(toTrackSrt(REFERENCE_CUES)),
+      });
+    }
+
+    const subtitles = await getSubtitleList({
+      userConfig,
+      videoHash: isHashPlay ? VIDEO_HASH : null,
+      videoFilename: STREAM_FILENAME,
+    });
+    await drainBackgroundQueues();
+
+    expect(listSyncRows(subtitles).map(({urlCode}) => urlCode)).toEqual([
+      computeUrlCode({...opensubtitlesHit, archiveEntryPath: ''}),
+    ]);
+    expect(opensubtitlesClient.downloadSubtitle.mock.calls.length > 0).toBe(
+      isHashPlay,
     );
   });
 
