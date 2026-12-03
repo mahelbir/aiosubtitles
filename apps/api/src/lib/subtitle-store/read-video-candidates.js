@@ -421,7 +421,7 @@ export function isSingleSubtitleFile(candidate) {
   return !candidate.isSitePack && !hasSiteParts(candidate);
 }
 
-export function hasExactNameMatch({releaseNames}, {streamNameKey}) {
+function hasExactNameMatch({releaseNames}, {streamNameKey}) {
   return (
     Boolean(streamNameKey) && hasReleaseNameKey(releaseNames, streamNameKey)
   );
