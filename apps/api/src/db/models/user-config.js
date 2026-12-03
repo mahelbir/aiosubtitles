@@ -3,6 +3,7 @@ import {
   IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
   SHOULD_KEEP_ASS_STYLING_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
+  SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT,
   SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
 } from '@repo/shared/constants/user-config.js';
 import {sequelize} from '../index.js';
@@ -64,6 +65,11 @@ UserConfig.init(
       type: DataTypes.SMALLINT,
       allowNull: false,
       defaultValue: SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
+    },
+    subtitleSyncHelperLanguage: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      defaultValue: SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT,
     },
   },
   {

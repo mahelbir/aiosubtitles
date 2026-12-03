@@ -58,6 +58,7 @@ describe('the configuration cache', () => {
       shouldKeepAssStyling: true,
       isSubtitleSyncEnabled: false,
       subtitleSyncLanguageLimit: 2,
+      subtitleSyncHelperLanguage: 'tur',
       credentials: [altyazidbCredential],
     });
     const [credential] = userConfigCredentials;
@@ -76,6 +77,7 @@ describe('the configuration cache', () => {
       shouldKeepAssStyling: true,
       isSubtitleSyncEnabled: false,
       subtitleSyncLanguageLimit: 2,
+      subtitleSyncHelperLanguage: 'tur',
       credentials: [
         {
           credentialId: credential.id,
@@ -110,7 +112,7 @@ describe('the configuration cache', () => {
     await primeUserConfigCache(userConfig.id);
 
     expect(await redis.keys('user-config-cache:*')).toEqual([
-      `user-config-cache:v4:${userConfig.id}`,
+      `user-config-cache:v5:${userConfig.id}`,
     ]);
   });
 

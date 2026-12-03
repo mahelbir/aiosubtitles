@@ -5,7 +5,7 @@ import {RedisCache} from '../redis/cache.js';
 import {toInstallCode} from './crypto.js';
 
 export const userConfigCache = new RedisCache({
-  prefix: 'user-config-cache:v4:',
+  prefix: 'user-config-cache:v5:',
   ttl: () => config.userConfigCacheTtl,
   load: async userConfigId => {
     const userConfig = await UserConfig.withScope('withCredentials')
@@ -27,6 +27,7 @@ function toCachedUserConfig(userConfig) {
     shouldKeepAssStyling: userConfig.shouldKeepAssStyling,
     isSubtitleSyncEnabled: userConfig.isSubtitleSyncEnabled,
     subtitleSyncLanguageLimit: userConfig.subtitleSyncLanguageLimit,
+    subtitleSyncHelperLanguage: userConfig.subtitleSyncHelperLanguage,
     credentials: userConfig.credentials.map(credential => ({
       credentialId: credential.id,
       subtitleSource: credential.subtitleSource,

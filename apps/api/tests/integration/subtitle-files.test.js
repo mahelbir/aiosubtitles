@@ -1410,7 +1410,7 @@ describe('a download for another source', () => {
     expectFile(response, {body: MOVIE_SRT});
     const cachedKeys = (await redis.keys('*')).filter(
       redisKey =>
-        !redisKey.startsWith('user-config-cache:v4:') &&
+        !redisKey.startsWith('user-config-cache:v5:') &&
         !redisKey.startsWith('cache-generation:'),
     );
     const cachedEntries = await Promise.all(

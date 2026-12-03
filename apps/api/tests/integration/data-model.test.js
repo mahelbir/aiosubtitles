@@ -694,6 +694,67 @@ describe('the subtitle site part file ids migration', () => {
   });
 });
 
+describe('the subtitle sync helper language migration', () => {
+  const MIGRATION_NAME = 'add-subtitle-sync-helper-language';
+
+  async function describeHelperColumn() {
+    const columns = await sequelize
+      .getQueryInterface()
+      .describeTable('user_configs');
+    return columns.subtitle_sync_helper_language;
+  }
+
+  it('gives a configuration stored before it English as the helper', async () => {
+    let userConfigId;
+    await withMigrationRolledBack(MIGRATION_NAME, async () => {
+      expect(await describeHelperColumn()).toBeUndefined();
+      userConfigId = await insertLegacyRow('user_configs', {
+        id: crypto.randomUUID(),
+        passwordHash: 'legacy-password-hash',
+        languageCodes: ['tur'],
+        subtitleSourceSwitchStates: {},
+      });
+    });
+
+    const userConfig = await UserConfig.findByPk(userConfigId, {
+      attributes: ['subtitleSyncHelperLanguage'],
+    });
+    expect(userConfig.subtitleSyncHelperLanguage).toBe('eng');
+  });
+
+  it('adds a nullable column that defaults to English', async () => {
+    expect(await describeHelperColumn()).toMatchObject({
+      allowNull: true,
+      defaultValue: 'eng',
+    });
+  });
+
+  it('rolls back and up again while every configuration keeps English', async () => {
+    await createUserConfig();
+    const helperColumn = await describeHelperColumn();
+
+    await expect(roundTripMigration(MIGRATION_NAME)).resolves.toBeUndefined();
+    expect(await describeHelperColumn()).toEqual(helperColumn);
+  });
+
+  it.each([
+    ['no helper', null],
+    ['another helper', 'tur'],
+  ])(
+    'refuses to roll back while a configuration stores %s',
+    async (_optionName, subtitleSyncHelperLanguage) => {
+      await createUserConfig({subtitleSyncHelperLanguage});
+
+      await expect(
+        withMigrationRolledBack(MIGRATION_NAME, async () => {}),
+      ).rejects.toThrow(
+        'Refusing to roll back: 1 row(s) hold a subtitle sync helper language.',
+      );
+      expect(await describeHelperColumn()).toBeDefined();
+    },
+  );
+});
+
 describe('the data model migrations', () => {
   it.each(MIGRATED_TABLES)(
     'drops what %s builds on the way down and builds it again on the way up',

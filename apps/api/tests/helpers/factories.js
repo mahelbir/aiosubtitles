@@ -78,6 +78,9 @@ export async function createUserConfig({credentials = [], ...values} = {}) {
     ...(values.subtitleSyncLanguageLimit !== undefined && {
       subtitleSyncLanguageLimit: values.subtitleSyncLanguageLimit,
     }),
+    ...(values.subtitleSyncHelperLanguage !== undefined && {
+      subtitleSyncHelperLanguage: values.subtitleSyncHelperLanguage,
+    }),
   });
   const userConfigCredentials = await Promise.all(
     credentials.map(

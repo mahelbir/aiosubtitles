@@ -277,6 +277,7 @@ describe('reading a configuration', () => {
       shouldKeepAssStyling: false,
       isSubtitleSyncEnabled: true,
       subtitleSyncLanguageLimit: 3,
+      subtitleSyncHelperLanguage: 'eng',
       credentials: expect.any(Array),
     });
     const shown = (credential, credentialSecret) => ({
@@ -569,10 +570,11 @@ describe('subtitle sync settings', () => {
       'subtitleLanguageLimit',
       'isSubtitleSyncEnabled',
       'subtitleSyncLanguageLimit',
+      'subtitleSyncHelperLanguage',
     ]);
   }
 
-  it('turns sync on with three synced and fifteen subtitles per language for a new configuration', async () => {
+  it('turns sync on with three synced and fifteen subtitles per language and English as the helper for a new configuration', async () => {
     const response = await callUserConfigApi({
       method: 'POST',
       url: USER_CONFIGS_URL,
@@ -591,8 +593,31 @@ describe('subtitle sync settings', () => {
         subtitleLanguageLimit: 15,
         isSubtitleSyncEnabled: true,
         subtitleSyncLanguageLimit: 3,
+        subtitleSyncHelperLanguage: 'eng',
       },
     );
+  });
+
+  it('saves a helper language turned off and then another one', async () => {
+    const {userConfig} = await seedUserConfig();
+    const sessionToken = await openSession(userConfig.id);
+
+    for (const subtitleSyncHelperLanguage of [null, 'tur']) {
+      const response = await callUserConfigApi({
+        method: 'PATCH',
+        url: `${USER_CONFIGS_URL}/${userConfig.id}`,
+        payload: {subtitleSyncHelperLanguage},
+        sessionToken,
+      });
+
+      expect(response.statusCode).toBe(StatusCodes.OK);
+      expect(readEnvelope(response).data.subtitleSyncHelperLanguage).toBe(
+        subtitleSyncHelperLanguage,
+      );
+      await expect(
+        readSyncSettings(userConfig.id, sessionToken),
+      ).resolves.toMatchObject({subtitleSyncHelperLanguage});
+    }
   });
 
   it('keeps the per-language limit a saved configuration stores', async () => {
@@ -674,6 +699,7 @@ describe('subtitle sync settings', () => {
         subtitleLanguageLimit: 2,
         isSubtitleSyncEnabled: true,
         subtitleSyncLanguageLimit: 2,
+        subtitleSyncHelperLanguage: 'eng',
       },
     );
   });
@@ -718,6 +744,7 @@ describe('subtitle sync settings', () => {
         subtitleLanguageLimit: 3,
         isSubtitleSyncEnabled: true,
         subtitleSyncLanguageLimit: 3,
+        subtitleSyncHelperLanguage: 'eng',
       });
     });
 
@@ -749,6 +776,7 @@ describe('subtitle sync settings', () => {
         subtitleLanguageLimit: 3,
         isSubtitleSyncEnabled: false,
         subtitleSyncLanguageLimit: 5,
+        subtitleSyncHelperLanguage: 'eng',
       });
     });
 
