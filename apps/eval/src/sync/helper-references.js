@@ -115,7 +115,7 @@ export const listHelperTierJobSpecs = (
 export const pickPairThresholds = ({
   reference,
   jobCandidate,
-  crossLanguageThresholds,
+  crossLanguageThresholds = null,
 }) =>
   crossLanguageThresholds !== null &&
   reference.referenceLanguageCode !== jobCandidate.languageCode

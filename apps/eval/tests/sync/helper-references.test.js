@@ -135,6 +135,24 @@ describe('pickConsensusReference', () => {
     );
   });
 
+  it('breaks a corroborator tie on dialogue cues, then on the lowest id', () => {
+    const video = toVideo([toCandidate('V90/c1')]);
+    const moreCuesHelperFiles = [
+      toHelperFile('V90/h01', {dialogueCueCount: 30}),
+      toHelperFile('V90/h02', {dialogueCueCount: 50}),
+    ];
+    expect(
+      pickConsensusAt(video, moreCuesHelperFiles, 1)?.referenceCandidateId,
+    ).toBe('V90/h02');
+    const equalCuesHelperFiles = [
+      toHelperFile('V90/h02', {dialogueCueCount: 50}),
+      toHelperFile('V90/h01', {dialogueCueCount: 50}),
+    ];
+    expect(
+      pickConsensusAt(video, equalCuesHelperFiles, 1)?.referenceCandidateId,
+    ).toBe('V90/h01');
+  });
+
   it('refuses a family with only helper corroborators', () => {
     const helperFiles = [toHelperFile('V90/h01'), toHelperFile('V90/h02')];
     const video = toVideo([toCandidate('V90/c1', {cues: SHIFTED_CUES})]);
@@ -240,6 +258,9 @@ describe('pickPairThresholds', () => {
         jobCandidate,
         crossLanguageThresholds: null,
       }),
+    ).toBe(SUBTITLE_SYNC_FIT_THRESHOLDS);
+    expect(
+      pickPairThresholds({reference: englishReference, jobCandidate}),
     ).toBe(SUBTITLE_SYNC_FIT_THRESHOLDS);
   });
 });
