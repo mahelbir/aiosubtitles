@@ -227,7 +227,7 @@ function toInnerReleaseNames({releaseNames, archiveEntryPath}) {
   return [name || base];
 }
 
-function toCandidate(subtitle, fileSubtitle = subtitle) {
+export function toCandidate(subtitle, fileSubtitle = subtitle) {
   const subtitleFile = fileSubtitle?.subtitleFile ?? null;
   return {
     subtitleId: subtitle.id,
@@ -317,7 +317,13 @@ async function attachReferenceSignals({
   videoContext,
   videoVariants,
 }) {
-  const requestReferenceIds = listRequestReferenceIds(candidates, videoContext);
+  const requestReferenceIds = listReferenceIds(candidates, videoContext);
+  const exactNameReferenceIds = uniq([
+    ...requestReferenceIds,
+    ...listExactNameReferences({candidates, videoContext}).map(
+      ({subtitleId}) => subtitleId,
+    ),
+  ]);
   const variantReferenceIds = videoVariants.map(({videoHash, videoFilename}) =>
     listReferenceIds(candidates, {
       ...videoContext,
@@ -327,7 +333,10 @@ async function attachReferenceSignals({
   );
   const referenceComparisons = await readReferenceComparisons({
     candidates,
-    referenceIds: uniq([...requestReferenceIds, ...variantReferenceIds.flat()]),
+    referenceIds: uniq([
+      ...exactNameReferenceIds,
+      ...variantReferenceIds.flat(),
+    ]),
   });
   const variantHashes = videoVariants.map(({videoHash}) => videoHash);
   return candidates.map(candidate => {
@@ -335,13 +344,18 @@ async function attachReferenceSignals({
       ({candidateSubtitleId}) =>
         candidateSubtitleId === candidate.fileSubtitleId,
     );
-    const requestComparisons = candidateComparisons.filter(
-      ({referenceSubtitleId}) =>
-        requestReferenceIds.includes(referenceSubtitleId),
-    );
+    const listComparisonsWith = referenceIds =>
+      candidateComparisons.filter(({referenceSubtitleId}) =>
+        referenceIds.includes(referenceSubtitleId),
+      );
     return {
       ...candidate,
-      referenceComparison: toReferenceComparison(requestComparisons),
+      referenceComparison: toReferenceComparison(
+        listComparisonsWith(requestReferenceIds),
+      ),
+      exactNameReferenceComparison: toReferenceComparison(
+        listComparisonsWith(exactNameReferenceIds),
+      ),
       variantReferenceFamilyCount: variantReferenceIds.filter(referenceIds =>
         candidateComparisons.some(
           ({referenceSubtitleId, isSameTimeFamily}) =>
@@ -366,15 +380,6 @@ function toReferenceComparison(requestComparisons) {
     isSameTimeFamily: familyReferenceSubtitleIds.length > 0,
     familyReferenceSubtitleIds,
   };
-}
-
-function listRequestReferenceIds(candidates, videoContext) {
-  return uniq([
-    ...listReferenceIds(candidates, videoContext),
-    ...listExactNameReferences({candidates, videoContext}).map(
-      ({subtitleId}) => subtitleId,
-    ),
-  ]);
 }
 
 function listReferenceIds(candidates, video) {
@@ -415,13 +420,18 @@ export function hasExactNameMatch({releaseNames}, {streamNameKey}) {
   );
 }
 
+export function isExactNameReference(candidate, videoContext) {
+  return (
+    isSyncReferenceFile(candidate) && hasExactNameMatch(candidate, videoContext)
+  );
+}
+
 export function listExactNameReferences({candidates, videoContext}) {
   return uniqBy(
     candidates.filter(
       candidate =>
         candidate.isCandidateLinked &&
-        isSyncReferenceFile(candidate) &&
-        hasExactNameMatch(candidate, videoContext),
+        isExactNameReference(candidate, videoContext),
     ),
     ({subtitleId}) => subtitleId,
   );

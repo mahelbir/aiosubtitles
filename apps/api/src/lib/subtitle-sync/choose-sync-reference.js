@@ -7,12 +7,28 @@ import {
 import {hasSiteParts} from '../subtitle-store/site-parts.js';
 
 export function chooseSyncReference({candidates, videoContext}) {
-  const reference =
-    chooseHashReference({candidates, videoContext}) ??
-    chooseExactNameReference({candidates, videoContext});
-  return reference === null
-    ? null
-    : {subtitleId: reference.subtitleId, urlCode: reference.urlCode};
+  return resolveSyncReference({candidates, videoContext}).syncReference;
+}
+
+export function resolveSyncReference({candidates, videoContext}) {
+  const hashReference = chooseHashReference({candidates, videoContext});
+  if (hashReference !== null) {
+    return {syncReference: toSyncReference(hashReference), candidates};
+  }
+  const exactNameReference = chooseExactNameReference({
+    candidates,
+    videoContext,
+  });
+  if (exactNameReference === null) {
+    return {syncReference: null, candidates};
+  }
+  return {
+    syncReference: toSyncReference(exactNameReference),
+    candidates: candidates.map(candidate => ({
+      ...candidate,
+      referenceComparison: candidate.exactNameReferenceComparison,
+    })),
+  };
 }
 
 export function isInReferenceFamily({referenceComparison}, reference) {
@@ -21,6 +37,10 @@ export function isInReferenceFamily({referenceComparison}, reference) {
       reference.subtitleId,
     ) === true
   );
+}
+
+function toSyncReference({subtitleId, urlCode}) {
+  return {subtitleId, urlCode};
 }
 
 function chooseHashReference({candidates, videoContext}) {

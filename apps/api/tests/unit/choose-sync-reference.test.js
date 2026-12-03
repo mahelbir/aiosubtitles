@@ -1,6 +1,9 @@
 import {describe, expect, it} from 'vitest';
 import {toStreamNameKey} from '@repo/subtitle-core/release-name/release-name-key.js';
-import {chooseSyncReference} from '../../src/lib/subtitle-sync/choose-sync-reference.js';
+import {
+  chooseSyncReference,
+  resolveSyncReference,
+} from '../../src/lib/subtitle-sync/choose-sync-reference.js';
 import {makeRankedRow} from '../helpers/stremio-row.js';
 
 const VIDEO_HASH = '8e245d9679d31e12';
@@ -289,5 +292,67 @@ describe('chooseSyncReference by exact release name', () => {
         withCueCount('long-a', 300),
       ]),
     ).toEqual({subtitleId: 'long-a', urlCode: 'long-a-code'});
+  });
+});
+
+describe('resolveSyncReference', () => {
+  const NAME_CONTEXT = {
+    ...VIDEO_CONTEXT,
+    streamNameKey: toStreamNameKey('The.Matrix.1999.1080p.BluRay.x264-AAA.mkv'),
+  };
+  const NAME_FAMILY_COMPARISON = {
+    isSameTimeFamily: true,
+    familyReferenceSubtitleIds: ['named'],
+  };
+
+  const makeNamed = () =>
+    makeFileCandidate('named', {
+      releaseNames: ['The.Matrix.1999.1080p.BluRay.x264-AAA'],
+    });
+
+  const makeNameFamilyMember = () =>
+    makeFileCandidate('name-family', {
+      referenceComparison: null,
+      exactNameReferenceComparison: NAME_FAMILY_COMPARISON,
+    });
+
+  it('keeps the hash comparisons when tier 1 wins', () => {
+    const candidates = [
+      makeHashMatch('reference'),
+      makeCorroborator('copy', ['reference']),
+      makeNamed(),
+      makeNameFamilyMember(),
+    ];
+
+    expect(
+      resolveSyncReference({candidates, videoContext: NAME_CONTEXT}),
+    ).toEqual({
+      syncReference: {subtitleId: 'reference', urlCode: 'reference-code'},
+      candidates,
+    });
+  });
+
+  it('reads the exact-name comparisons when the name tier wins', () => {
+    const {syncReference, candidates} = resolveSyncReference({
+      candidates: [
+        makeHashMatch('reference'),
+        makeNamed(),
+        makeNameFamilyMember(),
+      ],
+      videoContext: NAME_CONTEXT,
+    });
+
+    expect(syncReference).toEqual({subtitleId: 'named', urlCode: 'named-code'});
+    expect(candidates.at(-1).referenceComparison).toEqual(
+      NAME_FAMILY_COMPARISON,
+    );
+  });
+
+  it('keeps the candidates without any reference', () => {
+    const candidates = [makeNameFamilyMember()];
+
+    expect(
+      resolveSyncReference({candidates, videoContext: NAME_CONTEXT}),
+    ).toEqual({syncReference: null, candidates});
   });
 });

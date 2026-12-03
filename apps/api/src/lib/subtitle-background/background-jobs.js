@@ -23,9 +23,10 @@ import {
 } from '../subtitle-source-credentials.js';
 import {userConfigCache} from '../user-config-cache.js';
 import {
-  hasExactNameMatch,
+  isExactNameReference,
   isHashMatchVerified,
   readCandidateCues,
+  toCandidate,
 } from '../subtitle-store/read-video-candidates.js';
 import {hasSiteParts} from '../subtitle-store/site-parts.js';
 import {
@@ -440,11 +441,8 @@ async function readExactNameReferenceSubtitles(videoContext) {
   const linkedSubtitles = await readFileSubtitles(
     candidateLinks.map(({subtitleId}) => subtitleId),
   );
-  return linkedSubtitles.filter(
-    linkedSubtitle =>
-      !linkedSubtitle.isSitePack &&
-      !hasSiteParts(linkedSubtitle) &&
-      hasExactNameMatch(linkedSubtitle, videoContext),
+  return linkedSubtitles.filter(linkedSubtitle =>
+    isExactNameReference(toCandidate(linkedSubtitle), videoContext),
   );
 }
 

@@ -23,7 +23,7 @@ import {
   readVideoCandidates,
 } from '../../lib/subtitle-store/read-video-candidates.js';
 import {recordSubtitleFileUse} from '../../lib/subtitle-store/subtitle-file-use.js';
-import {chooseSyncReference} from '../../lib/subtitle-sync/choose-sync-reference.js';
+import {resolveSyncReference} from '../../lib/subtitle-sync/choose-sync-reference.js';
 import {
   readSubtitleSyncMaps,
   toSubtitleSyncPairKey,
@@ -203,15 +203,16 @@ export default async function (fastify, opts) {
         void recordSubtitleFileUse(
           compact(videoCandidates.map(({fileSubtitleId}) => fileSubtitleId)),
         );
+        const {syncReference, candidates: referenceCandidates} =
+          cachedUserConfig.isSubtitleSyncEnabled
+            ? resolveSyncReference({candidates: videoCandidates, videoContext})
+            : {syncReference: null, candidates: videoCandidates};
         const candidates = await collectVideoCandidates({
           cachedUserConfig,
           videoContext,
-          candidates: videoCandidates,
+          candidates: referenceCandidates,
           subtitleSourceRegistry,
         });
-        const syncReference = cachedUserConfig.isSubtitleSyncEnabled
-          ? chooseSyncReference({candidates: videoCandidates, videoContext})
-          : null;
         const {rankedRows, hiddenSubtitleCount} = rankVideoCandidates({
           candidates,
           videoContext,

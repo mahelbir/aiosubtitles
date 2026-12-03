@@ -926,6 +926,74 @@ describe('the exact release-name reference of a hashless play', () => {
     ]);
   });
 
+  function findOriginalRow(subtitles, {urlCode}) {
+    return subtitles.find(({url}) =>
+      url.endsWith(`/subtitle-files/${MOVIE_ID}/${urlCode}.srt`),
+    );
+  }
+
+  it('keeps the hash reference family alone in the score and the slots when tier 1 wins', async () => {
+    const userConfig = await createListUserConfig();
+    const [hashReference, corroborator, nameReference, nameFamilyMember] =
+      await storeSubtitles(MOVIE_ID, [
+        {
+          hit: makeHit({
+            releaseNames: ['The.Matrix.1999.1080p.BluRay.x264-CCC'],
+            hashMatchVideoHashes: [VIDEO_HASH],
+          }),
+          fileText: toTrackSrt(REFERENCE_CUES),
+        },
+        {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+        {hit: makeHit()},
+        {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+      ]);
+    await Promise.all([
+      compareWithReference([corroborator], hashReference, true),
+      compareWithReference(
+        [nameReference, nameFamilyMember],
+        hashReference,
+        false,
+      ),
+      compareWithReference([nameFamilyMember], nameReference, true),
+      compareWithReference([corroborator], nameReference, false),
+    ]);
+
+    const subtitles = await getSubtitleList({
+      userConfig,
+      videoFilename: STREAM_FILENAME,
+    });
+
+    const syncRows = listSyncRows(subtitles);
+    expect(
+      new Set(syncRows.map(({referenceUrlCode}) => referenceUrlCode)),
+    ).toEqual(new Set([hashReference.urlCode]));
+    expect(syncRows.map(({urlCode}) => urlCode).toSorted()).toEqual(
+      [nameReference.urlCode, nameFamilyMember.urlCode].toSorted(),
+    );
+    expect(findOriginalRow(subtitles, corroborator).label).toMatch(/^Exact · /);
+    expect(findOriginalRow(subtitles, nameFamilyMember).label).not.toMatch(
+      /^Exact · /,
+    );
+  });
+
+  it('keeps the labels of a hashless play while sync is off', async () => {
+    const userConfig = await createListUserConfig({
+      isSubtitleSyncEnabled: false,
+    });
+    const [reference, familyMember] = await storeSubtitles(MOVIE_ID, [
+      {hit: makeHit(), fileText: toTrackSrt(REFERENCE_CUES)},
+      {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+    ]);
+    await compareWithReference([familyMember], reference, true);
+
+    const subtitles = await getHashlessList(userConfig);
+
+    expect(listSyncRows(subtitles)).toEqual([]);
+    expect(findOriginalRow(subtitles, familyMember).label).not.toMatch(
+      /^Exact · /,
+    );
+  });
+
   it('answers the plain list for a hashless play without an exact-name match', async () => {
     await storeSubtitles(MOVIE_ID, [
       {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
