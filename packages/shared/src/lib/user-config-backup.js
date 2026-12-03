@@ -144,7 +144,7 @@ export function matchStoredCredentials(credentials, storedCredentials) {
   });
 }
 
-function isKnownLanguageCode(languageCode) {
+function shouldKeepLanguageCode(languageCode) {
   return typeof languageCode !== 'string' || SubtitleLanguage.has(languageCode);
 }
 
@@ -152,6 +152,7 @@ function leaveOutUnofferedEntries(userConfig, subtitleSourceOptions) {
   const skippedEntries = {
     subtitleSources: [],
     languageCodes: [],
+    subtitleSyncHelperLanguage: null,
     credentialCount: 0,
   };
   if (!isPlainObject(userConfig)) {
@@ -180,20 +181,19 @@ function leaveOutUnofferedEntries(userConfig, subtitleSourceOptions) {
     skippedSubtitleSources.push(...unoffered);
   };
 
-  const skippedLanguageCodes = [];
   if (Array.isArray(userConfig.languageCodes)) {
     const [keptLanguageCodes, unknownLanguageCodes] = partition(
       userConfig.languageCodes,
-      isKnownLanguageCode,
+      shouldKeepLanguageCode,
     );
     keptUserConfig.languageCodes = keptLanguageCodes;
-    skippedLanguageCodes.push(...unknownLanguageCodes);
+    skippedEntries.languageCodes = uniq(unknownLanguageCodes);
   }
-  if (!isKnownLanguageCode(userConfig.subtitleSyncHelperLanguage)) {
+  if (!shouldKeepLanguageCode(userConfig.subtitleSyncHelperLanguage)) {
     delete keptUserConfig.subtitleSyncHelperLanguage;
-    skippedLanguageCodes.push(userConfig.subtitleSyncHelperLanguage);
+    skippedEntries.subtitleSyncHelperLanguage =
+      userConfig.subtitleSyncHelperLanguage;
   }
-  skippedEntries.languageCodes = uniq(skippedLanguageCodes);
   keepSwitchStates('subtitleSourceSwitchStates', () => true);
   keepSwitchStates('listImprovementSwitchStates', hasListImprovementSwitch);
   if (Array.isArray(userConfig.credentials)) {

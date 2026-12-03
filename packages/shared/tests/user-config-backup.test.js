@@ -238,6 +238,7 @@ describe('readUserConfigBackup', () => {
     expect(data.skippedEntries).toEqual({
       subtitleSources: [],
       languageCodes: [],
+      subtitleSyncHelperLanguage: null,
       credentialCount: 0,
     });
   });
@@ -368,10 +369,13 @@ describe('readUserConfigBackup', () => {
       ...backup,
       userConfig: {...backup.userConfig, subtitleSyncHelperLanguage: 'eng'},
     });
-    expect(data.skippedEntries.languageCodes).toEqual(['xyz']);
+    expect(data.skippedEntries).toMatchObject({
+      languageCodes: [],
+      subtitleSyncHelperLanguage: 'xyz',
+    });
   });
 
-  it('reports an unknown language once when the helper repeats it', () => {
+  it('reports an unknown helper language apart from the same unknown language', () => {
     const backup = JSON.parse(readFixture('v4.json'));
     const text = JSON.stringify({
       ...backup,
@@ -382,7 +386,10 @@ describe('readUserConfigBackup', () => {
       },
     });
 
-    expect(read(text).data.skippedEntries.languageCodes).toEqual(['xyz']);
+    expect(read(text).data.skippedEntries).toMatchObject({
+      languageCodes: ['xyz'],
+      subtitleSyncHelperLanguage: 'xyz',
+    });
   });
 
   it('refuses a sync helper language that is not text', () => {
@@ -579,6 +586,7 @@ describe('readUserConfigBackup', () => {
     expect(data.skippedEntries).toEqual({
       subtitleSources: ['subdl', 'new-site'],
       languageCodes: [],
+      subtitleSyncHelperLanguage: null,
       credentialCount: 1,
     });
   });
@@ -601,6 +609,7 @@ describe('readUserConfigBackup', () => {
     expect(data.skippedEntries).toEqual({
       subtitleSources: [],
       languageCodes: [],
+      subtitleSyncHelperLanguage: null,
       credentialCount: 1,
     });
   });

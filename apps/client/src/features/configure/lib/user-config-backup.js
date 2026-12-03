@@ -1,5 +1,8 @@
+import {compact} from 'es-toolkit';
 import {ADDON_NAME} from '@repo/shared/constants/app.js';
+import {SubtitleLanguage} from '@repo/shared/constants/subtitle-language.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
+import {SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT} from '@repo/shared/constants/user-config.js';
 import {
   keepUnofferedEntries,
   matchStoredCredentials,
@@ -35,6 +38,7 @@ function toShownNames(skippedNames) {
 export function toSkippedEntriesText({
   subtitleSources,
   languageCodes,
+  subtitleSyncHelperLanguage,
   credentialCount,
 }) {
   const skippedNames = [
@@ -42,9 +46,13 @@ export function toSkippedEntriesText({
     ...languageCodes.map(languageCode => `the language “${languageCode}”`),
     ...(credentialCount > 0 ? [formatCount(credentialCount, KEY_NOUNS)] : []),
   ];
-  return skippedNames.length > 0
-    ? `Left out what this server does not offer: ${getIntlFormatter(Intl.ListFormat).format(toShownNames(skippedNames))}.`
-    : null;
+  const skippedEntriesTexts = compact([
+    skippedNames.length > 0 &&
+      `Left out what this server does not offer: ${getIntlFormatter(Intl.ListFormat).format(toShownNames(skippedNames))}.`,
+    subtitleSyncHelperLanguage !== null &&
+      `This server does not offer the sync helper language “${subtitleSyncHelperLanguage}”, so it fell back to ${SubtitleLanguage.label(SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT)}.`,
+  ]);
+  return skippedEntriesTexts.length > 0 ? skippedEntriesTexts.join(' ') : null;
 }
 
 export function toLeftOutCredentialsText(leftOutCredentialCount) {

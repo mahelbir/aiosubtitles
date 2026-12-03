@@ -527,6 +527,48 @@ test.describe('manage', () => {
       ]);
     });
 
+    test('says an unknown sync helper language fell back to English', async ({
+      page,
+      userConfigs,
+    }) => {
+      const userConfig = await userConfigs.create({
+        password: PASSWORD,
+        languageCodes: STORED_LANGUAGE_CODES,
+      });
+      await openSignedIn(page, userConfig, MANAGE_TAB);
+
+      await importBackup(page, toBackup({subtitleSyncHelperLanguage: 'xyz'}));
+
+      await expect(getToasts(page)).toHaveText([
+        'This server does not offer the sync helper language “xyz”, so it fell back to English.',
+        IMPORTED_TOAST_PATTERN,
+      ]);
+    });
+
+    test('names an unknown language apart from the sync helper language falling back', async ({
+      page,
+      userConfigs,
+    }) => {
+      const userConfig = await userConfigs.create({
+        password: PASSWORD,
+        languageCodes: STORED_LANGUAGE_CODES,
+      });
+      await openSignedIn(page, userConfig, MANAGE_TAB);
+
+      await importBackup(
+        page,
+        toBackup({
+          languageCodes: [...STORED_LANGUAGE_CODES, 'xyz'],
+          subtitleSyncHelperLanguage: 'xyz',
+        }),
+      );
+
+      await expect(getToasts(page)).toHaveText([
+        'Left out what this server does not offer: the language “xyz”. This server does not offer the sync helper language “xyz”, so it fell back to English.',
+        IMPORTED_TOAST_PATTERN,
+      ]);
+    });
+
     test('replaces a stored key with a different key from the file', async ({
       page,
       userConfigs,
