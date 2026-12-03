@@ -11,6 +11,7 @@ import {
   IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
   SHOULD_KEEP_ASS_STYLING_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
+  SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT,
   SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
 } from '@repo/shared/constants/user-config.js';
 import {readSubtitleNotePlacements} from '@repo/shared/lib/subtitle-note-placement.js';
@@ -60,6 +61,7 @@ const NEW_USER_CONFIG_VALUES = {
   shouldKeepAssStyling: SHOULD_KEEP_ASS_STYLING_DEFAULT,
   isSubtitleSyncEnabled: IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
   subtitleSyncLanguageLimit: SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
+  subtitleSyncHelperLanguage: SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT,
   credentials: [],
 };
 
@@ -74,6 +76,7 @@ function toFormValues(userConfig) {
       'shouldKeepAssStyling',
       'isSubtitleSyncEnabled',
       'subtitleSyncLanguageLimit',
+      'subtitleSyncHelperLanguage',
     ]),
     credentials: userConfig.credentials.map(toCredentialFormValues),
   };

@@ -5,6 +5,8 @@ import {
   callApi,
   expect,
   expectSectionOrder,
+  getLabelPattern,
+  getLanguageOption,
   getUnsavedNotice,
   getUserConfigPath,
   openConfigure,
@@ -21,6 +23,12 @@ const SYNC_LIMIT_LABEL = 'Synced subtitles per language';
 const LANGUAGE_LIMIT_LABEL = 'Subtitles per language';
 const SYNC_HELP =
   'Synced subtitles count toward the subtitles per language. Background downloads for sync spend a source’s quota only while its Improve the list switch is on.';
+const HELPER_LANGUAGE_LABEL = 'Sync helper language';
+const HELPER_LANGUAGE_HELP =
+  'Searched only to find a sync reference, never listed. Its downloads spend a source’s quota only while its “Improve the list” switch is on.';
+const HELPER_LANGUAGE_OFF_TEXT = 'Off';
+const ENGLISH = SubtitleLanguage.label(SubtitleLanguage.ENG);
+const TURKISH = SubtitleLanguage.label(SubtitleLanguage.TUR);
 
 function getSyncSwitch(page) {
   return getMain(page).getByRole('switch', {
@@ -31,6 +39,29 @@ function getSyncSwitch(page) {
 
 function getSyncLimit(page) {
   return getField(getMain(page), SYNC_LIMIT_LABEL);
+}
+
+function getHelperLanguagePicker(page) {
+  return getField(getMain(page), HELPER_LANGUAGE_LABEL);
+}
+
+async function chooseHelperLanguage(page, label) {
+  await getHelperLanguagePicker(page).click();
+  await page.keyboard.type(label);
+  await getLanguageOption(page, label).click();
+  await expect(getHelperLanguagePicker(page)).toHaveText(
+    getLabelPattern(label),
+  );
+}
+
+async function clearHelperLanguage(page) {
+  await getHelperLanguagePicker(page).click();
+  await page
+    .getByRole('option', {name: 'Clear selection', exact: true})
+    .click();
+  await expect(getHelperLanguagePicker(page)).toHaveText(
+    HELPER_LANGUAGE_OFF_TEXT,
+  );
 }
 
 test.describe('sync', () => {
@@ -135,6 +166,82 @@ test.describe('sync', () => {
 
     await expect(getSyncSwitch(page)).not.toBeChecked();
     await expect(getSyncLimit(page)).toBeDisabled();
+  });
+
+  test('the sync helper language starts on English and explains what it spends', async ({
+    page,
+  }) => {
+    await openConfigure(page, {tab: 'sync'});
+
+    await expect(getHelperLanguagePicker(page)).toHaveText(ENGLISH);
+    await expect(getHelperLanguagePicker(page)).toBeEnabled();
+    await expect(
+      getMain(page).getByText(HELPER_LANGUAGE_HELP, {exact: true}),
+    ).toBeVisible();
+  });
+
+  test('clearing the sync helper language turns it off', async ({page}) => {
+    await openConfigure(page, {tab: 'sync'});
+
+    await clearHelperLanguage(page);
+
+    await expect(getHelperLanguagePicker(page)).not.toContainText(ENGLISH);
+  });
+
+  test('turning sync off keeps the sync helper language but disables it', async ({
+    page,
+  }) => {
+    await openConfigure(page, {tab: 'sync'});
+
+    await getSyncSwitch(page).click();
+
+    await expect(getHelperLanguagePicker(page)).toHaveText(ENGLISH);
+    await expect(getHelperLanguagePicker(page)).toBeDisabled();
+  });
+
+  test('a saved sync helper language stays after a reload', async ({
+    page,
+    request,
+    userConfigs,
+  }) => {
+    const userConfig = await userConfigs.create({
+      password: PASSWORD,
+      languageCodes: [SubtitleLanguage.TUR],
+    });
+    await openSignedIn(page, userConfig, {tab: 'sync'});
+
+    await chooseHelperLanguage(page, TURKISH);
+    const languagePatch = await saveAndSettle(page, userConfig);
+    expect(languagePatch.postDataJSON()).toMatchObject({
+      subtitleSyncHelperLanguage: SubtitleLanguage.TUR,
+    });
+
+    await page.reload();
+    await openSection(page, 'Sync');
+    await expect(getHelperLanguagePicker(page)).toHaveText(
+      getLabelPattern(TURKISH),
+    );
+
+    await clearHelperLanguage(page);
+    const offPatch = await saveAndSettle(page, userConfig);
+    expect(offPatch.postDataJSON()).toMatchObject({
+      subtitleSyncHelperLanguage: null,
+    });
+
+    await page.reload();
+    await openSection(page, 'Sync');
+
+    await expect(getHelperLanguagePicker(page)).toHaveText(
+      HELPER_LANGUAGE_OFF_TEXT,
+    );
+    const sessionToken = await readSessionToken(page, userConfig.userConfigId);
+    const {subtitleSyncHelperLanguage} = await callApi(
+      request,
+      'GET',
+      getUserConfigPath(userConfig.userConfigId),
+      {sessionToken},
+    );
+    expect(subtitleSyncHelperLanguage).toBeNull();
   });
 
   test('saved sync settings stay after a reload', async ({

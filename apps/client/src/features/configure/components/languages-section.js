@@ -1,8 +1,7 @@
 'use client';
 
 import {useSelector} from '@tanstack/react-form';
-import {compact, isEqual} from 'es-toolkit';
-import {SubtitleLanguage} from '@repo/shared/constants/subtitle-language.js';
+import {isEqual} from 'es-toolkit';
 import {
   SUBTITLE_LANGUAGE_LIMIT_MAX,
   SUBTITLE_LANGUAGE_LIMIT_MIN,
@@ -15,44 +14,25 @@ import {ArrayInput, ArrayItemActions} from '@/components/form/array-input';
 import {FormField} from '@/components/form/form-field';
 import {FormGrid} from '@/components/form/form-grid';
 import {NumberInput} from '@/components/form/number-input';
-import {SelectInput} from '@/components/form/select-input';
 import {useFormContext} from '@/lib/form-context';
-import {getIntlFormatter} from '@/lib/intl';
-import {optionSource} from '@/lib/option-source';
-import {isSameText} from '@/lib/search';
+import {LanguagePicker} from './language-picker';
 
-function toLanguageLabel(label, nativeName) {
-  return isSameText(label, nativeName) ? label : `${label} (${nativeName})`;
-}
-
-const languageOptions = SubtitleLanguage.toList({
-  extra: ({value, label, raw}) => ({
-    label: toLanguageLabel(label, raw.nativeName),
-    keywords: compact([value, raw.iso6391]),
-  }),
-}).toSorted((first, second) =>
-  getIntlFormatter(Intl.Collator).compare(first.label, second.label),
-);
-
-function LanguagePicker({name, index}) {
+function LanguageListPicker({name, index}) {
   const form = useFormContext();
   const otherCodes = useSelector(
     form.store,
     state => state.values.languageCodes.toSpliced(index, 1),
     {compare: isEqual},
   );
-  const source = optionSource.fixed(
-    languageOptions.filter(option => !otherCodes.includes(option.value)),
-  );
 
   return (
-    <FormField name={name} className="min-w-0 flex-1">
-      <SelectInput
-        label={`Language ${index + 1}`}
-        source={source}
-        placeholder="Choose a language…"
-      />
-    </FormField>
+    <LanguagePicker
+      name={name}
+      className="min-w-0 flex-1"
+      hiddenLanguageCodes={otherCodes}
+      label={`Language ${index + 1}`}
+      placeholder="Choose a language…"
+    />
   );
 }
 
@@ -83,7 +63,7 @@ export function LanguagesSection() {
           >
             {({name, index}) => (
               <div className="flex items-end gap-2">
-                <LanguagePicker name={name} index={index} />
+                <LanguageListPicker name={name} index={index} />
                 <ArrayItemActions />
               </div>
             )}

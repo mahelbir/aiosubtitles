@@ -7,6 +7,7 @@ import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {
   IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
   SUBTITLE_LANGUAGE_LIMIT_DEFAULT,
+  SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT,
   SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
   USER_CONFIG_BACKUP_FORMAT,
 } from '@repo/shared/constants/user-config.js';
@@ -296,6 +297,7 @@ test.describe('manage', () => {
           shouldKeepAssStyling: false,
           isSubtitleSyncEnabled: IS_SUBTITLE_SYNC_ENABLED_DEFAULT,
           subtitleSyncLanguageLimit: SUBTITLE_SYNC_LANGUAGE_LIMIT_DEFAULT,
+          subtitleSyncHelperLanguage: SUBTITLE_SYNC_HELPER_LANGUAGE_DEFAULT,
         },
       });
       await expectToasts(page, ['Settings exported.']);

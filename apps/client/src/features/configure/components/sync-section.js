@@ -13,6 +13,7 @@ import {NumberInput} from '@/components/form/number-input';
 import {SwitchField} from '@/components/form/switch-field';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {useFormContext} from '@/lib/form-context';
+import {LanguagePicker} from './language-picker';
 
 function AutomaticSyncCard() {
   const form = useFormContext();
@@ -55,6 +56,14 @@ function AutomaticSyncCard() {
               disabled={!isSubtitleSyncEnabled}
             />
           </FormField>
+          <LanguagePicker
+            name="subtitleSyncHelperLanguage"
+            className="col-span-12 @md/field-group:col-span-6 @md/field-group:col-start-1"
+            label="Sync helper language"
+            placeholder="Off"
+            help="Searched only to find a sync reference, never listed. Its downloads spend a source’s quota only while its “Improve the list” switch is on."
+            disabled={!isSubtitleSyncEnabled}
+          />
         </FormGrid>
       </CardContent>
     </Card>

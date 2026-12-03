@@ -29,7 +29,11 @@ export const ConfigureSection = Enum({
     value: 'sync',
     label: 'Sync',
     icon: TimerIcon,
-    fieldNames: ['isSubtitleSyncEnabled', 'subtitleSyncLanguageLimit'],
+    fieldNames: [
+      'isSubtitleSyncEnabled',
+      'subtitleSyncLanguageLimit',
+      'subtitleSyncHelperLanguage',
+    ],
   },
   OPTIONS: {
     value: 'options',
