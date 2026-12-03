@@ -3,7 +3,6 @@ import {SUBLOCK_SYNC_FIT_THRESHOLDS} from '../constants/sublock-sync-fit-thresho
 import {SyncReferenceMode} from '../constants/sync-reference-mode.js';
 import {readReportPrivateValues} from '../corpus/private-values.js';
 import {REPORTS_DIR, SYNC_METRICS_PATH} from '../eval-paths.js';
-import {divideOrNull} from '../metrics/metric-math.js';
 import {readRunFingerprint} from '../report/fingerprint.js';
 import {
   formatScore,
@@ -35,6 +34,7 @@ import {
   buildCorpusLimits,
   buildGroupedJobTable,
   buildRunHeader,
+  buildThresholdTable,
   buildVideoTable,
   formatEngineFailures,
   formatTierShips,
@@ -48,16 +48,6 @@ const REPORT_NAME_PREFIX = 'sync-verdicts';
 const JOB_CLASSES = ExpectedClass.values;
 const TIER_ONE_MODES = [SyncReferenceMode.TRUTH, SyncReferenceMode.FITS_TEXT];
 const TIER_THREE_SIZE_FLOOR = Math.min(...TIER_THREE_FAMILY_SIZE_MINS);
-
-const THRESHOLD_HEADER = [
-  'Threshold set',
-  'Accepted',
-  'Changed fields',
-  'Synced',
-  'Synced share',
-  'Confident-wrong',
-  'Confident-wrong share',
-];
 
 const TIER_HEADER = [
   'Tier',
@@ -109,27 +99,6 @@ const runTierJobs = async ({engine, videos, pickReference}) =>
       listReferenceSpecs(video, pickReference(video)),
     ),
   });
-
-const buildThresholdTable = ({setResults, acceptedSet}) => [
-  '## Fit thresholds (sync metrics §5)',
-  '',
-  formatTableRow(THRESHOLD_HEADER),
-  formatTableRule(THRESHOLD_HEADER.length),
-  ...setResults.map(setResult =>
-    formatTableRow([
-      setResult.setName,
-      setResult === acceptedSet ? 'yes' : '',
-      setResult.changedFieldCount,
-      setResult.syncedCount,
-      formatScore(divideOrNull(setResult.syncedCount, setResult.jobCount)),
-      setResult.confidentWrongCount,
-      formatScore(readConfidentWrongShare(setResult)),
-    ]),
-  ),
-  '',
-  `Accepted threshold set: ${acceptedSet?.setName ?? 'none, no set keeps confident-wrong at or below 2 %'}.`,
-  '',
-];
 
 const formatTierThreeDecision = tierThreeResults => {
   const familySizeMin = pickShippedTierThreeMin(tierThreeResults);
@@ -205,7 +174,12 @@ const buildVerdictReport = ({
       keys: TIER_ONE_MODES,
     }),
     '',
-    ...buildThresholdTable({setResults, acceptedSet}),
+    ...buildThresholdTable({
+      sectionTitle: 'Fit thresholds (sync metrics §5)',
+      setResults,
+      acceptedSet,
+      acceptedLine: `Accepted threshold set: ${acceptedSet?.setName ?? 'none, no set keeps confident-wrong at or below 2 %'}.`,
+    }),
     ...buildTierTable({tierTwoResult, tierThreeResults}),
     ...buildEngineFailureLines({tierOneJobs, tierTwoResult, tierThreeResults}),
     ...buildVideoTable({videos, syncJobs: tierOneJobs}),

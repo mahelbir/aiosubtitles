@@ -7,6 +7,7 @@ import {runMoviehashReportCommand} from './commands/moviehash-report.js';
 import {runParserTestCommand} from './commands/parser-test.js';
 import {runScoreTablesCommand} from './commands/score-tables.js';
 import {runSyncBakeoffCommand} from './commands/sync-bakeoff.js';
+import {runSyncHelperTiersCommand} from './commands/sync-helper-tiers.js';
 import {runSyncVerdictsCommand} from './commands/sync-verdicts.js';
 import {SYNC_ENGINE_OPTIONS} from './constants/sync-engine-options.js';
 
@@ -28,6 +29,7 @@ const OPTION_CHECKS = {
   enrichment: ABSOLUTE_PATH_CHECK,
   'alass-binary': ABSOLUTE_PATH_CHECK,
   'lapse-binary': ABSOLUTE_PATH_CHECK,
+  'helper-dataset': ABSOLUTE_PATH_CHECK,
   'report-date': {
     isValid: optionValue => REPORT_DATE_PATTERN.test(optionValue),
     problem: 'must be YYYY-MM-DD',
@@ -96,6 +98,12 @@ export const EVAL_COMMANDS = {
     optionalOptions: SYNC_BINARY_OPTIONS,
     readRequiredOptionNames: readEngineBinaryOptionNames,
     run: runSyncVerdictsCommand,
+  },
+  'sync-helper-tiers': {
+    options: {...SYNC_COMMAND_OPTIONS, 'helper-dataset': STRING_OPTION},
+    optionalOptions: SYNC_BINARY_OPTIONS,
+    readRequiredOptionNames: readEngineBinaryOptionNames,
+    run: runSyncHelperTiersCommand,
   },
 };
 

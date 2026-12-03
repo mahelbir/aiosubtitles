@@ -5,9 +5,21 @@ import {
   formatTableRule,
   MISSING_CELL,
 } from '../report/format-cells.js';
+import {divideOrNull} from '../metrics/metric-math.js';
 import {summarizeSyncJobs} from './sync-aggregates.js';
+import {readConfidentWrongShare} from './sync-decisions.js';
 
 const PASSED_AUDIT_STATUS = 'passed';
+
+const THRESHOLD_HEADER = [
+  'Threshold set',
+  'Accepted',
+  'Changed fields',
+  'Synced',
+  'Synced share',
+  'Confident-wrong',
+  'Confident-wrong share',
+];
 
 export const SYNC_JOB_TABLE_HEADER = Object.freeze([
   'Jobs',
@@ -78,6 +90,7 @@ export const buildRunHeader = ({
   reportDate,
   runFingerprint,
   runLines,
+  syncMetricsVersion = 'v1',
 }) => {
   const {corpusFingerprint, codeFingerprint} = runFingerprint;
   return [
@@ -85,7 +98,7 @@ export const buildRunHeader = ({
     '',
     '## Run',
     '',
-    `- Sync metrics: v1. Sync metrics SHA-256: ${corpusFingerprint.metricsSha256}`,
+    `- Sync metrics: ${syncMetricsVersion}. Sync metrics SHA-256: ${corpusFingerprint.metricsSha256}`,
     `- Corpus index SHA-256: ${corpusFingerprint.indexSha256}`,
     `- Case SHA-256: ${Object.entries(corpusFingerprint.caseSha256ByCode)
       .map(([caseCode, caseSha256]) => `${caseCode} ${caseSha256}`)
@@ -139,9 +152,36 @@ export const formatEngineFailures = ({
 export const listPassedAuditJobs = syncJobs =>
   syncJobs.filter(syncJob => syncJob.truthAuditStatus === PASSED_AUDIT_STATUS);
 
-export const buildCorpusLimits = () => [
+export const buildThresholdTable = ({
+  sectionTitle,
+  setResults,
+  acceptedSet,
+  acceptedLine,
+}) => [
+  `## ${sectionTitle}`,
+  '',
+  formatTableRow(THRESHOLD_HEADER),
+  formatTableRule(THRESHOLD_HEADER.length),
+  ...setResults.map(setResult =>
+    formatTableRow([
+      setResult.setName,
+      setResult === acceptedSet ? 'yes' : '',
+      setResult.changedFieldCount,
+      setResult.syncedCount,
+      formatScore(divideOrNull(setResult.syncedCount, setResult.jobCount)),
+      setResult.confidentWrongCount,
+      formatScore(readConfidentWrongShare(setResult)),
+    ]),
+  ),
+  '',
+  acceptedLine,
+  '',
+];
+
+export const buildCorpusLimits = (extraLimitLines = []) => [
   '## Corpus limits',
   '',
   ...CORPUS_LIMIT_LINES,
+  ...extraLimitLines,
   '',
 ];

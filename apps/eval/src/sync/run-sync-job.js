@@ -35,14 +35,18 @@ const runEngine = async ({engine, jobCandidate, reference}) => {
   }
 };
 
+export const checkSyncJobFit = ({syncJob, thresholds}) =>
+  syncJob.hasEngineFailed
+    ? null
+    : checkSyncFit({
+        correctedCues: syncJob.retimedCues,
+        referenceCues: syncJob.reference.referenceCues,
+        hasReferenceText: syncJob.reference.hasReferenceText,
+        thresholds,
+      });
+
 export const judgeSyncJob = ({syncJob, thresholds}) =>
-  !syncJob.hasEngineFailed &&
-  checkSyncFit({
-    correctedCues: syncJob.retimedCues,
-    referenceCues: syncJob.reference.referenceCues,
-    hasReferenceText: syncJob.reference.hasReferenceText,
-    thresholds,
-  }).isSynced;
+  checkSyncJobFit({syncJob, thresholds})?.isSynced ?? false;
 
 export const runSyncJob = async ({engine, video, jobCandidate, reference}) => {
   const {timingMap, hasEngineFailed, engineErrorMessage, elapsedMs} =
