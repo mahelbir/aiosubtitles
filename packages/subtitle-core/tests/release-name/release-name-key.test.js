@@ -12,6 +12,9 @@ describe('toReleaseNameKey', () => {
       'movie 2014 web dl',
     );
   });
+  it('drops any extension of the shared release file list', () => {
+    expect(toReleaseNameKey('Clip.M4V')).toBe('clip');
+  });
   it('keeps an extension that is not at the end', () => {
     expect(toReleaseNameKey('a.mkv.b')).toBe('a mkv b');
   });
