@@ -355,11 +355,41 @@ describe('readUserConfigBackup', () => {
     );
   });
 
-  it('refuses a sync helper language outside the catalog', () => {
+  it('skips a sync helper language outside the catalog and imports the rest', () => {
     const backup = JSON.parse(readFixture('v4.json'));
     const text = JSON.stringify({
       ...backup,
-      userConfig: {...backup.userConfig, subtitleSyncHelperLanguage: 'en'},
+      userConfig: {...backup.userConfig, subtitleSyncHelperLanguage: 'xyz'},
+    });
+
+    const {data} = read(text);
+
+    expect(data.userConfigBackup).toEqual({
+      ...backup,
+      userConfig: {...backup.userConfig, subtitleSyncHelperLanguage: 'eng'},
+    });
+    expect(data.skippedEntries.languageCodes).toEqual(['xyz']);
+  });
+
+  it('reports an unknown language once when the helper repeats it', () => {
+    const backup = JSON.parse(readFixture('v4.json'));
+    const text = JSON.stringify({
+      ...backup,
+      userConfig: {
+        ...backup.userConfig,
+        languageCodes: ['tur', 'xyz'],
+        subtitleSyncHelperLanguage: 'xyz',
+      },
+    });
+
+    expect(read(text).data.skippedEntries.languageCodes).toEqual(['xyz']);
+  });
+
+  it('refuses a sync helper language that is not text', () => {
+    const backup = JSON.parse(readFixture('v4.json'));
+    const text = JSON.stringify({
+      ...backup,
+      userConfig: {...backup.userConfig, subtitleSyncHelperLanguage: 7},
     });
 
     expect(read(text).error?.issues.map(({path}) => path)).toEqual([

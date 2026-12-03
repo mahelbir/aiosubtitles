@@ -144,6 +144,10 @@ export function matchStoredCredentials(credentials, storedCredentials) {
   });
 }
 
+function isKnownLanguageCode(languageCode) {
+  return typeof languageCode !== 'string' || SubtitleLanguage.has(languageCode);
+}
+
 function leaveOutUnofferedEntries(userConfig, subtitleSourceOptions) {
   const skippedEntries = {
     subtitleSources: [],
@@ -176,13 +180,20 @@ function leaveOutUnofferedEntries(userConfig, subtitleSourceOptions) {
     skippedSubtitleSources.push(...unoffered);
   };
 
+  const skippedLanguageCodes = [];
   if (Array.isArray(userConfig.languageCodes)) {
-    [keptUserConfig.languageCodes, skippedEntries.languageCodes] = partition(
+    const [keptLanguageCodes, unknownLanguageCodes] = partition(
       userConfig.languageCodes,
-      languageCode =>
-        typeof languageCode !== 'string' || SubtitleLanguage.has(languageCode),
+      isKnownLanguageCode,
     );
+    keptUserConfig.languageCodes = keptLanguageCodes;
+    skippedLanguageCodes.push(...unknownLanguageCodes);
   }
+  if (!isKnownLanguageCode(userConfig.subtitleSyncHelperLanguage)) {
+    delete keptUserConfig.subtitleSyncHelperLanguage;
+    skippedLanguageCodes.push(userConfig.subtitleSyncHelperLanguage);
+  }
+  skippedEntries.languageCodes = uniq(skippedLanguageCodes);
   keepSwitchStates('subtitleSourceSwitchStates', () => true);
   keepSwitchStates('listImprovementSwitchStates', hasListImprovementSwitch);
   if (Array.isArray(userConfig.credentials)) {
