@@ -222,6 +222,13 @@ function toHitUrlCode(hit) {
   return computeUrlCode({...hit, archiveEntryPath: ''});
 }
 
+function readRowUrlCode({url}) {
+  const [, rowUrlCode] = new URL(url).pathname.match(
+    new RegExp(`/subtitle(?:-sync)?-files/${MOVIE_ID}/([^/.]+)`, 'u'),
+  );
+  return rowUrlCode;
+}
+
 describe('the sync helper language search', () => {
   it('searches every eligible source once for the helper language alone inside the first list, never OpenSubtitles', async () => {
     const userConfig = await createHelperUserConfig();
@@ -291,9 +298,18 @@ describe('the sync helper language search', () => {
     expect(await readLinkedUrlCodes()).toEqual(
       expect.arrayContaining([toHitUrlCode(helperHit), toHitUrlCode(userHit)]),
     );
-    expect(JSON.stringify(subtitles)).toContain(toHitUrlCode(userHit));
-    expect(JSON.stringify(subtitles)).not.toContain(toHitUrlCode(helperHit));
     expect(subtitles.map(({lang}) => lang)).not.toContain(HELPER_LANGUAGE);
+    expect(subtitles.map(readRowUrlCode)).toContain(toHitUrlCode(userHit));
+    expect(subtitles.map(readRowUrlCode)).not.toContain(
+      toHitUrlCode(helperHit),
+    );
+    expect(
+      subtitles.filter(({url}) => url.includes('/subtitle-sync-files/')),
+    ).toEqual([
+      expect.objectContaining({
+        url: expect.stringContaining(`/${toHitUrlCode(helperHit)}.srt`),
+      }),
+    ]);
   });
 
   it('skips a source whose user key waits on its switch, and searches it with the switch on', async () => {

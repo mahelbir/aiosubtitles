@@ -1034,11 +1034,19 @@ describe('the unstored exact release-name reference of a first play', () => {
   const STREAM_FILENAME = `${MOVIE_RELEASE}.mkv`;
   const OTHER_RELEASE = 'The.Matrix.1999.720p.WEB-DL.x264-BBB';
 
-  function searchFirstPlay() {
-    const referenceHit = makeHit();
+  function searchFirstPlay(hitValues = {}) {
+    const referenceHit = makeHit(hitValues);
     const otherHits = [
-      makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 900}),
-      makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 800}),
+      makeHit({
+        ...hitValues,
+        releaseNames: [OTHER_RELEASE],
+        siteDownloadCount: 900,
+      }),
+      makeHit({
+        ...hitValues,
+        releaseNames: [OTHER_RELEASE],
+        siteDownloadCount: 800,
+      }),
     ];
     thesubtitledbClient.searchSubtitles.mockResolvedValue([
       referenceHit,
@@ -1088,6 +1096,19 @@ describe('the unstored exact release-name reference of a first play', () => {
 
     expect(subtitles).toHaveLength(3);
     expect(listSyncRows(subtitles)).toEqual([]);
+  });
+
+  it('chooses no unstored exact-name match that costs no quota while its source switch is off', async () => {
+    const userConfig = await createListUserConfig({
+      listImprovementSwitchStates: {[SubtitleSource.THESUBTITLEDB]: false},
+    });
+    searchFirstPlay({isQuotaCostly: false});
+
+    const subtitles = await getFirstPlayList(userConfig);
+
+    expect(subtitles).toHaveLength(3);
+    expect(listSyncRows(subtitles)).toEqual([]);
+    expect(thesubtitledbClient.downloadSubtitle).not.toHaveBeenCalled();
   });
 
   it('chooses no unstored exact-name match its source cannot download in the background', async () => {

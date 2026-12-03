@@ -33,6 +33,7 @@ import {VideoVariant} from '../../src/db/models/video-variant.js';
 import {markCredentialStatus} from '../../src/lib/credential-secret.js';
 import {hashPassword} from '../../src/lib/crypto.js';
 import {computeUrlCode} from '../../src/lib/stremio-row/url-code.js';
+import {drainBackgroundQueues} from '../../src/lib/subtitle-background/background-queues.js';
 import {drainPendingSearches} from '../../src/lib/subtitle-search/search-subtitle-source.js';
 import {SubtitleAliasSource} from '../../src/lib/subtitle-sources/subtitle-alias-source.js';
 import {createSubtitleSourceRegistry} from '../../src/lib/subtitle-sources/subtitle-source-clients.js';
@@ -2187,7 +2188,6 @@ describe('the OpenSubtitles account notice', () => {
 describe('the subtitle list privacy', () => {
   it('never stores the user config id with a video', async () => {
     const {userConfig} = await createListUserConfig({
-      isSubtitleSyncEnabled: false,
       credentials: [
         makeApiKeyCredential(SubtitleSource.ALTYAZIDB, 'altyazidb-key'),
       ],
@@ -2206,8 +2206,12 @@ describe('the subtitle list privacy', () => {
       }),
     });
     await drainPendingSearches();
+    await drainBackgroundQueues();
 
-    expect(subtitles).toHaveLength(2);
+    expect(subtitles).toHaveLength(3);
+    expect(subtitles.map(({url}) => url)).toContainEqual(
+      expect.stringContaining('/subtitle-sync-files/'),
+    );
     expect(await readVariants()).toHaveLength(1);
     const linkedTables = [];
     for (const model of getAppModels()) {
