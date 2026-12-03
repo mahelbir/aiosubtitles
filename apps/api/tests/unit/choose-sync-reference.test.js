@@ -1,4 +1,5 @@
 import {describe, expect, it} from 'vitest';
+import {toStreamNameKey} from '@repo/subtitle-core/release-name/release-name-key.js';
 import {chooseSyncReference} from '../../src/lib/subtitle-sync/choose-sync-reference.js';
 import {makeRankedRow} from '../helpers/stremio-row.js';
 
@@ -146,6 +147,139 @@ describe('chooseSyncReference', () => {
         withCueCount('long-b', 300),
         withCueCount('long-a', 300),
         ...corroborators,
+      ]),
+    ).toEqual({subtitleId: 'long-a', urlCode: 'long-a-code'});
+  });
+});
+
+describe('chooseSyncReference by exact release name', () => {
+  const STREAM_FILENAME = 'The.Matrix.1999.1080p.BluRay.x264-GROUP.mkv';
+  const MATCHING_RELEASE_NAME = 'The Matrix 1999 1080p BluRay x264-GROUP';
+
+  const toNameContext = (videoFilename, overrides = {}) => ({
+    ...VIDEO_CONTEXT,
+    videoHash: null,
+    streamNameKey: toStreamNameKey(videoFilename),
+    ...overrides,
+  });
+
+  const makeNameMatch = (subtitleId, overrides = {}) =>
+    makeFileCandidate(subtitleId, {
+      releaseNames: ['Unrelated.Release-OTHER', MATCHING_RELEASE_NAME],
+      ...overrides,
+    });
+
+  const chooseByName = (candidates, videoFilename = STREAM_FILENAME) =>
+    chooseSyncReference({
+      candidates,
+      videoContext: toNameContext(videoFilename),
+    });
+
+  it('picks a single stored exact match without a hash', () => {
+    expect(chooseByName([makeNameMatch('named')])).toEqual({
+      subtitleId: 'named',
+      urlCode: 'named-code',
+    });
+  });
+
+  it('picks the corroborated hash match before an exact match', () => {
+    expect(
+      chooseSyncReference({
+        candidates: [
+          makeNameMatch('named', {
+            fileFacts: {
+              contentKey: 'named-content',
+              isFileValid: true,
+              cueCount: 900,
+            },
+          }),
+          makeHashMatch('reference'),
+          makeCorroborator('copy', ['reference']),
+        ],
+        videoContext: toNameContext(STREAM_FILENAME, {videoHash: VIDEO_HASH}),
+      }),
+    ).toEqual({subtitleId: 'reference', urlCode: 'reference-code'});
+  });
+
+  it('falls back to the exact match when no hash match is corroborated', () => {
+    expect(
+      chooseSyncReference({
+        candidates: [makeHashMatch('reference'), makeNameMatch('named')],
+        videoContext: toNameContext(STREAM_FILENAME, {videoHash: VIDEO_HASH}),
+      }),
+    ).toEqual({subtitleId: 'named', urlCode: 'named-code'});
+  });
+
+  it('matches a torrent title only on an equal key', () => {
+    const torrentTitle = 'The Matrix (1999) [1080p] [BluRay] [5.1] [YTS.MX]';
+    const candidates = [
+      makeFileCandidate('longer', {
+        releaseNames: [
+          'The Matrix (1999) [1080p] [BluRay] [5.1] [YTS.MX] [EN]',
+        ],
+      }),
+      makeFileCandidate('shorter', {
+        releaseNames: ['The Matrix (1999) [1080p] [BluRay]'],
+      }),
+    ];
+
+    expect(chooseByName(candidates, torrentTitle)).toBeNull();
+    expect(
+      chooseByName(
+        [
+          ...candidates,
+          makeFileCandidate('equal', {
+            releaseNames: ['the.matrix.1999.1080p.bluray.5.1.yts.mx.srt'],
+          }),
+        ],
+        torrentTitle,
+      ),
+    ).toEqual({subtitleId: 'equal', urlCode: 'equal-code'});
+  });
+
+  it('gives no name reference for a meaningless or missing filename', () => {
+    const candidates = [
+      makeNameMatch('video', {releaseNames: ['video.mp4']}),
+      makeNameMatch('named'),
+    ];
+
+    expect(chooseByName(candidates, 'video.mp4')).toBeNull();
+    expect(chooseByName(candidates, null)).toBeNull();
+  });
+
+  it('never picks a site pack, a candidate with site parts or an unstored candidate', () => {
+    expect(
+      chooseByName([
+        makeNameMatch('pack', {isSitePack: true}),
+        makeNameMatch('merged', {sitePartFileIds: ['7002', '7003']}),
+        makeNameMatch('unstored', {fileSubtitleId: null, fileFacts: null}),
+        makeNameMatch('inner', {fileSubtitleId: 'pack-inner'}),
+        makeNameMatch('invalid', {
+          fileFacts: {
+            contentKey: 'invalid-content',
+            isFileValid: false,
+            cueCount: 900,
+          },
+        }),
+      ]),
+    ).toBeNull();
+  });
+
+  it('orders exact matches by stored cue count, then url code', () => {
+    const withCueCount = (subtitleId, cueCount) =>
+      makeNameMatch(subtitleId, {
+        fileFacts: {
+          contentKey: `${subtitleId}-content`,
+          isFileValid: true,
+          cueCount,
+        },
+      });
+
+    expect(
+      chooseByName([
+        withCueCount('short', 100),
+        withCueCount('long-b', 300),
+        withCueCount('long-a', 300),
       ]),
     ).toEqual({subtitleId: 'long-a', urlCode: 'long-a-code'});
   });

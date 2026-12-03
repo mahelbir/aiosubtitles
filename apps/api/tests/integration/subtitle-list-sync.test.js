@@ -204,11 +204,19 @@ async function storeSyncVideo({
   return {reference, corroborators, eligibles, rest};
 }
 
-function toListPath({userConfig, videoType, videoId, videoHash}) {
+function toListPath({
+  userConfig,
+  videoType,
+  videoId,
+  videoHash,
+  videoFilename,
+}) {
   const videoPath = `${toInstallPath(toInstallParams(userConfig))}/subtitles/${videoType}/${videoId}`;
-  return videoHash
-    ? `${videoPath}/videoHash=${videoHash}.json`
-    : `${videoPath}.json`;
+  const listExtra = new URLSearchParams({
+    ...(videoHash && {videoHash}),
+    ...(videoFilename && {filename: videoFilename}),
+  }).toString();
+  return listExtra ? `${videoPath}/${listExtra}.json` : `${videoPath}.json`;
 }
 
 async function getSubtitleList({
@@ -216,9 +224,10 @@ async function getSubtitleList({
   videoType = 'movie',
   videoId = MOVIE_ID,
   videoHash = VIDEO_HASH,
+  videoFilename = null,
 }) {
   const response = await requestAddonPath(
-    toListPath({userConfig, videoType, videoId, videoHash}),
+    toListPath({userConfig, videoType, videoId, videoHash, videoFilename}),
   );
   expect(response.statusCode).toBe(StatusCodes.OK);
   return response.json().subtitles;
@@ -820,5 +829,97 @@ describe('the sync reference of the subtitle list', () => {
     expect(await readReferenceUrlCode()).toBe(
       references.map(({urlCode}) => urlCode).toSorted()[0],
     );
+  });
+});
+
+describe('the exact release-name reference of a hashless play', () => {
+  const STREAM_FILENAME = `${MOVIE_RELEASE}.mkv`;
+  const OTHER_RELEASE = 'The.Matrix.1999.720p.WEB-DL.x264-BBB';
+
+  function getHashlessList(userConfig, videoFilename = STREAM_FILENAME) {
+    return getSubtitleList({userConfig, videoHash: null, videoFilename});
+  }
+
+  it('times the slots against a stored exact-name match and skips its time family', async () => {
+    const userConfig = await createListUserConfig();
+    const [reference, familyMember, ...eligibles] = await storeSubtitles(
+      MOVIE_ID,
+      [
+        {hit: makeHit(), fileText: toTrackSrt(REFERENCE_CUES)},
+        {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+        {hit: makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 900})},
+        {hit: makeHit({releaseNames: [OTHER_RELEASE], siteDownloadCount: 800})},
+      ],
+    );
+    await Promise.all([
+      compareWithReference([familyMember], reference, true),
+      compareWithReference(eligibles, reference, false),
+    ]);
+
+    const subtitles = await getHashlessList(userConfig);
+
+    expect(listSyncRows(subtitles)).toEqual(
+      eligibles.map(({urlCode}) => ({
+        videoId: MOVIE_ID,
+        urlCode,
+        referenceUrlCode: reference.urlCode,
+      })),
+    );
+    expect(listOriginalUrlCodes(subtitles)).toContain(familyMember.urlCode);
+  });
+
+  it('times the slots against an exact-name match in a language the user does not list', async () => {
+    const userConfig = await createListUserConfig({languageCodes: ['tur']});
+    const [reference, candidate] = await storeSubtitles(MOVIE_ID, [
+      {hit: makeHit({languageCode: 'eng'}), fileText: ENGLISH_REFERENCE_SRT},
+      {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+    ]);
+
+    const subtitles = await getHashlessList(userConfig);
+
+    expect(listSyncRows(subtitles)).toEqual([
+      {
+        videoId: MOVIE_ID,
+        urlCode: candidate.urlCode,
+        referenceUrlCode: reference.urlCode,
+      },
+    ]);
+    expect(subtitles.map(({lang}) => lang)).toEqual(['tur', 'tur']);
+    expect(listOriginalUrlCodes(subtitles)).not.toContain(reference.urlCode);
+  });
+
+  it('answers the plain list for a hashless play without an exact-name match', async () => {
+    await storeSubtitles(MOVIE_ID, [
+      {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+      {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+    ]);
+    const [syncedConfig, plainConfig] = await Promise.all([
+      createListUserConfig(),
+      createListUserConfig({isSubtitleSyncEnabled: false}),
+    ]);
+
+    const [syncedSubtitles, plainSubtitles] = await Promise.all([
+      getHashlessList(syncedConfig),
+      getHashlessList(plainConfig),
+    ]);
+
+    expect(syncedSubtitles).toHaveLength(2);
+    expect(listSyncRows(syncedSubtitles)).toEqual([]);
+    expect(syncedSubtitles.map(({label}) => label)).toEqual(
+      plainSubtitles.map(({label}) => label),
+    );
+  });
+
+  it('answers the plain list for a meaningless filename', async () => {
+    const userConfig = await createListUserConfig();
+    await storeSubtitles(MOVIE_ID, [
+      {hit: makeHit({releaseNames: ['video.mp4']})},
+      {hit: makeHit({releaseNames: [OTHER_RELEASE]})},
+    ]);
+
+    const subtitles = await getHashlessList(userConfig, 'video.mp4');
+
+    expect(subtitles).toHaveLength(2);
+    expect(listSyncRows(subtitles)).toEqual([]);
   });
 });

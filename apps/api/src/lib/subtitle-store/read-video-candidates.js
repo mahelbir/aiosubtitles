@@ -1,11 +1,12 @@
 import path from 'node:path';
 import {setImmediate as yieldToEventLoop} from 'node:timers/promises';
-import {groupBy, isNil, uniq} from 'es-toolkit';
+import {groupBy, isNil, uniq, uniqBy} from 'es-toolkit';
 import {Op} from 'sequelize';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {pickArchiveEntryForVideo} from '@repo/subtitle-core/archive/pick-archive-entry.js';
 import {normalizeCueText} from '@repo/subtitle-core/file-format/normalize-cue-text.js';
 import {parseReleaseName} from '@repo/subtitle-core/release-name/parse-release-name.js';
+import {hasReleaseNameKey} from '@repo/subtitle-core/release-name/release-name-key.js';
 import {readUsableVideoRelease} from '@repo/subtitle-core/scoring/release-comparison.js';
 import {verifyHashMatch} from '@repo/subtitle-core/scoring/verify-hash-match.js';
 import {SubtitleAlias} from '../../db/models/subtitle-alias.js';
@@ -19,6 +20,7 @@ import {createLogger} from '../logger.js';
 import {SubtitleAliasSource} from '../subtitle-sources/subtitle-alias-source.js';
 import {listVideoVariants} from '../video-catalog/video-variants.js';
 import {parseStoredSubtitleFile} from './read-subtitle-file.js';
+import {hasSiteParts} from './site-parts.js';
 
 const logger = createLogger('subtitle-store');
 
@@ -307,7 +309,7 @@ async function attachReferenceSignals({
   videoContext,
   videoVariants,
 }) {
-  const requestReferenceIds = listReferenceIds(candidates, videoContext);
+  const requestReferenceIds = listRequestReferenceIds(candidates, videoContext);
   const variantReferenceIds = videoVariants.map(({videoHash, videoFilename}) =>
     listReferenceIds(candidates, {
       ...videoContext,
@@ -358,6 +360,16 @@ function toReferenceComparison(requestComparisons) {
   };
 }
 
+function listRequestReferenceIds(candidates, videoContext) {
+  const hashReferenceIds = listReferenceIds(candidates, videoContext);
+  if (hashReferenceIds.length > 0) {
+    return hashReferenceIds;
+  }
+  return listExactNameReferences({candidates, videoContext}).map(
+    ({subtitleId}) => subtitleId,
+  );
+}
+
 function listReferenceIds(candidates, video) {
   if (!video.videoHash) {
     return [];
@@ -378,6 +390,32 @@ export function hasVerifiedHashMatch(candidate, video) {
     Boolean(video.videoHash) &&
     candidate.hashMatchVideoHashes.includes(video.videoHash) &&
     isHashMatchVerified(candidate, video)
+  );
+}
+
+export function isSyncReferenceFile(candidate) {
+  return (
+    !candidate.isSitePack &&
+    !hasSiteParts(candidate) &&
+    candidate.fileSubtitleId === candidate.subtitleId &&
+    candidate.fileFacts?.isFileValid === true
+  );
+}
+
+export function hasExactNameMatch({releaseNames}, {streamNameKey}) {
+  return (
+    Boolean(streamNameKey) && hasReleaseNameKey(releaseNames, streamNameKey)
+  );
+}
+
+export function listExactNameReferences({candidates, videoContext}) {
+  return uniqBy(
+    candidates.filter(
+      candidate =>
+        isSyncReferenceFile(candidate) &&
+        hasExactNameMatch(candidate, videoContext),
+    ),
+    ({subtitleId}) => subtitleId,
   );
 }
 

@@ -14,6 +14,7 @@ import {sequelize} from '../../db/index.js';
 import {SubtitleFile} from '../../db/models/subtitle-file.js';
 import {SubtitleHashMatch} from '../../db/models/subtitle-hash-match.js';
 import {SubtitleReferenceComparison} from '../../db/models/subtitle-reference-comparison.js';
+import {SubtitleVideoCandidate} from '../../db/models/subtitle-video-candidate.js';
 import {Subtitle} from '../../db/models/subtitle.js';
 import {
   applyListImprovementSwitch,
@@ -22,6 +23,7 @@ import {
 } from '../subtitle-source-credentials.js';
 import {userConfigCache} from '../user-config-cache.js';
 import {
+  hasExactNameMatch,
   isHashMatchVerified,
   readCandidateCues,
 } from '../subtitle-store/read-video-candidates.js';
@@ -299,7 +301,7 @@ function toJobKey({subtitleSource, cachedUserConfig, videoContext}) {
     videoContext.videoId,
     videoContext.catalogSeason,
     videoContext.catalogEpisode,
-    videoContext.videoHash,
+    videoContext.videoHash ?? videoContext.streamNameKey,
   ].join('\n');
 }
 
@@ -307,23 +309,16 @@ export async function compareWithReferences({
   videoContext,
   candidateSubtitleIds,
 }) {
-  if (!videoContext.videoHash || candidateSubtitleIds.length === 0) {
+  if (
+    (!videoContext.videoHash && !videoContext.streamNameKey) ||
+    candidateSubtitleIds.length === 0
+  ) {
     return;
   }
-  const hashMatches = await SubtitleHashMatch.withScope('link').findAll({
-    where: {videoHash: videoContext.videoHash},
-    raw: true,
-  });
-  if (hashMatches.length === 0) {
-    return;
-  }
-  const [referenceSubtitles, candidateSubtitles] = await Promise.all([
-    readFileSubtitles(hashMatches.map(({subtitleId}) => subtitleId)),
+  const [references, candidateSubtitles] = await Promise.all([
+    readReferenceSubtitles(videoContext),
     readFileSubtitles(candidateSubtitleIds),
   ]);
-  const references = referenceSubtitles.filter(referenceSubtitle =>
-    isHashMatchVerified(referenceSubtitle, videoContext),
-  );
   if (references.length === 0 || candidateSubtitles.length === 0) {
     return;
   }
@@ -406,6 +401,50 @@ export async function compareWithReferences({
       {updateOnDuplicate: COMPARISON_UPDATED_FIELDS, transaction},
     );
   });
+}
+
+async function readReferenceSubtitles(videoContext) {
+  const hashReferences = await readHashReferenceSubtitles(videoContext);
+  return hashReferences.length > 0
+    ? hashReferences
+    : readExactNameReferenceSubtitles(videoContext);
+}
+
+async function readHashReferenceSubtitles(videoContext) {
+  if (!videoContext.videoHash) {
+    return [];
+  }
+  const hashMatches = await SubtitleHashMatch.withScope('link').findAll({
+    where: {videoHash: videoContext.videoHash},
+    raw: true,
+  });
+  if (hashMatches.length === 0) {
+    return [];
+  }
+  const referenceSubtitles = await readFileSubtitles(
+    hashMatches.map(({subtitleId}) => subtitleId),
+  );
+  return referenceSubtitles.filter(referenceSubtitle =>
+    isHashMatchVerified(referenceSubtitle, videoContext),
+  );
+}
+
+async function readExactNameReferenceSubtitles(videoContext) {
+  if (!videoContext.streamNameKey) {
+    return [];
+  }
+  const candidateLinks = await SubtitleVideoCandidate.withScope('link').findAll(
+    {where: {videoId: videoContext.videoId}, raw: true},
+  );
+  const linkedSubtitles = await readFileSubtitles(
+    candidateLinks.map(({subtitleId}) => subtitleId),
+  );
+  return linkedSubtitles.filter(
+    linkedSubtitle =>
+      !linkedSubtitle.isSitePack &&
+      !hasSiteParts(linkedSubtitle) &&
+      hasExactNameMatch(linkedSubtitle, videoContext),
+  );
 }
 
 async function readFileSubtitles(subtitleIds) {

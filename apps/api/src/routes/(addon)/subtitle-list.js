@@ -209,10 +209,9 @@ export default async function (fastify, opts) {
           candidates: videoCandidates,
           subtitleSourceRegistry,
         });
-        const syncReference =
-          cachedUserConfig.isSubtitleSyncEnabled && videoContext.videoHash
-            ? chooseSyncReference({candidates: videoCandidates, videoContext})
-            : null;
+        const syncReference = cachedUserConfig.isSubtitleSyncEnabled
+          ? chooseSyncReference({candidates: videoCandidates, videoContext})
+          : null;
         const {rankedRows, hiddenSubtitleCount} = rankVideoCandidates({
           candidates,
           videoContext,

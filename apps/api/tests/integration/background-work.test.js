@@ -15,6 +15,7 @@ import {
 } from '@repo/shared/constants/credential.js';
 import {SubtitleSource} from '@repo/shared/constants/subtitle-source.js';
 import {parseReleaseName} from '@repo/subtitle-core/release-name/parse-release-name.js';
+import {toStreamNameKey} from '@repo/subtitle-core/release-name/release-name-key.js';
 import {COMPARISON_METHOD_VERSION} from '@repo/subtitle-core/timing/compare-cue-timings.js';
 import {
   SubtitleFile,
@@ -1628,6 +1629,88 @@ describe('reference comparisons', () => {
 
     expect(await SubtitleReferenceComparison.count()).toBe(0);
   });
+
+  it('compares the candidates of a hashless play with its exact-name references', async () => {
+    const referenceSrt = toTimedSrt(REFERENCE_CUE_STARTS_MS);
+    const shiftedSrt = toTimedSrt(
+      REFERENCE_CUE_STARTS_MS.map(startMs => startMs + 2500),
+    );
+    const referenceHit = makeYifyHit({releaseNames: [STRONG_NAME]});
+    const otherNameHit = makeYifyHit({releaseNames: [WEAK_NAME]});
+    const [alignedHit, shiftedHit] = makeHits(2, {releaseNames: [WEAK_NAME]});
+    const candidates = await storeCandidates([
+      referenceHit,
+      otherNameHit,
+      alignedHit,
+      shiftedHit,
+    ]);
+    const [referenceId, otherNameId, alignedId, shiftedId] = [
+      referenceHit,
+      otherNameHit,
+      alignedHit,
+      shiftedHit,
+    ].map(searchHit => findCandidate(candidates, searchHit).subtitleId);
+    await Promise.all([
+      storeFile(referenceId, referenceSrt),
+      storeFile(otherNameId, referenceSrt),
+      storeFile(alignedId, referenceSrt),
+      storeFile(shiftedId, shiftedSrt),
+    ]);
+
+    await compareWithReferences({
+      videoContext: makeVideoContext({
+        videoHash: null,
+        streamNameKey: toStreamNameKey(`${STRONG_NAME}.mkv`),
+      }),
+      candidateSubtitleIds: [alignedId, shiftedId],
+    });
+
+    const comparisons = await SubtitleReferenceComparison.findAll({
+      attributes: [
+        'candidateSubtitleId',
+        'referenceSubtitleId',
+        'isSameTimeFamily',
+      ],
+      raw: true,
+    });
+    expect(comparisons).toHaveLength(2);
+    expect(comparisons).toEqual(
+      expect.arrayContaining([
+        {
+          candidateSubtitleId: alignedId,
+          referenceSubtitleId: referenceId,
+          isSameTimeFamily: true,
+        },
+        {
+          candidateSubtitleId: shiftedId,
+          referenceSubtitleId: referenceId,
+          isSameTimeFamily: false,
+        },
+      ]),
+    );
+  });
+
+  it('compares nothing for a hashless play without a stream name key', async () => {
+    const referenceSrt = toTimedSrt(REFERENCE_CUE_STARTS_MS);
+    const referenceHit = makeYifyHit({releaseNames: [STRONG_NAME]});
+    const [candidateHit] = makeHits(1, {releaseNames: [WEAK_NAME]});
+    const candidates = await storeCandidates([referenceHit, candidateHit]);
+    const candidateId = findCandidate(candidates, candidateHit).subtitleId;
+    await Promise.all([
+      storeFile(
+        findCandidate(candidates, referenceHit).subtitleId,
+        referenceSrt,
+      ),
+      storeFile(candidateId, referenceSrt),
+    ]);
+
+    await compareWithReferences({
+      videoContext: makeVideoContext({videoHash: null, streamNameKey: null}),
+      candidateSubtitleIds: [candidateId],
+    });
+
+    expect(await SubtitleReferenceComparison.count()).toBe(0);
+  });
 });
 
 describe('background work privacy', () => {
@@ -2053,5 +2136,41 @@ describe('list background work across subtitle sources', () => {
 
     expect(jobAnswers).toEqual([true, false, true]);
     expect(runCount).toBe(2);
+  });
+
+  it('keys the job of a hashless play on its stream name key', async () => {
+    const {cachedUserConfig} = await readJobUser();
+    const [firstHit, secondHit] = makeHits(2, {releaseNames: [STRONG_NAME]});
+    const candidates = await storeCandidates([firstHit, secondHit]);
+    const credentialsBySource = await readCredentialsBySource(cachedUserConfig);
+    const {gate, openGate} = createGate();
+    try {
+      enqueueBackgroundJob({
+        subtitleSource: SubtitleSource.YIFY,
+        runJob: () => gate,
+      });
+      for (const [searchHit, videoFilename] of [
+        [firstHit, `${STRONG_NAME}.mkv`],
+        [secondHit, `${WEAK_NAME}.mkv`],
+      ]) {
+        scheduleListBackgroundWork({
+          cachedUserConfig,
+          videoContext: makeVideoContext({
+            videoHash: null,
+            streamNameKey: toStreamNameKey(videoFilename),
+          }),
+          candidates: [findCandidate(candidates, searchHit)],
+          credentialsBySource,
+          subtitleSourceRegistry,
+        });
+      }
+    } finally {
+      openGate();
+    }
+    await drainBackgroundQueues();
+
+    expect(downloadedSiteFileIds(yifyClient).toSorted()).toEqual(
+      siteFileIdsOf([firstHit, secondHit]).toSorted(),
+    );
   });
 });

@@ -1,6 +1,7 @@
 import {isNil} from 'es-toolkit';
 import {VideoType} from '@repo/shared/constants/video-type.js';
 import {parseReleaseName} from '@repo/subtitle-core/release-name/parse-release-name.js';
+import {toStreamNameKey} from '@repo/subtitle-core/release-name/release-name-key.js';
 import {createLogger} from '../../../lib/logger.js';
 import {parseStremioVideoId} from '../../../lib/video-catalog/parse-video-id.js';
 import {
@@ -67,6 +68,7 @@ export async function resolveListVideo({
       kitsuEpisode,
       videoHash,
       videoRelease: videoFilename ? parseReleaseName(videoFilename) : null,
+      streamNameKey: toStreamNameKey(videoFilename),
       catalogDurationMs: catalogMeta?.catalogDurationMs ?? null,
     },
     searchQuery: {
