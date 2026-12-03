@@ -13,6 +13,7 @@ import {
 import {startShutdownDeadline} from '../../lib/shutdown-deadline.js';
 import {canClientDownloadInBackground} from '../../lib/subtitle-background/background-downloads.js';
 import {scheduleListBackgroundWork} from '../../lib/subtitle-background/background-jobs.js';
+import {scheduleSyncHelperSearch} from '../../lib/subtitle-background/sync-helper-search.js';
 import {
   readDownloadCredentials,
   readSearchCredentials,
@@ -309,15 +310,22 @@ export default async function (fastify, opts) {
         }
         reply.then(
           () =>
-            Promise.try(() =>
+            Promise.try(() => {
               scheduleListBackgroundWork({
                 cachedUserConfig,
                 videoContext,
                 candidates: videoCandidates,
                 credentialsBySource,
                 subtitleSourceRegistry,
-              }),
-            ).catch(error => {
+              });
+              scheduleSyncHelperSearch({
+                cachedUserConfig,
+                videoContext,
+                searchQuery,
+                syncReference,
+                subtitleSourceRegistry,
+              });
+            }).catch(error => {
               request.log.warn(
                 {errorName: error?.name},
                 'Background work could not be scheduled.',

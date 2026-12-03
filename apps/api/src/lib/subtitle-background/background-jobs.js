@@ -270,7 +270,7 @@ function readOpensubtitlesAccounts(cachedUserConfig) {
   });
 }
 
-async function readAvailableJobUserConfig({cachedUserConfig, client}) {
+export async function readAvailableJobUserConfig({cachedUserConfig, client}) {
   const [isAvailable, jobUserConfig] = await Promise.all([
     client?.isAvailable() ?? false,
     userConfigCache.get(cachedUserConfig.userConfigId),
@@ -296,8 +296,13 @@ function hasStoredMember(members) {
 }
 
 function toJobKey({subtitleSource, cachedUserConfig, videoContext}) {
+  return [subtitleSource, toPlayKey({cachedUserConfig, videoContext})].join(
+    '\n',
+  );
+}
+
+export function toPlayKey({cachedUserConfig, videoContext}) {
   return [
-    subtitleSource,
     cachedUserConfig.userConfigId,
     videoContext.videoId,
     videoContext.catalogSeason,
