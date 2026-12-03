@@ -1,9 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {toStreamNameKey} from '@repo/subtitle-core/release-name/release-name-key.js';
-import {
-  chooseSyncReference,
-  resolveSyncReference,
-} from '../../src/lib/subtitle-sync/choose-sync-reference.js';
+import {resolveSyncReference} from '../../src/lib/subtitle-sync/choose-sync-reference.js';
 import {makeRankedRow} from '../helpers/stremio-row.js';
 
 const VIDEO_HASH = '8e245d9679d31e12';
@@ -44,10 +41,13 @@ const makeCorroborator = (subtitleId, referenceSubtitleIds, overrides = {}) =>
     ...overrides,
   });
 
-const choose = candidates =>
-  chooseSyncReference({candidates, videoContext: VIDEO_CONTEXT});
+const readSyncReference = ({candidates, videoContext}) =>
+  resolveSyncReference({candidates, videoContext}).syncReference;
 
-describe('chooseSyncReference', () => {
+const choose = candidates =>
+  readSyncReference({candidates, videoContext: VIDEO_CONTEXT});
+
+describe('resolveSyncReference by hash', () => {
   it('picks a hash match that another candidate corroborates', () => {
     expect(
       choose([
@@ -156,7 +156,7 @@ describe('chooseSyncReference', () => {
   });
 });
 
-describe('chooseSyncReference by exact release name', () => {
+describe('resolveSyncReference by exact release name', () => {
   const STREAM_FILENAME = 'The.Matrix.1999.1080p.BluRay.x264-GROUP.mkv';
   const MATCHING_RELEASE_NAME = 'The Matrix 1999 1080p BluRay x264-GROUP';
 
@@ -174,7 +174,7 @@ describe('chooseSyncReference by exact release name', () => {
     });
 
   const chooseByName = (candidates, videoFilename = STREAM_FILENAME) =>
-    chooseSyncReference({
+    readSyncReference({
       candidates,
       videoContext: toNameContext(videoFilename),
     });
@@ -188,7 +188,7 @@ describe('chooseSyncReference by exact release name', () => {
 
   it('picks the corroborated hash match before an exact match', () => {
     expect(
-      chooseSyncReference({
+      readSyncReference({
         candidates: [
           makeNameMatch('named', {
             fileFacts: {
@@ -207,7 +207,7 @@ describe('chooseSyncReference by exact release name', () => {
 
   it('falls back to the exact match when no hash match is corroborated', () => {
     expect(
-      chooseSyncReference({
+      readSyncReference({
         candidates: [makeHashMatch('reference'), makeNameMatch('named')],
         videoContext: toNameContext(STREAM_FILENAME, {videoHash: VIDEO_HASH}),
       }),
@@ -295,7 +295,7 @@ describe('chooseSyncReference by exact release name', () => {
   });
 });
 
-describe('resolveSyncReference', () => {
+describe('resolveSyncReference comparisons', () => {
   const NAME_CONTEXT = {
     ...VIDEO_CONTEXT,
     streamNameKey: toStreamNameKey('The.Matrix.1999.1080p.BluRay.x264-AAA.mkv'),
@@ -313,7 +313,7 @@ describe('resolveSyncReference', () => {
   const makeNameFamilyMember = () =>
     makeFileCandidate('name-family', {
       referenceComparison: null,
-      exactNameReferenceComparison: NAME_FAMILY_COMPARISON,
+      nameTierReferenceComparison: NAME_FAMILY_COMPARISON,
     });
 
   it('keeps the hash comparisons when tier 1 wins', () => {

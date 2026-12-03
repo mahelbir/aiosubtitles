@@ -6,10 +6,6 @@ import {
 } from '../subtitle-store/read-video-candidates.js';
 import {hasSiteParts} from '../subtitle-store/site-parts.js';
 
-export function chooseSyncReference({candidates, videoContext}) {
-  return resolveSyncReference({candidates, videoContext}).syncReference;
-}
-
 export function resolveSyncReference({candidates, videoContext}) {
   const hashReference = chooseHashReference({candidates, videoContext});
   if (hashReference !== null) {
@@ -26,7 +22,7 @@ export function resolveSyncReference({candidates, videoContext}) {
     syncReference: toSyncReference(exactNameReference),
     candidates: candidates.map(candidate => ({
       ...candidate,
-      referenceComparison: candidate.exactNameReferenceComparison,
+      referenceComparison: candidate.nameTierReferenceComparison,
     })),
   };
 }

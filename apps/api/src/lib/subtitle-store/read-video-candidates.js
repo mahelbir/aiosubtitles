@@ -318,7 +318,7 @@ async function attachReferenceSignals({
   videoVariants,
 }) {
   const requestReferenceIds = listReferenceIds(candidates, videoContext);
-  const exactNameReferenceIds = uniq([
+  const nameTierReferenceIds = uniq([
     ...requestReferenceIds,
     ...listExactNameReferences({candidates, videoContext}).map(
       ({subtitleId}) => subtitleId,
@@ -334,7 +334,7 @@ async function attachReferenceSignals({
   const referenceComparisons = await readReferenceComparisons({
     candidates,
     referenceIds: uniq([
-      ...exactNameReferenceIds,
+      ...nameTierReferenceIds,
       ...variantReferenceIds.flat(),
     ]),
   });
@@ -353,8 +353,8 @@ async function attachReferenceSignals({
       referenceComparison: toReferenceComparison(
         listComparisonsWith(requestReferenceIds),
       ),
-      exactNameReferenceComparison: toReferenceComparison(
-        listComparisonsWith(exactNameReferenceIds),
+      nameTierReferenceComparison: toReferenceComparison(
+        listComparisonsWith(nameTierReferenceIds),
       ),
       variantReferenceFamilyCount: variantReferenceIds.filter(referenceIds =>
         candidateComparisons.some(
